@@ -18,6 +18,8 @@ const encryptionKey = randomBytes(32).toString("hex");
 const child = spawn(process.execPath, ["scripts/run.mjs", "start"], {
   env: {
     ...process.env,
+    AUTH_PROVIDER: "legacy",
+    CLERK_SECRET_KEY: "",
     NODE_ENV: "production",
     PORT: String(port),
     APP_URL: origin,
@@ -126,7 +128,7 @@ try {
     redirect: "manual",
   });
   assert.equal(connect.status, 307);
-  assert.match(connect.headers.get("location"), /view=channels&setup=1/);
+  assert.match(connect.headers.get("location"), /settings\/channels\?setup=1/);
   assert.deepEqual(
     await (await fetch(`${origin}/api/stats`, { headers })).json(),
     { sentDm: 0, sentReply: 0, byAutomation: {} },
@@ -361,6 +363,187 @@ try {
       .prepare("SELECT id FROM pending WHERE id=?")
       .get("state:alpha-state"),
   );
+
+  // Every newly introduced surface is protected and workspace scoped.
+  const requestJson = async (
+    path,
+    auth,
+    body,
+    method = body === undefined ? "GET" : "POST",
+  ) =>
+    fetch(`${origin}${path}`, {
+      method,
+      headers: auth,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  for (const path of [
+    "/api/contacts",
+    "/api/tags",
+    "/api/folders",
+    "/api/settings",
+    "/api/operations",
+  ]) {
+    assert.equal(
+      (await fetch(`${origin}${path}`)).status,
+      401,
+      path + " unauthenticated",
+    );
+    assert.equal(
+      (await requestJson(path, alpha, null)).status,
+      400,
+      path + " invalid payload",
+    );
+  }
+  const alphaTag = await (
+    await requestJson("/api/tags", alpha, { name: "Alpha tag" })
+  ).json();
+  assert.deepEqual(await (await requestJson("/api/tags", beta)).json(), []);
+  const alphaFolder = await (
+    await requestJson("/api/folders", alpha, { name: "Alpha folder" })
+  ).json();
+  assert.equal(
+    (
+      await requestJson("/api/folders", beta, {
+        ...alphaFolder,
+        name: "Hijacked",
+      })
+    ).status,
+    404,
+  );
+  assert.deepEqual(await (await requestJson("/api/folders", beta)).json(), []);
+  inspect
+    .prepare(
+      "INSERT INTO contacts(id,workspace,platform,account_id,author_id,name,created,updated) VALUES(?,?,?,?,?,?,?,?)",
+    )
+    .run(
+      "alpha-contact",
+      ws.id,
+      "instagram",
+      fakeChannel.accountId,
+      "alpha-person",
+      "Alpha contact",
+      new Date().toISOString(),
+      new Date().toISOString(),
+    );
+  assert.equal(
+    (await (await requestJson("/api/contacts", alpha)).json()).total,
+    1,
+  );
+  assert.equal(
+    (await (await requestJson("/api/contacts", beta)).json()).total,
+    0,
+  );
+  assert.equal(
+    (await requestJson("/api/contacts?id=alpha-contact", beta)).status,
+    404,
+  );
+  assert.equal(
+    (
+      await requestJson("/api/contacts", beta, {
+        id: "alpha-contact",
+        tagId: alphaTag.id,
+        remove: false,
+      })
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await requestJson("/api/contacts", alpha, {
+        id: "alpha-contact",
+        tagId: alphaTag.id,
+        remove: false,
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (await (await requestJson("/api/contacts?id=alpha-contact", alpha)).json())
+      .contact.tags[0].name,
+    "Alpha tag",
+  );
+  const alphaCsv = await requestJson("/api/contacts?format=csv", alpha);
+  assert.match(alphaCsv.headers.get("content-type"), /text\/csv/);
+  assert.ok((await alphaCsv.text()).includes("Alpha contact"));
+  assert.ok(
+    !(
+      await (await requestJson("/api/contacts?format=csv", beta)).text()
+    ).includes("Alpha contact"),
+  );
+  const alphaSettings = {
+    name: "Alpha workspace",
+    timezone: "Africa/Cairo",
+    collapsedNav: true,
+  };
+  assert.equal(
+    (await requestJson("/api/settings", alpha, alphaSettings)).status,
+    200,
+  );
+  assert.deepEqual(
+    await (await requestJson("/api/settings", alpha)).json(),
+    alphaSettings,
+  );
+  assert.notEqual(
+    (await (await requestJson("/api/settings", beta)).json()).name,
+    alphaSettings.name,
+  );
+  assert.equal(
+    (
+      await requestJson("/api/settings", alpha, {
+        ...alphaSettings,
+        timezone: "invalid/zone",
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (await requestJson(`/api/automations?id=${aRule.id}`, beta)).status,
+    404,
+  );
+  assert.equal(
+    (
+      await requestJson("/api/channels", beta, {
+        id: fakeChannel.id,
+        action: "disable",
+      })
+    ).status,
+    404,
+  );
+  const betaOps = await (await requestJson("/api/operations", beta)).json();
+  assert.equal(betaOps.queue.length, 0);
+  assert.equal(betaOps.activity.length, 0);
+  assert.ok(!JSON.stringify(betaOps).includes("Alpha tag"));
+  assert.equal(
+    (
+      await requestJson("/api/operations", beta, {
+        id: "alpha-delivery",
+        outcome: "sent",
+        note: "Cannot review another workspace",
+      })
+    ).status,
+    409,
+  );
+  assert.equal(
+    (await fetch(`${origin}/automation/${aRule.id}`, { headers: beta })).status,
+    200,
+  ); // UI shows unavailable without leaking data.
+  const betaFlowHtml = await (
+    await fetch(`${origin}/automation/${aRule.id}`, { headers: beta })
+  ).text();
+  assert.ok(!betaFlowHtml.includes("Alpha only"));
+  assert.equal(
+    (await fetch(`${origin}/unknown-destination`, { headers: alpha })).status,
+    404,
+  );
+  const legacy = await fetch(`${origin}/?view=automation`, {
+    headers: alpha,
+    redirect: "manual",
+  });
+  assert.equal(legacy.status, 307);
+  assert.equal(
+    new URL(legacy.headers.get("location"), origin).pathname,
+    "/automation",
+  );
   inspect.close();
   await fetch(`${origin}/api/session`, { method: "DELETE", headers: alpha });
   assert.equal(
@@ -374,7 +557,7 @@ try {
   });
   assert.equal(relogin.status, 200);
   console.log(
-    "Production smoke passed: isolated signup/login, cross-workspace read/update/delete protection, OAuth state and Page-choice isolation, private delivery statistics, password hashing, and logout. Also verified: password login, protected APIs, draft persistence, activation guard, CSRF, webhook verification, missing-configuration redirect, statistics, and logout.",
+    "Production smoke passed: isolated signup/login, cross-workspace read/update/delete protection, OAuth state and Page-choice isolation, private delivery statistics, contact/tag/folder/settings/revision/operations/CSV isolation, malformed input handling, deep links, password hashing, and logout. Also verified: password login, protected APIs, draft persistence, activation guard, CSRF, webhook verification, missing-configuration redirect, statistics, and logout.",
   );
 } catch (error) {
   console.error(output);

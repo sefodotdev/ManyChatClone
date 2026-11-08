@@ -1,25 +1,29 @@
 "use client";
 import { useEffect, useState } from "react";
-import type { Channel, Setup, Platform } from "@/lib/types";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import type { Automation, Channel, Setup, Platform } from "@/lib/types";
 import { api, PlatformIcon } from "./shared";
 import { Icon } from "./icons";
 import Modal from "./modal";
-import { ConnectionDialog, SetupDialog } from "./connection-dialog";
+import { ConnectionDetails } from "./connection-dialog";
 export default function Channels({
   channels,
+  automations,
   setup,
-  connect,
-  setConnect,
   refresh,
   notify,
+  onboarding,
 }: {
   channels: Channel[];
+  automations: Automation[];
   setup: Setup;
-  connect: Platform | null;
-  setConnect: (p: Platform | null) => void;
   refresh: () => Promise<void>;
   notify: (s: string) => void;
+  onboarding?: Platform;
 }) {
+  const router = useRouter(),
+    q = useSearchParams();
   const [error, setError] = useState(""),
     [pages, setPages] = useState<{
       platform: Platform;
@@ -31,185 +35,239 @@ export default function Channels({
     } | null>(null),
     [selected, setSelected] = useState(""),
     [busy, setBusy] = useState(false),
-    [disconnect, setDisconnect] = useState<Channel | null>(null),
-    [config, setConfig] = useState(false);
+    [disconnect, setDisconnect] = useState<Channel | null>(null);
   useEffect(() => {
-    const q = new URLSearchParams(location.search);
+    let active = true;
     if (q.get("choose"))
-      api<typeof pages>("/api/meta/pages")
-        .then(setPages)
-        .catch((e) => setError(e.message));
-    if (q.get("setup")) setConfig(true);
-  }, []);
+      api<NonNullable<typeof pages>>("/api/meta/pages")
+        .then((r) => {
+          if (active) setPages(r);
+        })
+        .catch((e) => {
+          if (active) setError(e.message);
+        });
+    if (q.get("error")) setError(q.get("error")!);
+    return () => {
+      active = false;
+    };
+  }, [q]);
+  function affected(c: Channel) {
+    return automations.filter(
+      (a) =>
+        !a.deletedAt &&
+        (a.channelId === c.id || a.published?.channelId === c.id),
+    );
+  }
+  async function change(c: Channel, action: string) {
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/channels", {
+        method: "POST",
+        body: JSON.stringify({ id: c.id, action }),
+      });
+      await refresh();
+      notify(
+        action === "disable"
+          ? "Channel disabled. Associated automations paused."
+          : action === "enable"
+            ? "Channel enabled. Resume automations individually."
+            : "Connection check recorded.",
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <>
-      <div className="channels-grid">
-        {(["instagram", "facebook"] as const).map((p) => {
-          const list = channels.filter((c) => c.platform === p);
-          return (
-            <section className="channel-card" key={p}>
-              <div className={`channel-cover ${p}`}>
-                <Icon name={p} size={48} />
-                <span className="cover-decoration">✳</span>
-              </div>
-              <div className="channel-card-body">
-                <div className="channel-card-title">
-                  <h2>
-                    {p === "instagram" ? "Instagram" : "Facebook Messenger"}
-                  </h2>
-                  <span
-                    className={`status ${list.length ? "active" : "draft"}`}
-                  >
-                    <span />
-                    {list.length ? "Connected" : "Not connected"}
-                  </span>
-                </div>
-                <p>
-                  {p === "instagram"
-                    ? "Turn comments on your posts and reels into personal DMs."
-                    : "Keep the conversation going from your Page to Messenger."}
-                </p>
-                {list.map((c) => (
-                  <div className="connected-account" key={c.id}>
-                    <PlatformIcon platform={p} />
-                    <div>
-                      <strong>{c.name}</strong>
-                      <small>
-                        {p === "instagram" ? "@" : ""}
-                        {c.username}
-                      </small>
-                    </div>
-                    <button
-                      className="icon-button danger-text"
-                      aria-label={`Disconnect ${c.name}`}
-                      onClick={() => setDisconnect(c)}
-                    >
-                      <Icon name="logout" size={18} />
-                    </button>
-                  </div>
-                ))}
-                <button
-                  className={`button ${p === "instagram" ? "primary" : "dark"} full`}
-                  onClick={() => setConnect(p)}
-                >
-                  <Icon name="plus" size={18} />
-                  {list.length
-                    ? "Connect another account"
-                    : `Connect ${p === "instagram" ? "Instagram" : "Facebook"}`}
-                  <Icon name="external" size={17} />
-                </button>
-                <small className="channel-secure">
-                  <Icon name="shield" size={14} />
-                  Secure connection powered by Meta
-                </small>
-              </div>
-            </section>
-          );
-        })}
-      </div>
-      <div className="connection-explainer">
+    <section className="module-content">
+      <div className="page-heading">
         <div>
-          <span className="tiny-label">THREE STEPS. ONE GOOD CONNECTION.</span>
-          <h2>Less setup. More social.</h2>
+          {onboarding && (
+            <Link className="back-link" href="/settings/channels">
+              <Icon name="back" size={16} />
+              Channels
+            </Link>
+          )}
+          <h1>
+            {onboarding
+              ? `Connect ${onboarding === "instagram" ? "Instagram" : "Facebook Messenger"}`
+              : "Channels"}
+          </h1>
           <p>
-            Your accounts connect directly through Meta’s official authorization
-            flow.
+            {onboarding
+              ? "Authorize with Meta, select your account, then return to your workspace."
+              : "Account identity, connection checks and delivery controls."}
           </p>
         </div>
-        <div className="connection-steps">
-          {[
-            {
-              icon: "shield" as const,
-              title: "Authorize with Meta",
-              text: "Sign in to Facebook and choose which Pages this app can access.",
-            },
-            {
-              icon: "click" as const,
-              title: "Pick your account",
-              text: "Choose a Facebook Page or its linked professional Instagram account.",
-            },
-            {
-              icon: "automation" as const,
-              title: "Let your comments work",
-              text: "Choose your trigger, write your messages, and switch your automation on.",
-            },
-          ].map((s, i) => (
-            <div key={s.title}>
-              <span>{i + 1}</span>
-              <div>
-                <h3>{s.title}</h3>
-                <p>{s.text}</p>
-              </div>
-            </div>
-          ))}
+      </div>
+      {error && (
+        <p role="alert" className="error-inline">
+          {error}
+        </p>
+      )}
+      <div className="readiness-note">
+        <Icon name="info" />
+        <div>
+          <strong>Workspace access and Meta access are separate</strong>
+          <p>
+            Your workspace is available. Independent Meta accounts still require
+            eligible app access or approved permissions. Live mode alone does
+            not grant approval.
+          </p>
         </div>
       </div>
-      {!setup.configured && (
-        <div className="setup-banner">
-          <Icon name="info" size={23} />
-          <div>
-            <strong>A quick setup before your first connection</strong>
-            <p>
-              Add your Meta app credentials to enable secure account
-              connections.
-            </p>
-          </div>
-          <button
-            className="button secondary small"
-            onClick={() => setConfig(true)}
-          >
-            View setup
-            <Icon name="arrow" size={16} />
-          </button>
+      {onboarding ? (
+        <div className="onboarding-panel">
+          <ConnectionDetails platform={onboarding} setup={setup} />
+        </div>
+      ) : (
+        <div className="channels-grid">
+          {(["instagram", "facebook"] as const).map((platform) => (
+            <article className="channel-card" key={platform}>
+              <div className="channel-card-body">
+                <div className="channel-card-title">
+                  <PlatformIcon platform={platform} size={28} />
+                  <h2>
+                    {platform === "instagram"
+                      ? "Instagram"
+                      : "Facebook Messenger"}
+                  </h2>
+                </div>
+                <p>
+                  {platform === "instagram"
+                    ? "Professional accounts linked through a Facebook Page."
+                    : "Page comment replies and initial private messages."}
+                </p>
+                {channels
+                  .filter((c) => c.platform === platform)
+                  .map((c) => (
+                    <div className="connection-record" key={c.id}>
+                      <div className="connected-account">
+                        <span className="avatar-small">{c.name[0]}</span>
+                        <div>
+                          <strong>{c.name}</strong>
+                          <small>
+                            {c.username} · Account {c.accountId}
+                          </small>
+                        </div>
+                        <span
+                          className={`status ${c.enabled === false ? "paused" : c.health === "error" ? "failed" : "draft"}`}
+                        >
+                          {c.enabled === false
+                            ? "Disabled"
+                            : c.health === "healthy"
+                              ? "Identity verified"
+                              : c.health === "error"
+                                ? "Needs attention"
+                                : "Not checked"}
+                        </span>
+                      </div>
+                      <p className="field-hint">
+                        {c.healthMessage ||
+                          "Credentials are saved. Messaging permissions and live delivery remain unverified."}
+                      </p>
+                      {c.checkedAt && (
+                        <small className="muted">
+                          Checked {new Date(c.checkedAt).toLocaleString("en")}
+                        </small>
+                      )}
+                      <p className="field-hint">
+                        {affected(c).length} associated automation
+                        {affected(c).length === 1 ? "" : "s"}
+                      </p>
+                      <div className="row-actions">
+                        <button
+                          className="button secondary small"
+                          disabled={busy}
+                          onClick={() => change(c, "check")}
+                        >
+                          Check connection
+                        </button>
+                        <a
+                          className="button secondary small"
+                          href={`/api/meta/connect?platform=${platform}`}
+                        >
+                          Refresh permissions
+                        </a>
+                        <button
+                          className="button secondary small"
+                          disabled={busy}
+                          onClick={() =>
+                            change(
+                              c,
+                              c.enabled === false ? "enable" : "disable",
+                            )
+                          }
+                        >
+                          {c.enabled === false ? "Enable" : "Disable"}
+                        </button>
+                        <button
+                          className="text-button danger-text"
+                          disabled={busy}
+                          onClick={() => setDisconnect(c)}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                <Link
+                  className="button primary"
+                  href={`/settings/channels/connect/${platform}`}
+                >
+                  <Icon name="plus" size={17} />
+                  Connect{" "}
+                  {channels.some((c) => c.platform === platform)
+                    ? "another account"
+                    : platform === "instagram"
+                      ? "Instagram"
+                      : "Facebook"}
+                </Link>
+              </div>
+            </article>
+          ))}
         </div>
       )}
-      {error && (
-        <div className="error-inline" role="alert">
-          {error}
-        </div>
-      )}
-      {connect && (
-        <ConnectionDialog
-          platform={connect}
-          setup={setup}
-          onClose={() => {
-            setConnect(null);
-            setError("");
-          }}
-        />
-      )}
-      {config && <SetupDialog setup={setup} onClose={() => setConfig(false)} />}
       {pages && (
         <Modal
-          title="Choose your account."
-          subtitle="These are the accounts you authorized through Meta."
+          title="Choose an authorized account"
+          subtitle="Only authorized eligible accounts appear here."
           onClose={() => {
             setPages(null);
-            history.replaceState(null, "", "/?view=channels");
+            router.replace("/settings/channels");
           }}
         >
           <div className="page-options">
             {pages.pages.map((p) => (
               <button
                 className={`page-option ${selected === p.id ? "chosen" : ""}`}
+                aria-pressed={selected === p.id}
                 key={p.id}
                 onClick={() => setSelected(p.id)}
               >
-                <PlatformIcon platform={pages.platform} size={25} />
-                <div>
+                <PlatformIcon platform={pages.platform} />
+                <span>
                   <strong>{p.name}</strong>
                   <small>
                     {pages.platform === "instagram"
-                      ? `@${p.instagram?.username || p.instagram?.id}`
+                      ? p.instagram?.username || p.instagram?.id
                       : "Facebook Page"}
                   </small>
-                </div>
+                </span>
                 <span className="radio-dot" />
               </button>
             ))}
           </div>
+          {!pages.pages.length && (
+            <p className="info-note">
+              No eligible accounts remain. Restart authorization and grant
+              access to a Page you manage.
+            </p>
+          )}
           {error && (
-            <p role="alert" className="error-inline">
+            <p className="error-inline" role="alert">
               {error}
             </p>
           )}
@@ -226,8 +284,10 @@ export default function Channels({
                 });
                 await refresh();
                 setPages(null);
-                history.replaceState(null, "", "/?view=channels");
-                notify("Account connected. Let’s start a conversation!");
+                router.replace("/settings/channels?connected=1");
+                notify(
+                  "Account connected. Configure and publish an automation to start.",
+                );
               } catch (e) {
                 setError((e as Error).message);
               } finally {
@@ -236,20 +296,38 @@ export default function Channels({
             }}
           >
             {busy ? "Connecting…" : "Connect selected account"}
-            <Icon name="arrow" size={18} />
           </button>
         </Modal>
       )}
+      {q.get("connected") && (
+        <div className="success-note" role="status">
+          Account connected. Connection is separate from a verified live message
+          delivery.{" "}
+          <Link href="/automation/new" className="text-button">
+            Create automation
+            <Icon name="arrow" size={16} />
+          </Link>
+        </div>
+      )}
       {disconnect && (
         <Modal
-          title="Disconnect this account?"
-          subtitle={`Automations connected to ${disconnect.name} will be paused and pending sends cancelled.`}
+          title={`Remove ${disconnect.name}?`}
+          subtitle="Associated automations will pause and pending jobs will be cancelled."
           onClose={() => setDisconnect(null)}
         >
           <p className="modal-description">
-            This removes the token stored in this app. You can also revoke the
-            app in Facebook’s Business Integrations settings.
+            This removes the locally stored credential. Revoke provider
+            authorization separately in Meta Business Integrations if needed.
           </p>
+          <h3>Affected automations</h3>
+          <ul className="affected-list">
+            {affected(disconnect).map((a) => (
+              <li key={a.id}>{a.name}</li>
+            ))}
+          </ul>
+          {!affected(disconnect).length && (
+            <p className="muted">No associated automations.</p>
+          )}
           {error && (
             <p className="error-inline" role="alert">
               {error}
@@ -260,13 +338,14 @@ export default function Channels({
               className="button secondary"
               onClick={() => setDisconnect(null)}
             >
-              Keep connected
+              Cancel
             </button>
             <button
               className="button danger"
               disabled={busy}
               onClick={async () => {
                 setBusy(true);
+                setError("");
                 try {
                   await api(
                     `/api/channels?id=${encodeURIComponent(disconnect.id)}`,
@@ -274,9 +353,7 @@ export default function Channels({
                   );
                   await refresh();
                   setDisconnect(null);
-                  notify(
-                    "Account disconnected. Associated automations are paused.",
-                  );
+                  notify("Channel removed. Associated automations are paused.");
                 } catch (e) {
                   setError((e as Error).message);
                 } finally {
@@ -284,11 +361,11 @@ export default function Channels({
                 }
               }}
             >
-              Disconnect account
+              Remove channel
             </button>
           </div>
         </Modal>
       )}
-    </>
+    </section>
   );
 }

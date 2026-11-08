@@ -1,3 +1,4 @@
+import type { CommentGraph } from "./comment-graph";
 export type Platform = "instagram" | "facebook";
 export type Automation = {
   id: string;
@@ -7,10 +8,21 @@ export type Automation = {
   postId: string;
   trigger: "any" | "keywords";
   keywords: string[];
+  excludedKeywords?: string[];
+  firstLevelOnly?: boolean;
+  triggerEnabled?: boolean;
+  replyVariants?: string[];
+  firstNameFallback?: string;
   publicReply: string;
   dm: string;
   link: string;
   status: "draft" | "active" | "paused";
+  published?: Automation;
+  publishedRevisionId?: string;
+  publishedAt?: string;
+  graph?: CommentGraph;
+  folderId?: string;
+  deletedAt?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -21,6 +33,10 @@ export type Channel = {
   pageId: string;
   name: string;
   username: string;
+  enabled?: boolean;
+  health?: "unknown" | "healthy" | "error";
+  healthMessage?: string;
+  checkedAt?: string;
   connectedAt: string;
 };
 export type Activity = {
@@ -33,6 +49,9 @@ export type Activity = {
   action: "reply" | "dm";
   status: string;
   error: string;
+  text?: string;
+  revisionId?: string;
+  attempts?: number;
   createdAt: string;
 };
 export type Media = {
@@ -43,6 +62,9 @@ export type Media = {
   thumbnail_url?: string;
   permalink?: string;
   full_picture?: string;
+  permalink_url?: string;
+  timestamp?: string;
+  created_time?: string;
 };
 export type Candidate = {
   id: string;
@@ -51,6 +73,7 @@ export type Candidate = {
   token: string;
 };
 export type Setup = {
+  authProvider?: "clerk" | "legacy";
   workspaceName?: string;
   workspaceSlug?: string;
   signupEnabled?: boolean;
@@ -72,4 +95,30 @@ export type DashboardData = {
   channels: Channel[];
   activity: Activity[];
   setup: Setup;
+};
+
+export type Contact = {
+  id: string;
+  platform: Platform;
+  accountId: string;
+  authorId: string;
+  name: string;
+  subscription: "unknown" | "subscribed" | "unsubscribed";
+  createdAt: string;
+  updatedAt: string;
+  tags: { id: string; name: string }[];
+};
+export type Folder = { id: string; name: string };
+export type WorkspaceSettings = {
+  name: string;
+  timezone: string;
+  collapsedNav: boolean;
+};
+export type FlowMetrics = {
+  runs: number;
+  uniqueContacts: number;
+  repliesAccepted: number;
+  dmsAccepted: number;
+  failed: number;
+  review: number;
 };

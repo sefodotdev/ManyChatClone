@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
+import { migrate } from "./migrations";
 import { dirname, resolve } from "node:path";
 import type { Automation, Channel, Activity } from "./types";
 const filename = resolve(
@@ -49,6 +50,7 @@ for (const table of [
 db.prepare(
   "INSERT OR IGNORE INTO workspaces(id,slug,name,salt,password_hash,created) VALUES('owner','owner','My workspace','','',?)",
 ).run(new Date().toISOString());
+migrate(db);
 export function automations(workspace = "owner"): Automation[] {
   return (
     db
@@ -72,7 +74,10 @@ export function allAutomations(): (Automation & { workspaceId: string })[] {
     db
       .prepare("SELECT data,workspace FROM automations ORDER BY rowid DESC")
       .all() as { data: string; workspace: string }[]
-  ).map((r) => ({ ...JSON.parse(r.data), workspaceId: r.workspace }));
+  ).map((r) => ({
+    ...liveAutomation(JSON.parse(r.data)),
+    workspaceId: r.workspace,
+  }));
 }
 export function allChannels(): (Channel & { workspaceId: string })[] {
   return (
@@ -85,7 +90,7 @@ export function activity(workspace = "owner"): Activity[] {
   return (
     db
       .prepare(
-        "SELECT id,data,status,error,created FROM jobs WHERE workspace=? ORDER BY created DESC,rowid DESC LIMIT 100",
+        "SELECT id,data,status,error,created,attempts FROM jobs WHERE workspace=? ORDER BY created DESC,rowid DESC LIMIT 100",
       )
       .all(workspace) as {
       id: string;
@@ -93,6 +98,7 @@ export function activity(workspace = "owner"): Activity[] {
       status: string;
       error: string;
       created: string;
+      attempts: number;
     }[]
   ).map((r) => {
     const j = JSON.parse(r.data);
@@ -106,6 +112,9 @@ export function activity(workspace = "owner"): Activity[] {
       action: j.action,
       status: r.status,
       error: r.error,
+      text: j.text,
+      revisionId: j.revisionId,
+      attempts: r.attempts,
       createdAt: r.created,
     };
   });
@@ -146,4 +155,21 @@ export function stats(workspace = "owner") {
     } else result.sentReply += row.count;
   }
   return result;
+}
+
+// Draft edits never replace the content being evaluated by the worker.
+export function liveAutomation(a: Automation): Automation {
+  return {
+    ...(a.published || a),
+    id: a.id,
+    status: a.status,
+    triggerEnabled: a.triggerEnabled,
+    deletedAt: a.deletedAt,
+    publishedRevisionId: a.publishedRevisionId,
+  };
+}
+export function audit(workspace: string, action: string, resource: string) {
+  db.prepare(
+    "INSERT INTO audit(workspace,action,resource,created) VALUES(?,?,?,?)",
+  ).run(workspace, action, resource, new Date().toISOString());
 }

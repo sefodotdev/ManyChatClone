@@ -1,8 +1,8 @@
 # Manychat Studio
 
-An independent Manychat-inspired app with separate tester workspaces for **Instagram and Facebook comment-to-DM automations**. The interface follows Manychat’s current black, white, hot pink, and yellow palette. It includes a dashboard, templates, an automation editor, a phone preview, social account connections, and a delivery log.
+An independent comment automation app with isolated tester workspaces, a neutral white/gray product interface, blue actions and self-hosted InterVariable. The implementation includes explicit draft/publication revisions, guided and graph views of the comment rule, contact records/tags, library folders/Trash, channel onboarding and delivery inspection.
 
-This is the first comment-automation release, not a full implementation of Manychat’s CRM, inbox, broadcasts, billing, or other channels.
+This is not full Manychat parity. See [implementation status](docs/implementation-status.md) and [the original evidence and phased roadmap](docs/manychat-parity-roadmap.md) for delivered, partial, unverified and externally blocked work. Inbox, sequences, campaigns, team invitations/roles, billing, AI and expanded channels remain unfinished.
 
 ## Run locally
 
@@ -13,9 +13,9 @@ npm install
 npm run dev
 ```
 
-Open **http://localhost:3000**. Both the Next.js app and the delivery worker start together. You can create, save, edit, duplicate, delete, and preview drafts without Meta credentials. The workspace initially has no connected accounts or sent-message history. Public example conversations are illustrations.
+Open **http://localhost:3000**. Both the Next.js app and the delivery worker start together. You can create, save, edit, duplicate, delete, and preview drafts without Meta credentials. The workspace initially has no connected accounts or sent-message history. Local previews are simulations.
 
-For live connections, copy `.env.example` to `.env.local`, fill in the settings below, and restart. Never place secrets in `NEXT_PUBLIC_` variables or commit `.env.local`.
+On a fresh installation, copy `.env.example` to `.env.local` and configure Clerk before signing in. **Do not overwrite an existing `.env.local`.** The current installation already has a CLI-created Clerk development app and keys. Only the Clerk publishable key belongs in `NEXT_PUBLIC_`; never expose secret keys or Meta credentials. See [Clerk access setup](docs/clerk-auth-setup.md).
 
 ```bash
 cp .env.example .env.local
@@ -23,24 +23,27 @@ cp .env.example .env.local
 
 ## Shared testing
 
-With `ALLOW_SIGNUP=true`, send testers the public HTTPS origin. Each person selects **Create your own workspace**, chooses a unique workspace name and a password of at least 12 characters, and connects their own accounts from **Channels**. New workspaces do not inherit another workspace’s connections or automations.
+Send testers the app origin. They sign in through Clerk with an **email verification code** or **Facebook**, then create an isolated workspace. Existing users choose **Link existing workspace** and verify their previous workspace name/password once. New identities never inherit the owner workspace. Connect eligible messaging accounts separately from **Settings → Channels**. `ALLOW_SIGNUP` controls only the explicit legacy password mode; Clerk registration is controlled by its instance settings.
 
 Meta Live mode and Meta permission approval are separate. Public app signup does not grant Facebook/Instagram access. Standard Access is limited by Meta; unrestricted account connections require the appropriate App Review and business verification. See [the current Meta configuration](docs/meta-development-setup.md) for this installation’s status and temporary URL.
 
 ## What works in this release
 
-- Instagram professional accounts linked to a Facebook Page, and Facebook Pages.
-- Official Facebook Login authorization, return callback, Page discovery, account selection, and webhook subscription.
-- Any-comment or case-insensitive whole-word/phrase keyword triggers, including Unicode keywords.
-- All current/future posts, or one selected post. The editor loads the latest 30 posts from connected accounts and supports manual Meta post IDs.
-- Optional public comment reply followed by one initial private DM, with an optional plain-text URL.
-- A local trigger simulator and phone preview. Previews never send messages or inflate statistics.
-- SQLite persistence, encrypted tokens, signed webhook validation, webhook deduplication, durable jobs, and delivery history.
-- Pause, reactivate, duplicate, delete, and disconnect controls.
-- Public registration for separate password-protected workspaces when `ALLOW_SIGNUP=true`. Page connections, automations, OAuth state, delivery logs, and statistics are isolated by workspace.
-- Existing installations migrate into the `owner` workspace without changing saved automation IDs. Local development is open only when authentication and signup are both disabled.
+- Clerk personal accounts with email OTP and Facebook only, workspace creation/linking/switching, and server-side session revocation. The split login layout follows the supplied reference with independent branding.
+- Existing official Facebook Login for Business, Page discovery/selection, encrypted credentials, subscriptions and signed comment webhooks for Instagram linked through Facebook and Facebook Pages.
+- Any-comment or NFKC case-insensitive whole-word/phrase included/excluded keywords. Exclusion wins. Top-level comments remain the default; received nested comments can be enabled. Own-account comments are suppressed.
+- Publication thumbnails/captions/dates/permalinks, cursor pagination and manual IDs. IDs outside loaded pages are labeled unverified rather than declared deleted.
+- Up to ten optional public-response variants; the selected text is fixed when enqueuing. One initial private text reply, an optional raw URL and `{{first_name}}` with an explicit safe fallback. No verified first name is inferred from a comment username.
+- Separate draft saving and atomic publication of immutable revisions. View/restore published versions as drafts. Pending jobs retain original text/revision/node IDs. Local unsaved edits can be recovered in the same browser tab; they are never automatically published.
+- Automation creation opens a draggable node canvas with connection handles, pan/zoom, fit/auto-arrange and a right-hand inspector. Node positions/connections persist with the draft and published revision; incomplete connections block publication. On-demand preview uses the same evaluator. No arbitrary unsupported nodes or interactive continuation are advertised.
+- Flat library folders, filters/sorting, bulk pause/move/Trash/restore, duplicate, permanent deletion from Trash, and three executable comment recipes. Automation pagination currently operates on loaded workspace rules.
+- Channel-scoped contacts from new matching events, paginated search, proposed profile/history, tag creation/assignment/removal/filtering, and workspace CSV export (maximum 10,000 contacts; spreadsheet formulas neutralized). Subscription remains unknown without explicit consent. No historical contacts are fabricated.
+- Independent public/private delivery records, actual accepted-send totals, new runs and unique identified contacts, queue counts, worker heartbeat and operator resolution of uncertain sends without resending. Delivery/open/click receipts are unavailable.
+- Guided connection and separate permission refresh, disable/enable and remove. An identity-read health check does not prove messaging permissions or real delivery. Disabling retains credentials and pauses associated rules.
+- Real module URLs, browser Back/Forward, compact navigation preference, keyboard dialogs, responsive layouts, workspace name/timezone preferences and audit logs.
+- Existing workspace isolation, password hashing, durable jobs, deduplication and no automatic retry of uncertain sends remain enforced. Versioned migrations preserve existing IDs/credentials and snapshot existing live content.
 
-The release handles top-level comments on ordinary posts and reels. Live broadcasts, paid-ad comment integrations, story triggers, follow-up DM flows, and Instagram Login without a linked Facebook Page are outside this release.
+New postback/button messages, follow-ups, likes, Live broadcasts, ad-specific triggers, alternate Instagram Login, inbox conversations, audience consent management, erasure and complete production operations are not implemented. Connecting to Meta and a real recipient receiving a message remain unverified in this installation.
 
 ## Configure Meta
 
@@ -63,9 +66,9 @@ Instagram accounts must be professional, public, and linked to a Facebook Page y
 | `META_LOGIN_CONFIG_ID`      | Your Facebook Login for Business configuration ID, if your app uses one. Configure its permissions to match the list below. When absent, the app requests scopes explicitly. |
 | `META_WEBHOOK_VERIFY_TOKEN` | A random verification string you choose; enter the exact same value in Meta’s webhook setup.                                                                                 |
 | `TOKEN_ENCRYPTION_KEY`      | Exactly 64 hexadecimal characters, representing an AES-256 key. Keep stable so stored account tokens remain decryptable.                                                     |
-| `SESSION_SECRET`            | An independent random secret, at least 32 characters.                                                                                                                        |
-| `OWNER_PASSWORD`            | Original `owner` workspace password, at least 12 characters. Required before Meta connections can start.                                                                     |
-| `ALLOW_SIGNUP`              | Set `true` to allow separate tester registrations; set `false` to close new registrations.                                                                                   |
+| `SESSION_SECRET`            | An independent random secret, at least 32 characters; required for legacy password sessions and retained for rate-limit identifiers.                                         |
+| `OWNER_PASSWORD`            | Previous `owner` password, at least 12 characters, for explicitly linking existing data to a Clerk identity; also used in legacy mode.                                       |
+| `ALLOW_SIGNUP`              | Legacy mode only: allow separate workspace/password registrations. Does not control Clerk registration.                                                                      |
 | `DATABASE_PATH`             | Persistent SQLite file. Default: `./data/manychat.sqlite`.                                                                                                                   |
 
 Generate independent values for the encryption key, session secret, verification token, and workspace password, using a password manager or `openssl rand -hex 32`. Do not reuse your Meta app secret as an encryption key.
@@ -122,19 +125,19 @@ The endpoint responds to Meta’s verification challenge and requires a valid `X
 
 ### 6. Connect and test
 
-1. Restart with your settings, sign in, and open **Channels**.
+1. Restart with your settings, sign in, and open **Settings → Channels**.
 2. Click **Connect Instagram** or **Connect Facebook**.
 3. Authorize access in Facebook, return to the app, and choose a Page/account.
 4. Create a draft, select the connected account and post scope, and write its trigger and messages.
-5. Use **Give it a little test** to check keyword matching locally.
-6. Click **Go live**, then have another eligible account leave a new top-level comment on the selected post.
-7. Check the public reply, the recipient’s inbox/message requests, and **Activity**. Meta’s sample webhook may contain placeholder account IDs and will be ignored unless they match a connected account.
+5. Use **Run local test** to check keyword matching locally.
+6. Click **Publish**, then have another eligible account leave a new top-level comment on the selected post.
+7. Check the public reply, the recipient’s inbox/message requests, and **Delivery activity**. Meta’s sample webhook may contain placeholder account IDs and will be ignored unless they match a connected account.
 
 A real Meta authorization and live message delivery cannot be verified until credentials, approved access, and eligible accounts are provided. The automated suite verifies request construction and local processing with mocked Meta sends.
 
 ## Delivery behavior
 
-- One initial private reply per qualifying comment. Instagram and Facebook both limit the initial reply to seven days. Further conversation requires the recipient to respond, and subsequent messaging is governed by Meta’s messaging window. Follow-up sends are not implemented here.
+- One initial private reply per qualifying comment. The worker conservatively enforces a seven-day maximum age for comment jobs; that guard is not a guarantee of provider eligibility. Further conversation requires the recipient to respond, and subsequent messaging is governed by Meta’s messaging window. Follow-up sends are not implemented here.
 - The public reply and private DM are independent delivery jobs. An explicit failure of one does not prevent the other from being attempted.
 - Repeated webhook deliveries create no duplicate jobs. Overlapping active automations on the same account/post scope are rejected to avoid multiple initial DMs.
 - Explicit transient API errors retry with exponential backoff, up to five attempts. Permanent errors appear in Activity.
@@ -150,13 +153,17 @@ npm run build
 npm start
 ```
 
-`npm start` starts both the Next.js production server and the worker. Set a stable HTTPS `APP_URL`, `OWNER_PASSWORD`, `SESSION_SECRET`, and all Meta settings. Deploy behind a TLS reverse proxy on a persistent Node host. A plain ephemeral/serverless deployment is not suitable for this SQLite file and always-running worker. Keep the database, WAL, and encryption key backed up securely, and run a single shared database workspace.
+`npm start` starts both the Next.js production server and the worker. Set a stable HTTPS `APP_URL`, production Clerk keys, and all required Meta settings. Retain the previous `OWNER_PASSWORD` for existing-workspace linking. Deploy behind a TLS reverse proxy on a persistent Node host. A plain ephemeral/serverless deployment is not suitable for this SQLite file and always-running worker. Keep the database, WAL, and encryption key backed up securely, and run a single shared database workspace.
 
 If your process manager runs services separately, run the Next server and `npm run worker` with identical environment settings and the same database path. Stop the worker before maintenance or changing its database. Do not run two separate app workspaces against the same Meta account unless you intend both to receive events.
 
-Testers can create their own workspace using **Create your own workspace** on the sign-in page. Workspace names are unique, and passwords are stored with a random salt and scrypt. The original workspace is named `owner` and uses `OWNER_PASSWORD`. Store the workspace name and password: email verification and password recovery are not included in this testing release. A social account can be connected to one workspace at a time, preventing multiple initial DMs from competing workspaces.
+Clerk identities can create, link and switch their own workspaces at `/onboarding`. Original data remains under `owner` until explicitly linked with the existing password. Linking revokes old password sessions, and linked workspaces reject legacy password logins. A social messaging account can be connected to one workspace at a time.
 
-Set `ALLOW_SIGNUP=false` to close registration. Existing workspaces can still sign in. Team invitations within a workspace, hosted billing, password recovery, and a complete production SaaS operations layer would be separate work.
+Team invitations and roles, hosted billing and a complete production SaaS operations layer remain separate work. `AUTH_PROVIDER=legacy` is an explicit compatibility mode for old isolated testing; missing Clerk keys never turn it on automatically.
+
+## Backup and restore
+
+Run `npm run backup` to create an owner-readable, integrity-checked SQLite snapshot under ignored `data/backups/`. It uses SQLite's consistent backup copy (`VACUUM INTO`) and refuses to overwrite a target. Back up the stable encryption key separately using the operator's secret-management process. See [the maintenance procedure](docs/storage-maintenance.md) before restoring; older snapshots are not replay-safe.
 
 ## Verification
 
@@ -165,24 +172,31 @@ npm test
 npm run typecheck
 npm run build
 npm run smoke
+npx playwright install chromium
+npm run test:ui
+# Opt-in: real DEVELOPMENT Clerk integration, reserved test emails, no emails sent
+npm run test:auth
 ```
 
-The production smoke check starts an isolated app and worker with temporary credentials/storage. It checks login/logout, protected APIs, draft persistence, activation guards, request origins, webhook verification, and missing-configuration handling.
+The production API and browser smoke checks start an isolated app and worker with temporary credentials/storage. They check workspace isolation for all new APIs, login/logout, draft/publication behavior, request origins, webhook verification, navigation/history, local recovery, contact tagging, settings, narrow layouts and keyboard dialog behavior. Browser checks block non-local browser requests and mock publication reads; all checks use temporary storage and credentials.
+
+The additional Clerk smoke checks use a development instance and reserved `+clerk_test@example.com` addresses, delete only the exact random test identities they create, and never start the delivery worker. They verify OTP enrollment/sign-in, workspace create/link/switch, access boundaries, logout and Facebook authorization initiation without completing a real social login.
 
 Tests cover workspace isolation, worker routing, password hashing, matching, validation, payload parsing, authenticated token encryption, signature verification, queue deduplication, both Graph message payloads, pause behavior, retry handling, uncertain delivery review, draft persistence, and conflicting activation. Tests use an isolated temporary database and never send real messages.
 
 ## Implementation
 
-- `components/`: responsive workspace UI, automation editor, phone preview, and connection dialogs.
+- `components/`: routed workspace shell and independent Home, library, contact, settings, channel, activity and editor modules.
 - `app/api/automations/`: authenticated validation and persistence.
 - `app/api/meta/`: authorization, callbacks, Page selection, subscriptions, and webhook ingestion.
-- `lib/automation.ts`: rule validation, comment parsing, and matching.
+- `lib/automation.ts`, `lib/flow.ts`, `lib/capabilities.ts`: rule validation, shared comment graph/evaluator and implemented delivery capabilities.
+- `lib/migrations.ts`, `lib/contacts.ts`: versioned storage, channel-scoped contacts, tags and metric queries.
 - `lib/jobs.ts`: persistent queue and delivery processing.
 - `lib/security.ts`, `lib/auth.ts`, `lib/accounts.ts`: encryption, signatures, workspace sessions, and password hashing.
 - `scripts/run.mjs`: starts the app and worker together.
 - `tests/automation.test.ts`: isolated processing and API tests.
 
-DM Sans is self-hosted under the SIL Open Font License in `public/DM-Sans-OFL.txt`. This project is independent of Manychat and Meta.
+InterVariable is self-hosted under the SIL Open Font License in `public/fonts/Inter-LICENSE.txt`. Legacy DM Sans assets remain available for existing cached pages. This project is independent of Manychat and Meta.
 
 ## API references
 

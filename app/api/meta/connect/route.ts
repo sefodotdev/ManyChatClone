@@ -8,7 +8,7 @@ export async function GET(req: Request) {
   const denied = await guard(req);
   if (denied) return denied;
   if (setupMissing().length)
-    return NextResponse.redirect(`${appUrl()}/?view=channels&setup=1`);
+    return NextResponse.redirect(`${appUrl()}/settings/channels?setup=1`);
   const platform =
     new URL(req.url).searchParams.get("platform") === "facebook"
       ? "facebook"

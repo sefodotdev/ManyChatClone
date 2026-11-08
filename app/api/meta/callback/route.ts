@@ -12,7 +12,7 @@ export async function GET(req: Request) {
     expected = jar.get("mc_oauth")?.value || "";
   const finish = (error: string) => {
     const r = NextResponse.redirect(
-      `${appUrl()}/?view=channels&error=${encodeURIComponent(error)}`,
+      `${appUrl()}/settings/channels?error=${encodeURIComponent(error)}`,
     );
     r.cookies.delete("mc_oauth");
     return r;
@@ -54,7 +54,7 @@ export async function GET(req: Request) {
       Date.now() + 600000,
       ws,
     );
-    const res = NextResponse.redirect(`${appUrl()}/?view=channels&choose=1`);
+    const res = NextResponse.redirect(`${appUrl()}/settings/channels?choose=1`);
     res.cookies.delete("mc_oauth");
     res.cookies.set("mc_pages", key, {
       httpOnly: true,

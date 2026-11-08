@@ -1,14 +1,27 @@
+import { authProvider, clerkConfigured } from "./auth-config";
+import { activeIdentityWorkspace } from "./identity";
 import { cookies } from "next/headers";
 import { createHmac } from "node:crypto";
 import { cache } from "react";
 import { db } from "./db";
 import { appUrl } from "./security";
 export const loginRequired = () =>
+  authProvider() === "clerk" ||
   !!process.env.OWNER_PASSWORD ||
   process.env.NODE_ENV === "production" ||
   process.env.ALLOW_SIGNUP === "true";
 export type Workspace = { id: string; slug: string; name: string };
+export const clerkIdentity = cache(async () => {
+  if (authProvider() !== "clerk" || !clerkConfigured()) return null;
+  const { auth } = await import("@clerk/nextjs/server");
+  const session = await auth({ acceptsToken: "session_token" });
+  return session.userId;
+});
 export const currentWorkspace = cache(async (): Promise<Workspace | null> => {
+  if (authProvider() === "clerk") {
+    const userId = await clerkIdentity();
+    return userId ? activeIdentityWorkspace(userId) : null;
+  }
   if (!loginRequired())
     return { id: "owner", slug: "owner", name: "My workspace" };
   if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32)
@@ -20,7 +33,7 @@ export const currentWorkspace = cache(async (): Promise<Workspace | null> => {
     .digest("hex");
   const row = db
     .prepare(
-      "SELECT w.id,w.slug,w.name FROM sessions s JOIN workspaces w ON w.id=s.workspace WHERE s.id=? AND s.expires>?",
+      "SELECT w.id,w.slug,w.name FROM sessions s JOIN workspaces w ON w.id=s.workspace WHERE s.id=? AND s.expires>? AND NOT EXISTS (SELECT 1 FROM workspace_memberships m WHERE m.workspace=w.id)",
     )
     .get(id, Date.now()) as Workspace | undefined;
   return row || null;

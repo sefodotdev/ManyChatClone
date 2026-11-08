@@ -19,9 +19,7 @@ export function Brand() {
         <span />
         <span />
       </span>
-      <span>
-        manychat<span className="brand-period">.</span>
-      </span>
+      <span>Comment Studio</span>
     </div>
   );
 }

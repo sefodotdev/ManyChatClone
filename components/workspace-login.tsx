@@ -14,10 +14,11 @@ export default function WorkspaceLogin({ setup }: { setup: Setup }) {
       <div className="login-story">
         <Brand />
         <div>
-          <span className="eyebrow">YOUR CONVERSATIONS. ON AUTOPILOT.</span>
+          <span className="eyebrow">COMMENT AUTOMATION WORKSPACE</span>
           <h1>
-            A little less busy.
-            <br />A lot more social.
+            Manage comment replies.
+            <br />
+            Keep live content controlled.
           </h1>
           <div className="login-bubbles">
             <span>Hey! Can you send me the link?</span>
@@ -52,7 +53,7 @@ export default function WorkspaceLogin({ setup }: { setup: Setup }) {
         }}
       >
         <span className="tiny-label">
-          {register ? "YOUR NEXT CONVERSATION STARTS HERE" : "WELCOME BACK"}
+          {register ? "CREATE A WORKSPACE" : "WELCOME BACK"}
         </span>
         <h2>
           {register ? (
@@ -72,7 +73,7 @@ export default function WorkspaceLogin({ setup }: { setup: Setup }) {
         <p>
           {register
             ? "Create a separate workspace for your Pages, automations, and messages."
-            : "Sign in to your workspace to keep things growing."}
+            : "Sign in to manage your automations and connections."}
         </p>
         <label>
           Workspace name
@@ -109,7 +110,8 @@ export default function WorkspaceLogin({ setup }: { setup: Setup }) {
         </label>
         {register && (
           <small className="login-hint">
-            At least 12 characters. Your password is stored as a salted hash.
+            At least 12 characters. There is no password recovery in this
+            testing release.
           </small>
         )}
         {error && (
@@ -150,8 +152,9 @@ export default function WorkspaceLogin({ setup }: { setup: Setup }) {
         )}
         {register && (
           <p className="signup-policy">
-            Your workspace is private to your login. Connecting a social account
-            opens Meta’s authorization flow.{" "}
+            Your workspace is private to your login. Meta access requires
+            eligible permissions separately. Connecting a social account opens
+            Meta’s authorization flow.{" "}
             <a
               href="https://admanage.ai/privacy"
               target="_blank"

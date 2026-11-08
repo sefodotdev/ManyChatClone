@@ -61,7 +61,14 @@ export async function graph<T = Record<string, unknown>>(
   if (!response.ok || data.error) {
     const err = data.error;
     throw new MetaError(
-      err?.message || `Meta request failed (${response.status}).`,
+      err?.code === 190
+        ? "Meta authorization expired or was revoked. Reconnect the selected account."
+        : err?.code === 10 || err?.code === 200
+          ? "Meta denied the requested permission. Reconnect and grant access. Independent accounts may require approved Advanced Access."
+          : redactProviderError(
+              err?.message || `Meta request failed (${response.status}).`,
+              token,
+            ),
       !!err?.is_transient || response.status === 429 || response.status >= 500,
     );
   }
@@ -138,4 +145,15 @@ export async function discoverPages(token: string): Promise<Candidate[]> {
       token: p.access_token,
       instagram: p.instagram_business_account,
     }));
+}
+
+export function redactProviderError(message: string, token = "") {
+  let text = String(message);
+  if (token) text = text.replaceAll(token, "[redacted]");
+  return text
+    .replace(
+      /(access_token|appsecret_proof|client_secret)=([^&\s]+)/gi,
+      "$1=[redacted]",
+    )
+    .slice(0, 1000);
 }

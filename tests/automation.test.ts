@@ -12,6 +12,7 @@ import {
 } from "../lib/automation";
 import type { Automation, Channel } from "../lib/types";
 const dir = mkdtempSync(join(tmpdir(), "manychat-tests-"));
+process.env.AUTH_PROVIDER = "legacy";
 process.env.DATABASE_PATH = join(dir, "test.sqlite");
 process.env.TOKEN_ENCRYPTION_KEY = "a".repeat(64);
 process.env.META_APP_SECRET = "test-meta-secret";
@@ -79,7 +80,7 @@ function bodyOf(rule: Automation) {
 }
 beforeEach(() => {
   db.exec(
-    "DELETE FROM jobs; DELETE FROM events; DELETE FROM automations; DELETE FROM channels;",
+    "DELETE FROM jobs; DELETE FROM events; DELETE FROM automations; DELETE FROM channels; DELETE FROM revisions; DELETE FROM contacts; DELETE FROM contact_tags; DELETE FROM tags; DELETE FROM runs; DELETE FROM folders; DELETE FROM audit;",
   );
 });
 after(() => {
@@ -137,7 +138,7 @@ test("validates keyword requirements, unsafe links and complete DM length", () =
   );
   assert.equal(automationSchema.safeParse(rule).success, true);
 });
-test("parses batched Instagram and Facebook top-level comments only", () => {
+test("preserves parent IDs while matching top-level comments by default", () => {
   const ig = extractComments({
     object: "instagram",
     entry: [
@@ -167,7 +168,10 @@ test("parses batched Instagram and Facebook top-level comments only", () => {
       },
     ],
   });
-  assert.equal(ig.length, 1);
+  assert.equal(ig.length, 2);
+  assert.equal(ig[1].parentId, "c1");
+  assert.equal(matches(rule, ig[1]), false);
+  assert.equal(matches({ ...rule, firstLevelOnly: false }, ig[1]), true);
   assert.equal(ig[0].postId, "456");
   assert.equal(ig[0].username, "jules");
   const fb = extractComments({
@@ -526,4 +530,480 @@ test("tester passwords use salted hashes and reject incorrect passwords", async 
   assert.equal(validWorkspace("owner"), false);
   assert.equal(validWorkspace("../escape"), false);
   assert.equal(validWorkspace("test-studio"), true);
+});
+
+const postRule = (a: Partial<Automation>, intent?: string) =>
+  routes.POST(
+    new Request("http://localhost:3000/api/automations", {
+      method: "POST",
+      body: JSON.stringify({ ...a, intent }),
+    }),
+  );
+test("exclusions win over inclusions and any-comment matching, including normalized Unicode", () => {
+  assert.equal(
+    matches(
+      { ...rule, excludedKeywords: ["NO LINK"] },
+      { ...event, text: "NO LINK please" },
+    ),
+    false,
+  );
+  assert.equal(
+    matches(
+      { ...rule, trigger: "any", excludedKeywords: ["stop"] },
+      { ...event, text: "STOP" },
+    ),
+    false,
+  );
+  assert.equal(
+    matches({ ...rule, excludedKeywords: ["ＬＩＮＫ"] }, event),
+    false,
+  );
+  assert.equal(matches({ ...rule, triggerEnabled: false }, event), false);
+  assert.equal(
+    matches({ ...rule, deletedAt: new Date().toISOString() }, event),
+    false,
+  );
+});
+test("saving an active draft does not alter published matching, queued content or future live content", async () => {
+  seed();
+  const published = await (await postRule(rule, "publish")).json();
+  enqueue([event]);
+  const saved = await (
+    await postRule(
+      {
+        ...published,
+        dm: "Draft only",
+        keywords: ["NEW"],
+        channelId: "different",
+      },
+      "save",
+    )
+  ).json();
+  assert.equal(saved.status, "active");
+  assert.equal(saved.published.dm, rule.dm);
+  enqueue([{ ...event, id: "second" }]);
+  const jobs = db.prepare("SELECT data FROM jobs").all() as { data: string }[];
+  assert.equal(jobs.length, 4);
+  assert.ok(
+    jobs
+      .filter((j) => JSON.parse(j.data).action === "dm")
+      .every((j) => JSON.parse(j.data).text === rule.dm + "\n\n" + rule.link),
+  );
+  assert.ok(
+    jobs.every(
+      (j) => JSON.parse(j.data).revisionId === published.publishedRevisionId,
+    ),
+  );
+  const calls: unknown[] = [];
+  await processJobs((async (...args: unknown[]) => {
+    calls.push(args);
+    return {};
+  }) as Parameters<typeof processJobs>[0]);
+  assert.equal(calls.length, 4);
+});
+test("publish creates immutable revisions and queued jobs retain their original revision after republish", async () => {
+  seed();
+  const p1 = await (await postRule(rule, "publish")).json();
+  enqueue([event]);
+  const p2 = await (
+    await postRule({ ...p1, dm: "New publication" }, "publish")
+  ).json();
+  assert.notEqual(p1.publishedRevisionId, p2.publishedRevisionId);
+  enqueue([{ ...event, id: "new-comment" }]);
+  const jobs = (
+    db
+      .prepare(
+        "SELECT data FROM jobs WHERE json_extract(data,'$.action')='dm' ORDER BY rowid",
+      )
+      .all() as { data: string }[]
+  ).map((x) => JSON.parse(x.data));
+  assert.equal(jobs[0].revisionId, p1.publishedRevisionId);
+  assert.equal(jobs[1].revisionId, p2.publishedRevisionId);
+  assert.equal(jobs[0].text, rule.dm + "\n\n" + rule.link);
+  assert.equal(jobs[1].text, "New publication\n\n" + rule.link);
+  assert.equal(
+    (db.prepare("SELECT COUNT(*) AS n FROM revisions").get() as { n: number })
+      .n,
+    2,
+  );
+});
+test("restore revision changes draft only and resume uses published scope for conflict checking", async () => {
+  seed();
+  const p1 = await (await postRule(rule, "publish")).json();
+  const p2 = await (
+    await postRule({ ...p1, dm: "Second published text" }, "publish")
+  ).json();
+  const restored = await routes.POST(
+    new Request("http://localhost:3000/api/automations", {
+      method: "POST",
+      body: JSON.stringify({
+        ...p2,
+        intent: "revision",
+        revisionId: p1.publishedRevisionId,
+      }),
+    }),
+  );
+  const draft = await restored.json();
+  assert.equal(draft.dm, rule.dm);
+  assert.equal(draft.published.dm, "Second published text");
+  const paused = await (await postRule(draft, "pause")).json();
+  const resumed = await (
+    await postRule({ ...paused, postId: "999" }, "resume")
+  ).json();
+  assert.equal(resumed.status, "active");
+  assert.equal(resumed.published.postId, "");
+});
+test("variant selection and first-name fallback are fixed at enqueue and retained through transient retries", async () => {
+  seed({
+    ...rule,
+    replyVariants: ["Hello {{first_name}}!", "Thanks {{first_name}}!"],
+    dm: "Private {{first_name}}",
+    firstNameFallback: "friend",
+  });
+  enqueue([event]);
+  const row = db
+    .prepare(
+      "SELECT id,data FROM jobs WHERE json_extract(data,'$.action')='reply'",
+    )
+    .get() as { id: string; data: string };
+  const text = JSON.parse(row.data).text;
+  assert.ok(["Hello friend!", "Thanks friend!"].includes(text));
+  await processJobs((async () => {
+    throw new MetaError("Transient", true);
+  }) as Parameters<typeof processJobs>[0]);
+  db.prepare("UPDATE jobs SET due=?").run(Date.now() - 1);
+  const calls: unknown[][] = [];
+  await processJobs((async (...args: unknown[]) => {
+    calls.push(args);
+    return {};
+  }) as Parameters<typeof processJobs>[0]);
+  assert.equal((calls[0][3] as { message: string }).message, text);
+  assert.equal(
+    (
+      db.prepare("SELECT data FROM jobs WHERE id=?").get(row.id) as {
+        data: string;
+      }
+    ).data,
+    row.data,
+  );
+});
+test("uncertain errors can never retry even if marked transient", async () => {
+  seed();
+  enqueue([event]);
+  await processJobs((async () => {
+    throw new MetaError("Ambiguous", true, true);
+  }) as Parameters<typeof processJobs>[0]);
+  assert.ok(activity().every((a) => a.status === "review"));
+});
+test("matched contacts and runs are deduplicated without inferring a subscription or merging channels", async () => {
+  seed();
+  enqueue([event, event, { ...event, id: "another" }]);
+  const { contacts, flowMetrics } = await import("../lib/contacts");
+  assert.equal(contacts("owner").total, 1);
+  assert.equal(contacts("owner").items[0].subscription, "unknown");
+  assert.equal(contacts("beta").total, 0);
+  assert.equal(flowMetrics("owner", id).runs, 2);
+  assert.equal(flowMetrics("owner", id).uniqueContacts, 1);
+  enqueue([{ ...event, id: "anonymous", authorId: "" }]);
+  assert.equal(contacts("owner").total, 1);
+  assert.equal(flowMetrics("owner", id).runs, 3);
+});
+test("Trash cancels pending sends and restore never reactivates or resurrects jobs", async () => {
+  seed();
+  enqueue([event]);
+  const remove = await routes.DELETE(
+    new Request(`http://localhost:3000/api/automations?id=${id}`, {
+      method: "DELETE",
+    }),
+  );
+  assert.equal(remove.status, 200);
+  const deleted = automations()[0];
+  assert.ok(deleted.deletedAt);
+  assert.equal(deleted.status, "paused");
+  assert.ok(activity().every((a) => a.status === "cancelled"));
+  const result = await (await postRule(deleted, "restore")).json();
+  assert.equal(result.deletedAt, undefined);
+  assert.equal(result.status, "paused");
+  assert.ok(activity().every((a) => a.status === "cancelled"));
+});
+test("trigger disable cancels jobs and cannot be bypassed by saving an active draft", async () => {
+  seed();
+  enqueue([event]);
+  const p = await (
+    await postRule({ ...rule, triggerEnabled: false }, "trigger")
+  ).json();
+  assert.ok(activity().every((a) => a.status === "cancelled"));
+  const saved = await (
+    await postRule({ ...p, triggerEnabled: true }, "save")
+  ).json();
+  assert.equal(saved.triggerEnabled, false);
+  enqueue([{ ...event, id: "disabled" }]);
+  assert.equal(activity().length, 2);
+});
+test("channel disable retains encrypted credentials and requires individual automation resumption", async () => {
+  seed();
+  enqueue([event]);
+  const channelsRoute = await import("../app/api/channels/route");
+  const original = (
+    db.prepare("SELECT token FROM channels").get() as { token: string }
+  ).token;
+  const response = await channelsRoute.POST(
+    new Request("http://localhost:3000/api/channels", {
+      method: "POST",
+      body: JSON.stringify({ id: channel.id, action: "disable" }),
+    }),
+  );
+  assert.equal(response.status, 200);
+  assert.equal(channels()[0].enabled, false);
+  assert.equal(automations()[0].status, "paused");
+  assert.ok(activity().every((a) => a.status === "cancelled"));
+  assert.equal(
+    (db.prepare("SELECT token FROM channels").get() as { token: string }).token,
+    original,
+  );
+});
+test("review resolution records evidence without creating a job or sending again", async () => {
+  seed();
+  enqueue([event]);
+  await processJobs((async () => {
+    throw new MetaError("Timeout", false, true);
+  }) as Parameters<typeof processJobs>[0]);
+  const ops = await import("../app/api/operations/route");
+  const job = activity()[0];
+  const response = await ops.POST(
+    new Request("http://localhost:3000/api/operations", {
+      method: "POST",
+      body: JSON.stringify({
+        id: job.id,
+        outcome: "cancelled",
+        note: "Checked provider conversation; close without resending.",
+      }),
+    }),
+  );
+  assert.equal(response.status, 200);
+  assert.equal(activity().length, 2);
+  const replay = await ops.POST(
+    new Request("http://localhost:3000/api/operations", {
+      method: "POST",
+      body: JSON.stringify({
+        id: job.id,
+        outcome: "sent",
+        note: "Second review",
+      }),
+    }),
+  );
+  assert.equal(replay.status, 409);
+  await processJobs((async () => {
+    throw new Error("Resolved uncertain job must not send");
+  }) as Parameters<typeof processJobs>[0]);
+  assert.equal(activity().filter((a) => a.status === "review").length, 1);
+});
+
+test("guided flow projection and graph evaluator agree with enqueued node messages", async () => {
+  const { commentFlow, evaluateCommentFlow } = await import("../lib/flow");
+  const graph = commentFlow(rule);
+  assert.deepEqual(
+    graph.nodes.map((n) => n.id),
+    ["comment-trigger", "public-response", "private-reply"],
+  );
+  assert.equal(graph.edges.length, 2);
+  assert.deepEqual(
+    commentFlow({ ...rule, publicReply: "" }).nodes.map((n) => n.id),
+    ["comment-trigger", "private-reply"],
+  );
+  const evaluated = evaluateCommentFlow(rule, event);
+  seed();
+  enqueue([event]);
+  const jobs = (
+    db.prepare("SELECT data FROM jobs ORDER BY rowid").all() as {
+      data: string;
+    }[]
+  ).map((r) => JSON.parse(r.data));
+  assert.deepEqual(
+    jobs.map((j) => ({ action: j.action, text: j.text, nodeId: j.nodeId })),
+    evaluated.messages,
+  );
+  const miss = evaluateCommentFlow(
+    { ...rule, excludedKeywords: ["link"] },
+    event,
+  );
+  assert.equal(miss.messages.length, 0);
+  assert.match(miss.reason!, /Excluded/);
+});
+test("message variable validation rejects unsupported fields and expanded overflow", () => {
+  assert.equal(
+    automationSchema.safeParse({ ...rule, dm: "Hi {{email}}" }).success,
+    false,
+  );
+  assert.equal(
+    automationSchema.safeParse({
+      ...rule,
+      dm: "{{first_name}}".repeat(60),
+      firstNameFallback: "x".repeat(60),
+    }).success,
+    false,
+  );
+  assert.equal(
+    automationSchema.safeParse({
+      ...rule,
+      dm: "Hi {{first_name}}",
+      firstNameFallback: "friend",
+    }).success,
+    true,
+  );
+});
+
+test("contact CSV export quotes cells and neutralizes spreadsheet formulas", async () => {
+  const { csvCell, csvDocument } = await import("../lib/export");
+  assert.equal(csvCell('=IMPORTDATA("secret")'), '"\'=IMPORTDATA(""secret"")"');
+  assert.equal(csvCell("ordinary, name"), '"ordinary, name"');
+  assert.ok(csvDocument([["name"], ["@SUM(1)"]]).includes('"\'@SUM(1)"'));
+});
+test("media pagination returns only account-scoped data and opaque cursors, never provider next URLs", async () => {
+  seed();
+  const channelsRoute = await import("../app/api/channels/route");
+  const originalFetch = globalThis.fetch;
+  const requests: URL[] = [];
+  globalThis.fetch = (async (input: URL | RequestInfo) => {
+    requests.push(new URL(String(input)));
+    return Response.json({
+      data: [{ id: "456", caption: "Fixture" }],
+      paging: {
+        next: "https://graph.facebook.com/next?access_token=must-not-return",
+        cursors: { after: "opaque+/cursor" },
+      },
+    });
+  }) as typeof fetch;
+  try {
+    const response = await channelsRoute.GET(
+      new Request(
+        `http://localhost:3000/api/channels?media=${encodeURIComponent(channel.id)}&after=${encodeURIComponent("prior+cursor")}`,
+      ),
+    );
+    const result = await response.json();
+    assert.equal(result.after, "opaque+/cursor");
+    assert.ok(!JSON.stringify(result).includes("must-not-return"));
+    assert.equal(requests[0].searchParams.get("after"), "prior+cursor");
+    assert.equal(requests[0].hostname, "graph.facebook.com");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("restoring a historical draft cannot re-enable a disabled live trigger", async () => {
+  seed();
+  const published = await (await postRule(rule, "publish")).json();
+  const disabled = await (
+    await postRule({ ...published, triggerEnabled: false }, "trigger")
+  ).json();
+  const response = await routes.POST(
+    new Request("http://localhost:3000/api/automations", {
+      method: "POST",
+      body: JSON.stringify({
+        ...disabled,
+        intent: "revision",
+        revisionId: published.publishedRevisionId,
+      }),
+    }),
+  );
+  assert.equal(response.status, 200);
+  const restored = await response.json();
+  assert.equal(restored.triggerEnabled, false);
+  assert.equal(restored.status, "active");
+  enqueue([event]);
+  assert.equal(activity().length, 0);
+});
+
+test("node positions and connections round-trip through drafts and immutable published revisions", async () => {
+  seed();
+  const graph = {
+    version: 1,
+    positions: {
+      "comment-trigger": { x: 128, y: 224 },
+      "private-reply": { x: 640, y: 320 },
+    },
+    edges: [
+      { id: "dm", source: "comment-trigger", target: "private-reply" },
+      { id: "public", source: "comment-trigger", target: "public-response" },
+    ],
+  };
+  const published = await (
+    await postRule({ ...rule, graph } as Automation, "publish")
+  ).json();
+  assert.deepEqual(published.graph, graph);
+  assert.deepEqual(published.published.graph, graph);
+  const changed = {
+    ...graph,
+    positions: { ...graph.positions, "private-reply": { x: 800, y: 400 } },
+  };
+  const saved = await (
+    await postRule({ ...published, graph: changed }, "save")
+  ).json();
+  assert.deepEqual(saved.graph, changed);
+  assert.deepEqual(saved.published.graph, graph);
+  const { commentFlow } = await import("../lib/flow");
+  assert.equal(
+    commentFlow(saved).nodes.find((n) => n.id === "private-reply")!.x,
+    800,
+  );
+});
+test("disconnected response drafts save but cannot publish or enqueue an invalid flow", async () => {
+  seed();
+  const published = await (await postRule(rule, "publish")).json();
+  const disconnected = { version: 1, positions: {}, edges: [] };
+  const response = await postRule(
+    { ...published, graph: disconnected } as Automation,
+    "save",
+  );
+  assert.equal(response.status, 200);
+  const draft = await response.json();
+  assert.deepEqual(draft.graph, disconnected);
+  const publish = await postRule(draft, "publish");
+  assert.equal(publish.status, 409);
+  assert.match((await publish.json()).error, /Connect the comment trigger/);
+  // Saving this broken draft cannot disconnect the currently live revision.
+  enqueue([event]);
+  assert.equal(activity().length, 2);
+  const { evaluateCommentFlow } = await import("../lib/flow");
+  assert.equal(
+    evaluateCommentFlow({ ...draft, status: "active" }, event).messages.length,
+    0,
+  );
+});
+test("graph schema rejects invalid connections, duplicate targets and unsafe positions", () => {
+  const graph = {
+    version: 1,
+    positions: {},
+    edges: [{ id: "dm", source: "comment-trigger", target: "private-reply" }],
+  };
+  assert.equal(automationSchema.safeParse({ ...rule, graph }).success, true);
+  assert.equal(
+    automationSchema.safeParse({
+      ...rule,
+      graph: {
+        ...graph,
+        edges: [...graph.edges, { ...graph.edges[0], id: "duplicate" }],
+      },
+    }).success,
+    false,
+  );
+  assert.equal(
+    automationSchema.safeParse({
+      ...rule,
+      graph: { ...graph, positions: { "private-reply": { x: 1e30, y: 0 } } },
+    }).success,
+    false,
+  );
+  assert.equal(
+    automationSchema.safeParse({
+      ...rule,
+      graph: {
+        ...graph,
+        edges: [
+          { id: "wrong", source: "private-reply", target: "comment-trigger" },
+        ],
+      },
+    }).success,
+    false,
+  );
 });

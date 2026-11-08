@@ -1,3 +1,4 @@
+import { authProvider } from "./auth-config";
 import {
   createCipheriv,
   createDecipheriv,
@@ -58,8 +59,9 @@ export function setupMissing() {
     "META_API_VERSION",
     "META_WEBHOOK_VERIFY_TOKEN",
     "TOKEN_ENCRYPTION_KEY",
-    "SESSION_SECRET",
-    "OWNER_PASSWORD",
+    ...(authProvider() === "legacy"
+      ? ["SESSION_SECRET", "OWNER_PASSWORD"]
+      : []),
   ];
   const missing = names.filter((n) => !process.env[n]);
   if (

@@ -1,3 +1,4 @@
+import { db } from "../lib/db";
 import { processJobs } from "../lib/jobs";
 let stopped = false;
 process.on("SIGTERM", () => {
@@ -10,6 +11,9 @@ console.log("Comment automation worker is running.");
 while (!stopped) {
   try {
     await processJobs();
+    db.prepare(
+      "INSERT INTO runtime_state(id,updated) VALUES('delivery-worker',?) ON CONFLICT(id) DO UPDATE SET updated=excluded.updated",
+    ).run(new Date().toISOString());
   } catch (error) {
     console.error(
       "Worker error:",

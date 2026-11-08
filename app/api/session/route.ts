@@ -1,3 +1,4 @@
+import { authProvider, clerkConfigured } from "@/lib/auth-config";
 import { NextResponse } from "next/server";
 import { createHmac, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
@@ -14,6 +15,11 @@ import {
   clientKey,
 } from "@/lib/accounts";
 export async function POST(req: Request) {
+  if (authProvider() === "clerk")
+    return Response.json(
+      { error: "Sign in with an email code or Facebook." },
+      { status: 410 },
+    );
   if (!checkOrigin(req))
     return Response.json({ error: "Invalid origin." }, { status: 403 });
   const secret = process.env.SESSION_SECRET;
@@ -101,6 +107,13 @@ export async function POST(req: Request) {
       );
       valid = !!row && ok;
     }
+    if (
+      row &&
+      db
+        .prepare("SELECT user_id FROM workspace_memberships WHERE workspace=?")
+        .get(row.id)
+    )
+      valid = false;
     if (!valid || !row)
       return Response.json(
         { error: "Incorrect workspace name or password." },
@@ -128,6 +141,38 @@ export async function POST(req: Request) {
   return res;
 }
 export async function DELETE(req: Request) {
+  if (authProvider() === "clerk") {
+    if (!checkOrigin(req))
+      return Response.json(
+        { error: "Invalid request origin." },
+        { status: 403 },
+      );
+    if (!clerkConfigured())
+      return Response.json(
+        { error: "Sign-in is unavailable." },
+        { status: 503 },
+      );
+    const { auth, clerkClient } = await import("@clerk/nextjs/server");
+    const { userId, sessionId } = await auth({ acceptsToken: "session_token" });
+    if (!userId || !sessionId)
+      return Response.json({ error: "Sign in to continue." }, { status: 401 });
+    await (await clerkClient()).sessions.revokeSession(sessionId);
+    const response = NextResponse.json({ ok: true });
+    const clerkCookieNames = (await cookies())
+      .getAll()
+      .map(({ name }) => name)
+      .filter((name) => /^__(?:session|client_uat)(?:_|$)/.test(name));
+    for (const name of new Set([
+      ...clerkCookieNames,
+      "mc_session",
+      "mc_oauth",
+      "mc_pages",
+      "__session",
+      "__client_uat",
+    ]))
+      response.cookies.delete(name);
+    return response;
+  }
   const denied = await guard(req, true);
   if (denied) return denied;
   const token = (await cookies()).get("mc_session")?.value;

@@ -1,0 +1,196 @@
+"use client";
+import { useState } from "react";
+import Link from "next/link";
+import type { Setup, WorkspaceSettings } from "@/lib/types";
+import { api } from "./shared";
+import { Icon } from "./icons";
+export function SettingsNav({ tab }: { tab: string }) {
+  return (
+    <aside className="module-nav">
+      <h2>Settings</h2>
+      {[
+        { id: "general", label: "General" },
+        { id: "channels", label: "Channels" },
+        { id: "logs", label: "Logs" },
+        { id: "access", label: "Workspace access" },
+      ].map((x) => (
+        <Link
+          key={x.id}
+          className={tab === x.id ? "selected" : ""}
+          href={`/settings/${x.id}`}
+        >
+          {x.label}
+        </Link>
+      ))}
+    </aside>
+  );
+}
+export function GeneralSettings({
+  settings,
+  onSaved,
+}: {
+  settings: WorkspaceSettings;
+  onSaved: (s: WorkspaceSettings) => void;
+}) {
+  const [form, setForm] = useState(settings),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [saved, setSaved] = useState(false);
+  return (
+    <section className="module-content">
+      <div className="page-heading">
+        <div>
+          <h1>General settings</h1>
+          <p>Workspace identity and display preferences.</p>
+        </div>
+      </div>
+      <form
+        className="settings-form panel"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError("");
+          setSaved(false);
+          try {
+            const s = await api<WorkspaceSettings>("/api/settings", {
+              method: "POST",
+              body: JSON.stringify(form),
+            });
+            onSaved(s);
+            setSaved(true);
+          } catch (e) {
+            setError((e as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <label className="field-label" htmlFor="workspace-name">
+          Workspace name
+        </label>
+        <input
+          id="workspace-name"
+          required
+          maxLength={100}
+          value={form.name}
+          onChange={(e) => {
+            setForm({ ...form, name: e.target.value });
+            setSaved(false);
+          }}
+        />
+        <label className="field-label" htmlFor="timezone">
+          Timezone
+        </label>
+        <input
+          id="timezone"
+          list="timezones"
+          required
+          value={form.timezone}
+          onChange={(e) => {
+            setForm({ ...form, timezone: e.target.value });
+            setSaved(false);
+          }}
+        />
+        <datalist id="timezones">
+          {Intl.supportedValuesOf("timeZone").map((z) => (
+            <option key={z} value={z} />
+          ))}
+          <option value="UTC" />
+        </datalist>
+        <p className="field-hint">
+          An IANA timezone, for example Africa/Cairo or UTC. Applied to contact
+          history and delivery logs.
+        </p>
+        <label className="check-field">
+          <input
+            type="checkbox"
+            checked={form.collapsedNav}
+            onChange={(e) => {
+              setForm({ ...form, collapsedNav: e.target.checked });
+              setSaved(false);
+            }}
+          />
+          Start with compact navigation
+        </label>
+        {error && (
+          <p className="error-inline" role="alert">
+            {error}
+          </p>
+        )}
+        {saved && (
+          <p className="success-note" role="status">
+            Workspace settings saved.
+          </p>
+        )}
+        <div className="modal-buttons">
+          <button className="button primary" disabled={busy}>
+            {busy ? "Saving…" : "Save settings"}
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+export function WorkspaceAccess({ setup }: { setup: Setup }) {
+  return (
+    <section className="module-content">
+      <div className="page-heading">
+        <div>
+          <h1>Workspace access</h1>
+          <p>Access model and service readiness for this testing release.</p>
+        </div>
+      </div>
+      <div className="panel">
+        <dl className="detail-grid">
+          <dt>Workspace</dt>
+          <dd>{setup.workspaceName}</dd>
+          <dt>Workspace identifier</dt>
+          <dd>{setup.workspaceSlug}</dd>
+          <dt>Authentication</dt>
+          <dd>
+            {setup.authProvider === "clerk" ? (
+              <>
+                Email verification code or Facebook through Clerk. This
+                workspace is linked to your personal account.{" "}
+                <Link href="/onboarding">Switch or link a workspace</Link>. Team
+                invitations are not available yet.
+              </>
+            ) : (
+              <>
+                Workspace password in legacy access mode. Personal account
+                sign-in is available when Clerk is enabled.
+              </>
+            )}
+          </dd>
+          <dt>Service stage</dt>
+          <dd>
+            Development testing. No paid subscription or billing plan is
+            configured.
+          </dd>
+          <dt>Meta account access</dt>
+          <dd>
+            Eligible app access or approved permissions required. Live mode
+            alone does not approve third-party assets.
+          </dd>
+          <dt>Connection service</dt>
+          <dd>
+            {setup.configured
+              ? "Configured; live end-to-end delivery remains unverified."
+              : "Waiting for operator configuration."}
+          </dd>
+        </dl>
+        {setup.workspaceSlug === "owner" && (
+          <div className="info-note">
+            <Icon name="settings" />
+            <p>
+              Operator setup, temporary-origin constraints, permission-review
+              status and credential handling are documented in README.md and
+              docs/meta-development-setup.md. Tester workspaces should use
+              channel onboarding.
+            </p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

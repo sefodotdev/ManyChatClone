@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { guard, workspaceId } from "@/lib/auth";
-import { db, allChannels, saveChannel } from "@/lib/db";
+import { db, channels, saveChannel } from "@/lib/db";
 import { encrypt, decrypt } from "@/lib/security";
 import { graph } from "@/lib/meta";
 import type { Candidate, Platform, Channel } from "@/lib/types";
@@ -81,9 +81,13 @@ export async function POST(req: Request) {
       );
     const platforms = new Set([
       data.platform,
-      ...allChannels()
-        .filter((c) => c.pageId === p.id)
-        .map((c) => c.platform),
+      ...(
+        db
+          .prepare(
+            "SELECT json_extract(data,'$.platform') AS platform FROM channels WHERE json_extract(data,'$.pageId')=?",
+          )
+          .all(p.id) as { platform: Platform }[]
+      ).map((c) => c.platform),
     ]);
     const fields = [
       ...(platforms.has("facebook") ? ["feed"] : []),
@@ -102,6 +106,7 @@ export async function POST(req: Request) {
         data.platform === "instagram"
           ? p.instagram?.username || p.name
           : p.name,
+      enabled: channels(ws).find((c) => c.id === cid)?.enabled,
       connectedAt: new Date().toISOString(),
     };
     const saved = saveChannel(c, encrypt(p.token), ws);

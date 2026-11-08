@@ -1,8 +1,10 @@
+import { commentGraphSchema } from "./comment-graph";
 import { z } from "zod";
 import type { Automation, Platform } from "./types";
 export const automationSchema = z
   .object({
     id: z.string().uuid().optional(),
+    graph: commentGraphSchema.optional(),
     name: z.string().trim().min(1).max(100),
     platform: z.enum(["instagram", "facebook"]),
     channelId: z.string().max(100).default(""),
@@ -13,6 +15,18 @@ export const automationSchema = z
       .default(""),
     trigger: z.enum(["any", "keywords"]),
     keywords: z.array(z.string().trim().min(1).max(60)).max(30),
+    excludedKeywords: z
+      .array(z.string().trim().min(1).max(60))
+      .max(30)
+      .default([]),
+    firstLevelOnly: z.boolean().default(true),
+    triggerEnabled: z.boolean().default(true),
+    replyVariants: z
+      .array(z.string().trim().min(1).max(1000))
+      .max(10)
+      .default([]),
+    firstNameFallback: z.string().trim().max(60).default("there"),
+    folderId: z.string().max(100).default(""),
     publicReply: z.string().trim().max(1000),
     dm: z.string().trim().min(1).max(900),
     link: z.union([
@@ -32,6 +46,37 @@ export const automationSchema = z
   .refine((a) => a.trigger !== "keywords" || a.keywords.length > 0, {
     message: "Add at least one keyword.",
     path: ["keywords"],
+  })
+  .superRefine((a, ctx) => {
+    const messages = [a.dm, a.publicReply, ...a.replyVariants];
+    if (messages.some((text) => /\{\{(?!first_name\}\})[^}]*\}\}/u.test(text)))
+      ctx.addIssue({
+        code: "custom",
+        path: ["dm"],
+        message: "Only {{first_name}} is supported as a message variable.",
+      });
+    const expanded =
+      renderMessage(a.dm, undefined, a.firstNameFallback) +
+      (a.link ? `\n\n${a.link}` : "");
+    if (expanded.length > 1000)
+      ctx.addIssue({
+        code: "custom",
+        path: ["dm"],
+        message:
+          "The complete private reply exceeds 1,000 characters after variable fallback expansion.",
+      });
+    if (
+      [a.publicReply, ...a.replyVariants].some(
+        (text) =>
+          renderMessage(text, undefined, a.firstNameFallback).length > 1000,
+      )
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["replyVariants"],
+        message:
+          "A public response exceeds 1,000 characters after variable expansion.",
+      });
   });
 export type CommentEvent = {
   id: string;
@@ -41,28 +86,48 @@ export type CommentEvent = {
   text: string;
   username: string;
   authorId: string;
+  parentId?: string;
+  firstName?: string;
   timestamp: number;
 };
-export function matches(a: Automation, event: CommentEvent) {
+export function containsKeyword(text: string, keyword: string) {
+  const needle = keyword
+    .normalize("NFKC")
+    .toLocaleLowerCase()
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}_])${needle}(?![\\p{L}\\p{N}_])`,
+    "u",
+  ).test(text.normalize("NFKC").toLocaleLowerCase());
+}
+export function matchReason(a: Automation, event: CommentEvent): string | null {
+  if (a.deletedAt || a.status !== "active") return "Automation is not live.";
+  if (a.triggerEnabled === false) return "Comment trigger is disabled.";
+  if (a.platform !== event.platform) return "Comment is on another platform.";
+  if (a.postId && a.postId !== event.postId)
+    return "Comment is on another publication.";
+  if (a.firstLevelOnly !== false && event.parentId)
+    return "Replies to comments are excluded.";
+  const excluded = a.excludedKeywords?.find((k) =>
+    containsKeyword(event.text, k),
+  );
+  if (excluded) return `Excluded keyword matched: ${excluded}.`;
   if (
-    a.status !== "active" ||
-    a.platform !== event.platform ||
-    (a.postId && a.postId !== event.postId)
+    a.trigger !== "any" &&
+    !a.keywords.some((k) => containsKeyword(event.text, k))
   )
-    return false;
-  if (a.trigger === "any") return true;
-  // Case insensitive whole word/phrase matching, including non-Latin text.
-  const text = event.text.normalize("NFKC").toLocaleLowerCase();
-  return a.keywords.some((k) => {
-    const needle = k
-      .normalize("NFKC")
-      .toLocaleLowerCase()
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(
-      `(?<![\\p{L}\\p{N}_])${needle}(?![\\p{L}\\p{N}_])`,
-      "u",
-    ).test(text);
-  });
+    return "No included word or phrase matched.";
+  return null;
+}
+export function matches(a: Automation, event: CommentEvent) {
+  return matchReason(a, event) === null;
+}
+export function renderMessage(
+  text: string,
+  firstName: string | undefined,
+  fallback = "there",
+) {
+  return text.replaceAll("{{first_name}}", firstName?.trim() || fallback);
 }
 export function extractComments(payload: unknown): CommentEvent[] {
   if (!payload || typeof payload !== "object") return [];
@@ -89,9 +154,10 @@ export function extractComments(payload: unknown): CommentEvent[] {
         typeof v.text === "string"
       ) {
         const media = v.media as { id?: string } | undefined;
-        if (v.parent_id) continue; // Only top-level comments.
+
         events.push({
           id: v.id,
+          parentId: typeof v.parent_id === "string" ? v.parent_id : undefined,
           accountId: entry.id,
           platform: "instagram",
           postId: media?.id || "",
@@ -109,9 +175,12 @@ export function extractComments(payload: unknown): CommentEvent[] {
         typeof v.comment_id === "string" &&
         typeof v.message === "string"
       ) {
-        if (v.parent_id && v.parent_id !== v.post_id) continue;
         events.push({
           id: v.comment_id,
+          parentId:
+            typeof v.parent_id === "string" && v.parent_id !== v.post_id
+              ? v.parent_id
+              : undefined,
           accountId: entry.id,
           platform: "facebook",
           postId: String(v.post_id || ""),

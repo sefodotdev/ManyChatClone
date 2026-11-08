@@ -1,4 +1,11 @@
-import { db, channels, automations, saveAutomation } from "@/lib/db";
+import {
+  db,
+  channels,
+  automations,
+  saveAutomation,
+  liveAutomation,
+  audit,
+} from "@/lib/db";
 import { guard, workspaceId } from "@/lib/auth";
 import { decrypt } from "@/lib/security";
 import { graph } from "@/lib/meta";
@@ -6,7 +13,14 @@ export async function GET(req: Request) {
   const denied = await guard(req);
   if (denied) return denied;
   const ws = await workspaceId();
-  const id = new URL(req.url).searchParams.get("media");
+  const query = new URL(req.url).searchParams;
+  const id = query.get("media");
+  const cursor = query.get("after") || "";
+  if (cursor.length > 2000)
+    return Response.json(
+      { error: "Invalid publication cursor." },
+      { status: 400 },
+    );
   if (!id) return Response.json(channels(ws));
   const c = channels(ws).find((c) => c.id === id);
   if (!c)
@@ -17,11 +31,17 @@ export async function GET(req: Request) {
       .get(c.id, ws) as {
       token: string;
     };
-    const result = await graph(
-      `${c.accountId}/${c.platform === "instagram" ? "media?fields=id,caption,media_url,thumbnail_url,permalink&limit=30" : "posts?fields=id,message,full_picture,permalink_url&limit=30"}`,
+    const result = await graph<{
+      data: unknown[];
+      paging?: { cursors?: { after?: string }; next?: string };
+    }>(
+      `${c.accountId}/${c.platform === "instagram" ? "media?fields=id,caption,media_url,thumbnail_url,permalink,timestamp&limit=30" : "posts?fields=id,message,full_picture,permalink_url,created_time&limit=30"}${cursor ? `&after=${encodeURIComponent(cursor)}` : ""}`,
       decrypt(r.token),
     );
-    return Response.json(result);
+    return Response.json({
+      data: result.data,
+      after: result.paging?.next ? result.paging.cursors?.after || null : null,
+    });
   } catch (e) {
     return Response.json(
       { error: e instanceof Error ? e.message : "Could not load posts." },
@@ -36,7 +56,9 @@ export async function DELETE(req: Request) {
   const id = new URL(req.url).searchParams.get("id");
   db.exec("BEGIN IMMEDIATE");
   try {
-    for (const a of automations(ws).filter((a) => a.channelId === id))
+    for (const a of automations(ws).filter(
+      (a) => liveAutomation(a).channelId === id || a.channelId === id,
+    ))
       saveAutomation(
         {
           ...a,
@@ -58,4 +80,75 @@ export async function DELETE(req: Request) {
     throw e;
   }
   return Response.json({ ok: true });
+}
+
+export async function POST(req: Request) {
+  const denied = await guard(req, true);
+  if (denied) return denied;
+  const ws = await workspaceId();
+  let body;
+  try {
+    body = await req.json();
+  } catch {
+    return Response.json({ error: "Invalid JSON." }, { status: 400 });
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    return Response.json({ error: "Expected a JSON object." }, { status: 400 });
+
+  const c = channels(ws).find((c) => c.id === body.id);
+  if (!c)
+    return Response.json({ error: "Account not found." }, { status: 404 });
+  if (!["check", "enable", "disable"].includes(body.action))
+    return Response.json({ error: "Unknown channel action." }, { status: 400 });
+  if (body.action === "check") {
+    const secret = db
+      .prepare("SELECT token FROM channels WHERE workspace=? AND id=?")
+      .get(ws, c.id) as { token: string };
+    try {
+      const identity = await graph<{ id: string }>(
+        `${c.accountId}?fields=id`,
+        decrypt(secret.token),
+      );
+      if (identity.id !== c.accountId)
+        throw new Error(
+          "Meta returned a different account identity. Reconnect this account.",
+        );
+      c.health = "healthy";
+      c.healthMessage =
+        "Meta accepted an identity read. Message permissions and live delivery remain unverified.";
+    } catch (error) {
+      c.health = "error";
+      c.healthMessage =
+        error instanceof Error
+          ? error.message
+          : "Connection check failed. Reconnect this account.";
+    }
+    c.checkedAt = new Date().toISOString();
+  } else c.enabled = body.action === "enable";
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare("UPDATE channels SET data=? WHERE workspace=? AND id=?").run(
+      JSON.stringify(c),
+      ws,
+      c.id,
+    );
+    if (c.enabled === false) {
+      for (const a of automations(ws).filter(
+        (a) => liveAutomation(a).channelId === c.id,
+      ))
+        saveAutomation(
+          { ...a, status: "paused", updatedAt: new Date().toISOString() },
+          ws,
+        );
+      db.prepare(
+        "UPDATE jobs SET status='cancelled',error='Channel disabled.' WHERE workspace=? AND json_extract(data,'$.channelId')=? AND status='pending'",
+      ).run(ws, c.id);
+    }
+    audit(ws, `channel.${body.action}`, c.id);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  return Response.json(c);
 }

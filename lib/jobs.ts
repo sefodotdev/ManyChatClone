@@ -1,8 +1,21 @@
-import { db, allAutomations, allChannels } from "./db";
+import { randomInt } from "node:crypto";
+import { recordContact } from "./contacts";
+import {
+  db,
+  allAutomations,
+  allChannels,
+  automations,
+  liveAutomation,
+} from "./db";
+import type { Channel } from "./types";
+import { deliveryRequest } from "./capabilities";
 import { decrypt } from "./security";
 import { graph, MetaError } from "./meta";
-import { matches, type CommentEvent } from "./automation";
+import { type CommentEvent } from "./automation";
+import { evaluateCommentFlow } from "./flow";
 export type Job = {
+  revisionId?: string;
+  nodeId?: string;
   automationId: string;
   automationName: string;
   channelId: string;
@@ -16,16 +29,29 @@ export type Job = {
   eventTime: number;
 };
 export function enqueue(events: CommentEvent[]) {
-  const rules = allAutomations(),
-    accounts = allChannels();
   db.exec("BEGIN IMMEDIATE");
   try {
     for (const e of events) {
       if (Date.now() - e.timestamp > 7 * 86400000) continue;
-      const c = accounts.find(
-        (c) => c.accountId === e.accountId && c.platform === e.platform,
-      );
-      if (!c || e.authorId === c.accountId || e.authorId === c.pageId) continue;
+      // A verified inbound account maps to exactly one workspace. Do not scan
+      // other tenants' rules or credentials while ingesting a webhook.
+      const account = db
+        .prepare("SELECT data,workspace FROM channels WHERE id=?")
+        .get(`${e.platform}:${e.accountId}`) as
+        { data: string; workspace: string } | undefined;
+      const c = account
+        ? {
+            ...(JSON.parse(account.data) as Channel),
+            workspaceId: account.workspace,
+          }
+        : undefined;
+      if (
+        !c ||
+        c.enabled === false ||
+        e.authorId === c.accountId ||
+        e.authorId === c.pageId
+      )
+        continue;
       const eventKey = `${e.platform}:${e.accountId}:${e.id}`;
       if (
         !db
@@ -34,16 +60,29 @@ export function enqueue(events: CommentEvent[]) {
       )
         continue;
       // One automation per comment avoids sending multiple initial private replies.
-      const a = rules.find(
-        (a) =>
-          a.workspaceId === c.workspaceId &&
-          a.channelId === c.id &&
-          matches(a, e),
-      );
+      const a = automations(c.workspaceId)
+        .map(liveAutomation)
+        .find(
+          (a) =>
+            a.channelId === c.id && evaluateCommentFlow(a, e).reason === null,
+        );
       if (!a) continue;
-      for (const action of ["reply", "dm"] as const) {
-        if (action === "reply" && !a.publicReply) continue;
+      const contactId = recordContact(c.workspaceId, e);
+      const revisionId = a.publishedRevisionId || `legacy:${a.id}`;
+      db.prepare(
+        "INSERT OR IGNORE INTO runs(id,workspace,automation_id,revision_id,contact_id,created) VALUES(?,?,?,?,?,?)",
+      ).run(
+        eventKey,
+        c.workspaceId,
+        a.id,
+        revisionId,
+        contactId,
+        new Date().toISOString(),
+      );
+      const evaluated = evaluateCommentFlow(a, e, randomInt);
+      for (const { action, text, nodeId } of evaluated.messages) {
         const j: Job = {
+          revisionId,
           automationId: a.id,
           automationName: a.name,
           channelId: c.id,
@@ -53,10 +92,8 @@ export function enqueue(events: CommentEvent[]) {
           comment: e.text,
           username: e.username,
           action,
-          text:
-            action === "reply"
-              ? a.publicReply
-              : `${a.dm}${a.link ? `\n\n${a.link}` : ""}`,
+          text,
+          nodeId,
           eventTime: e.timestamp,
         };
         db.prepare(
@@ -99,7 +136,14 @@ export async function processJobs(send: typeof graph = graph) {
         c = allChannels().find(
           (c) => c.id === j.channelId && c.workspaceId === row.workspace,
         );
-      if (!a || a.status !== "active" || !c) {
+      if (
+        !a ||
+        a.status !== "active" ||
+        a.deletedAt ||
+        a.triggerEnabled === false ||
+        !c ||
+        c.enabled === false
+      ) {
         db.prepare(
           "UPDATE jobs SET status='cancelled',error='Automation paused, deleted, or channel disconnected.' WHERE id=?",
         ).run(row.id);
@@ -111,29 +155,17 @@ export async function processJobs(send: typeof graph = graph) {
         .prepare("SELECT token FROM channels WHERE id=? AND workspace=?")
         .get(c.id, row.workspace) as { token: string };
       const token = decrypt(secret.token);
-      if (j.action === "reply")
-        await send(
-          `${j.commentId}/${j.platform === "instagram" ? "replies" : "comments"}`,
-          token,
-          "POST",
-          { message: j.text },
-        );
-      else if (j.platform === "instagram")
-        await send(`${j.accountId}/messages`, token, "POST", {
-          recipient: { comment_id: j.commentId },
-          message: { text: j.text },
-        });
-      else
-        await send(`${j.accountId}/messages`, token, "POST", {
-          recipient: { comment_id: j.commentId },
-          message: { text: j.text },
-        });
+      const request = deliveryRequest(j);
+      await send(request.path, token, "POST", request.body);
       db.prepare("UPDATE jobs SET status='sent',error='' WHERE id=?").run(
         row.id,
       );
     } catch (error) {
       const retry =
-        error instanceof MetaError && error.retryable && row.attempts < 5;
+        error instanceof MetaError &&
+        !error.uncertain &&
+        error.retryable &&
+        row.attempts < 5;
       const review = error instanceof MetaError && error.uncertain;
       db.prepare("UPDATE jobs SET status=?,error=?,due=? WHERE id=?").run(
         retry ? "pending" : review ? "review" : "failed",

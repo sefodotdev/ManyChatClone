@@ -5,9 +5,11 @@ import {
   createHmac,
 } from "node:crypto";
 import { promisify } from "node:util";
+import { authProvider } from "./auth-config";
 import { db } from "./db";
 const scrypt = promisify(scryptCallback);
 export const signupEnabled = () =>
+  authProvider() === "legacy" &&
   process.env.ALLOW_SIGNUP === "true" &&
   !!process.env.SESSION_SECRET &&
   process.env.SESSION_SECRET.length >= 32;
