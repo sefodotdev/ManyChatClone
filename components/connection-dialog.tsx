@@ -59,8 +59,20 @@ export function ConnectionDetails({
         </a>
       ) : (
         <div className="error-inline" role="status">
-          Connections are not configured by the service operator. You can save
-          and preview drafts while setup is unavailable.
+          {setup.connectionIssue === "public-origin" ? (
+            <>
+              Channel connection needs the public HTTPS workspace address. The
+              app is currently configured with a local HTTP address. Sign-in and
+              saved drafts remain available; the service operator must restore
+              the public address and matching Meta callbacks.
+            </>
+          ) : (
+            <>
+              Channel connection settings are incomplete. The service operator
+              must finish configuration before you can authorize an account.
+              Your saved drafts and existing connections are retained.
+            </>
+          )}
         </div>
       )}
       <p className="field-hint">

@@ -12,7 +12,11 @@ Delivered code now includes Clerk email-OTP/Facebook personal sign-in with isola
 
 A checked requirement below means its described code behavior is implemented and locally verified; it does not establish live provider success or exact Manychat runtime semantics. Partial requirements stay unchecked and are explained in the ledger. No reference-account changes, real sends, review submissions, purchases or external deployment were performed. Existing encrypted credentials and original automation fields were compared against the pre-migration backup and remained unchanged; database integrity passed. The initial parity implementation did not write `.env.local`. The later user-authorized Clerk CLI setup added development keys while preserving all previous environment values; see [Clerk authentication setup](clerk-auth-setup.md).
 
-Validation: **50 unit/API/migration tests pass; typecheck, production build, API smoke, isolated Chromium UI smoke and development Clerk integration smoke pass.** The implementation ledger records exact coverage. Browser checks use desktop and narrow viewports; all checks isolate credentials/storage and perform no real provider sends.
+Validation: **52 unit/API/migration tests pass; typecheck, production build, API smoke, isolated Chromium UI smoke and development Clerk integration smoke pass.** The implementation ledger records exact coverage. Browser checks use desktop and narrow viewports; all checks isolate credentials/storage and perform no real provider sends.
+
+Follow-up acceptance finding: actual Facebook sign-in returned **App not active** for Clerk's shared development OAuth app. Redirect-generation smoke passes do not verify provider acceptance. Facebook sign-in is provider-blocked; email OTP remains enabled. [Diagnosis and required custom-credential setup](clerk-auth-setup.md#observed-facebook-provider-blocker--8-november-2026).
+
+Channel onboarding follow-up: a localhost `APP_URL` and expired tunnel caused the app's setup gate to disable connections. Public-origin/Meta callback settings were repaired and a canonical-host handoff added before OAuth state creation. [Repair evidence and validation](meta-development-setup.md#public-origin-repair--8-november-2026). This is independent of the Clerk shared-Facebook-app blocker above.
 
 ## 1. Main finding
 

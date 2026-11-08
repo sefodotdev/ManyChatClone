@@ -174,3 +174,70 @@ test("missing Clerk keys keep product API guards closed despite legacy owner cre
     401,
   );
 });
+
+test("channel setup distinguishes a local callback address from missing credentials", async () => {
+  const { setupMissing, connectionSetupIssue } =
+    await import("../lib/security");
+  const snapshot = { ...process.env };
+  try {
+    Object.assign(process.env, {
+      AUTH_PROVIDER: "clerk",
+      NODE_ENV: "production",
+      APP_URL: "http://localhost:3000",
+      META_APP_ID: "fixture",
+      META_APP_SECRET: "fixture",
+      META_API_VERSION: "v27.0",
+      META_WEBHOOK_VERIFY_TOKEN: "fixture",
+      TOKEN_ENCRYPTION_KEY: "a".repeat(64),
+      OWNER_PASSWORD: "valid-old-password",
+    });
+    assert.deepEqual(setupMissing(), ["APP_URL (public HTTPS origin)"]);
+    assert.equal(connectionSetupIssue(), "public-origin");
+    process.env.APP_URL = "https://workspace.example";
+    assert.deepEqual(setupMissing(), []);
+    assert.equal(connectionSetupIssue(), undefined);
+    delete process.env.META_APP_SECRET;
+    assert.equal(connectionSetupIssue(), "server-settings");
+  } finally {
+    for (const key of Object.keys(process.env))
+      if (!(key in snapshot)) delete process.env[key];
+    Object.assign(process.env, snapshot);
+  }
+});
+test("local channel authorization redirects before creating state or using a different cookie origin", async () => {
+  const snapshot = { ...process.env };
+  try {
+    process.env.AUTH_PROVIDER = "clerk";
+    process.env.APP_URL = "https://workspace.example";
+    delete process.env.CLERK_SECRET_KEY;
+    const { GET } = await import("../app/api/meta/connect/route");
+    const before = db.prepare("SELECT COUNT(*) AS n FROM pending").get();
+    const redirect = await GET(
+      new Request("http://localhost:3000/api/meta/connect?platform=facebook"),
+    );
+    assert.equal(redirect.status, 307);
+    assert.equal(
+      redirect.headers.get("location"),
+      "https://workspace.example/settings/channels/connect/facebook",
+    );
+    assert.equal(redirect.headers.has("set-cookie"), false);
+    assert.deepEqual(
+      db.prepare("SELECT COUNT(*) AS n FROM pending").get(),
+      before,
+    );
+    assert.equal(
+      (
+        await GET(
+          new Request(
+            "https://workspace.example/api/meta/connect?platform=facebook",
+          ),
+        )
+      ).status,
+      401,
+    );
+  } finally {
+    for (const key of Object.keys(process.env))
+      if (!(key in snapshot)) delete process.env[key];
+    Object.assign(process.env, snapshot);
+  }
+});

@@ -78,6 +78,7 @@ export type Setup = {
   workspaceSlug?: string;
   signupEnabled?: boolean;
   configured: boolean;
+  connectionIssue?: "public-origin" | "server-settings";
   missing: string[];
   appUrl: string;
   authenticated: boolean;

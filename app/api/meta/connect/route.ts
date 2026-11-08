@@ -5,14 +5,24 @@ import { setupMissing, appUrl } from "@/lib/security";
 import { callbackUrl } from "@/lib/meta";
 import { db } from "@/lib/db";
 export async function GET(req: Request) {
-  const denied = await guard(req);
-  if (denied) return denied;
-  if (setupMissing().length)
-    return NextResponse.redirect(`${appUrl()}/settings/channels?setup=1`);
   const platform =
     new URL(req.url).searchParams.get("platform") === "facebook"
       ? "facebook"
       : "instagram";
+  const canonical = new URL(appUrl());
+  const requestHost = req.headers.get("host") || new URL(req.url).host;
+  if (canonical.protocol === "https:" && requestHost !== canonical.host) {
+    // Begin authorization on the callback host so the Clerk session and OAuth
+    // state cookies stay on one origin. Redirect to the protected product page
+    // first; a new browser origin may need to establish its sign-in session.
+    return NextResponse.redirect(
+      new URL(`/settings/channels/connect/${platform}`, canonical),
+    );
+  }
+  const denied = await guard(req);
+  if (denied) return denied;
+  if (setupMissing().length)
+    return NextResponse.redirect(`${appUrl()}/settings/channels?setup=1`);
   const ws = await workspaceId();
   const state = randomBytes(32).toString("hex");
   db.prepare("DELETE FROM pending WHERE expires<?").run(Date.now());

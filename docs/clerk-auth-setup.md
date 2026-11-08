@@ -42,6 +42,14 @@ Facebook sign-in to the app identifies a person. **Facebook Login for Business i
 
 The current Clerk development instance uses Clerk's shared Facebook development credentials. Production needs a Clerk production instance, a stable domain, production keys, custom Facebook OAuth credentials and its Clerk callback URL configured in the corresponding Meta app. This work did not change the existing Meta app, buy a plan, submit business assertions or authorize any real Facebook account. Existing Meta review/verification and temporary-origin limitations remain in [Meta development setup](meta-development-setup.md).
 
+### Observed Facebook provider blocker — 8 November 2026
+
+The owner attempted an actual Facebook sign-in and received Facebook's **App not active** screen. A read-only CLI configuration check confirmed Facebook authentication is enabled but no custom Facebook client ID/secret is configured. A fresh anonymous browser context inspected and aborted the OAuth navigation before contacting Facebook: the generated request targets shared Facebook App ID `153095393363418`, with callback origin `https://clerk.shared.lcl.dev`. It does **not** target the project's messaging Meta App ID `1864210051661859`.
+
+This identifies the shared development connection as the path involved in this failure. The screenshot establishes Facebook rejected that path; it does not reveal whether the shared app is disabled globally or subject to another provider restriction. We cannot reactivate an app owned by Clerk. The earlier integration smoke validates URL generation and navigation only; it does not establish Facebook accepts the application or completes authentication.
+
+The remediation is to configure Clerk with custom credentials from an eligible, active Meta app configured for the standard Facebook Login flow, and register the exact redirect URI supplied by Clerk in that app. Compatibility of the existing Page-messaging Facebook Login for Business configuration with that standard flow has not been verified. No credentials were replaced and no Meta app settings, permissions, app roles, review declarations or running services were changed during diagnosis. Email OTP remains enabled independently. Real Facebook sign-in is **provider-blocked**, not verified working.
+
 Sources: [Clerk email OTP](https://clerk.com/docs/guides/development/custom-flows/authentication/email-sms-otp), [sign-in-or-up transfer](https://clerk.com/docs/guides/development/custom-flows/authentication/sign-in-or-up), [Facebook development/production connections](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/facebook), [CLI](https://clerk.com/docs/cli).
 
 ## Verification

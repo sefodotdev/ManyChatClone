@@ -3,7 +3,7 @@ import { authProvider } from "@/lib/auth-config";
 import { safeAuthReturn } from "@/lib/auth-navigation";
 import { currentWorkspace, loginRequired, clerkIdentity } from "@/lib/auth";
 import { automations, channels, activity, stats } from "@/lib/db";
-import { appUrl, setupMissing } from "@/lib/security";
+import { appUrl, setupMissing, connectionSetupIssue } from "@/lib/security";
 import { signupEnabled } from "@/lib/accounts";
 import { workspaceSettings } from "@/lib/contacts";
 import { db } from "@/lib/db";
@@ -50,6 +50,7 @@ export default async function Page({ returnTo = "/" }: { returnTo?: string }) {
           workspaceSlug: workspace?.slug,
           signupEnabled: signupEnabled(),
           configured: missing.length === 0,
+          connectionIssue: connectionSetupIssue(missing),
           missing: workspace?.slug === "owner" ? missing : [],
           appUrl: appUrl(),
           authenticated,

@@ -172,11 +172,14 @@ npm test
 npm run typecheck
 npm run build
 npm run smoke
+npm run smoke:channels
 npx playwright install chromium
 npm run test:ui
 # Opt-in: real DEVELOPMENT Clerk integration, reserved test emails, no emails sent
 npm run test:auth
 ```
+
+The channel smoke uses an isolated Next server, fake credentials and no worker to verify the public-host handoff, connection UI and OAuth state without contacting Meta.
 
 The production API and browser smoke checks start an isolated app and worker with temporary credentials/storage. They check workspace isolation for all new APIs, login/logout, draft/publication behavior, request origins, webhook verification, navigation/history, local recovery, contact tagging, settings, narrow layouts and keyboard dialog behavior. Browser checks block non-local browser requests and mock publication reads; all checks use temporary storage and credentials.
 

@@ -82,3 +82,12 @@ export function setupMissing() {
     missing.push("APP_URL (public HTTPS origin)");
   return missing;
 }
+
+export function connectionSetupIssue(
+  missing = setupMissing(),
+): "public-origin" | "server-settings" | undefined {
+  if (!missing.length) return undefined;
+  return missing.every((item) => item.startsWith("APP_URL"))
+    ? "public-origin"
+    : "server-settings";
+}
