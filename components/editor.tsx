@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { formatDate, outcomeLabel } from "@/lib/format";
+import { useCallback, useEffect, useRef, useState, useReducer } from "react";
 import type {
   Automation,
   Channel,
@@ -12,27 +13,20 @@ import { api, PlatformIcon } from "./shared";
 import { Icon } from "./icons";
 import Modal from "./modal";
 import FlowCanvas from "./flow-canvas";
+import {
+  draftContent,
+  draftHistoryReducer,
+  type DraftHistory,
+} from "@/lib/draft-history";
 import { commentGraphIssue, type CommentGraph } from "@/lib/comment-graph";
 import { commentFlow, evaluateCommentFlow } from "@/lib/flow";
 type Intent = "save" | "publish" | "pause" | "resume" | "trigger" | "revision";
+type KeywordDraft = { value: string; editing: number | null; error: string };
+const emptyKeywordDraft: KeywordDraft = { value: "", editing: null, error: "" };
 type Revision = { id: string; created: string; data: Automation };
-export const newAutomation: Partial<Automation> = {
-  name: "Comment to DM",
-  platform: "instagram",
-  channelId: "",
-  postId: "",
-  trigger: "keywords",
-  keywords: ["LINK"],
-  excludedKeywords: [],
-  firstLevelOnly: true,
-  triggerEnabled: true,
-  replyVariants: [],
-  publicReply: "",
-  dm: "Hi {{first_name}}, here is the information you requested.",
-  firstNameFallback: "there",
-  link: "",
-  status: "draft",
-};
+import { commentDraft } from "@/lib/templates";
+import { publicationIssues } from "@/lib/publication";
+export const newAutomation = commentDraft;
 export default function Editor({
   initial,
   channels,
@@ -41,6 +35,9 @@ export default function Editor({
   onConnect,
   onDirty,
   draftStorageKey,
+  timezone,
+  initialHistory,
+  onHistoryChange,
 }: {
   initial: Partial<Automation>;
   channels: Channel[];
@@ -53,16 +50,43 @@ export default function Editor({
   onConnect: (p: Platform) => void;
   onDirty: (dirty: boolean) => void;
   draftStorageKey: string;
+  timezone: string;
+  initialHistory?: DraftHistory | null;
+  onHistoryChange?: (history: DraftHistory) => void;
 }) {
-  const [form, setForm] = useState<Partial<Automation>>({
-      ...newAutomation,
-      ...initial,
-    }),
+  const [documentHistory, dispatch] = useReducer(
+    draftHistoryReducer,
+    initialHistory || {
+      present: { ...newAutomation, ...initial },
+      past: [],
+      future: [],
+    },
+  );
+  const form = documentHistory.present;
+  useEffect(() => {
+    onHistoryChange?.(documentHistory);
+  }, [documentHistory, onHistoryChange]);
+  const savedContent = useRef(
+    JSON.stringify(draftContent({ ...newAutomation, ...initial })),
+  );
+  const setForm = (
+    value:
+      Partial<Automation> | ((a: Partial<Automation>) => Partial<Automation>),
+  ) => dispatch({ type: "replace", value });
+  const [builderView, setBuilderView] = useState<"flow" | "basic">("flow"),
     [step, setStep] = useState(0),
     [inspectorOpen, setInspectorOpen] = useState(true),
     [previewOpen, setPreviewOpen] = useState(false),
+    [publishReview, setPublishReview] = useState(false),
+    [previewSource, setPreviewSource] = useState<"draft" | "published">(
+      "draft",
+    ),
+    [postSearch, setPostSearch] = useState(""),
+    [keywordDrafts, setKeywordDrafts] = useState<Record<string, KeywordDraft>>(
+      {},
+    ),
     [resultsOpen, setResultsOpen] = useState(false),
-    [dirty, setDirty] = useState(!initial.id),
+    [documentDirty, setDirty] = useState(!initial.id),
     [saving, setSaving] = useState(false),
     [recovery, setRecovery] = useState<Partial<Automation> | null>(null),
     [storageReady, setStorageReady] = useState(false),
@@ -82,13 +106,21 @@ export default function Editor({
     [metrics, setMetrics] = useState<FlowMetrics | null>(null),
     [published, setPublished] = useState(false),
     [revisionPreview, setRevisionPreview] = useState<Revision | null>(null);
+  const dirty =
+    documentDirty ||
+    Object.values(keywordDrafts).some(
+      (draft) => !!draft.value.trim() || draft.editing !== null,
+    );
+  const recoveryKeywords = useRef<Record<string, KeywordDraft>>({});
   useEffect(() => {
     try {
       const stored = sessionStorage.getItem(draftStorageKey);
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (parsed && typeof parsed === "object" && parsed.version === 1)
+        if (parsed && typeof parsed === "object" && parsed.version === 1) {
           setRecovery(parsed.draft);
+          recoveryKeywords.current = parsed.keywordDrafts || {};
+        }
       }
     } catch {
       /* Local storage may be disabled; server drafts still work. */
@@ -110,12 +142,12 @@ export default function Editor({
       void status;
       sessionStorage.setItem(
         draftStorageKey,
-        JSON.stringify({ version: 1, draft }),
+        JSON.stringify({ version: 1, draft, keywordDrafts }),
       );
     } catch {
       /* Server save status remains independent of browser storage. */
     }
-  }, [form, dirty, draftStorageKey, storageReady, recovery]);
+  }, [form, dirty, draftStorageKey, storageReady, recovery, keywordDrafts]);
   const mediaGeneration = useRef(0),
     platform = form.platform || "instagram",
     channel = channels.find((c) => c.id === form.channelId),
@@ -124,6 +156,21 @@ export default function Editor({
     ? form.replyVariants
     : [form.publicReply || ""];
   const controlsLocked = saving || published;
+  const previewDocument =
+    previewSource === "published"
+      ? { ...(form.published || form), triggerEnabled: form.triggerEnabled }
+      : form;
+  const previewChannel = channels.find(
+    (c) => c.id === previewDocument.channelId,
+  );
+  const previewVariants = previewDocument.replyVariants?.length
+    ? previewDocument.replyVariants
+    : [previewDocument.publicReply || ""];
+  const setKeywordDraft = useCallback(
+    (label: string, draft: KeywordDraft) =>
+      setKeywordDrafts((previous) => ({ ...previous, [label]: draft })),
+    [],
+  );
   useEffect(() => {
     onDirty(dirty);
     const unload = (e: BeforeUnloadEvent) => {
@@ -177,30 +224,48 @@ export default function Editor({
     };
   }, [initial.id, initial.publishedRevisionId]);
   const update = useCallback((patch: Partial<Automation>) => {
-    setForm((previous) => {
-      const next = { ...previous, ...patch };
-      if (next.graph && patch.publicReply !== undefined) {
-        const edges = next.graph.edges.filter(
-          (e) => next.publicReply || e.target !== "public-response",
-        );
-        if (
-          next.publicReply &&
-          !previous.publicReply &&
-          !edges.some((e) => e.target === "public-response")
-        )
-          edges.push({
-            id: "comment-trigger:public-response",
-            source: "comment-trigger",
-            target: "public-response",
-          });
-        next.graph = { ...next.graph, edges };
-      }
-      return next;
-    });
+    dispatch({ type: "edit", patch });
     setDirty(true);
     setResult(null);
     setError("");
   }, []);
+  const travel = useCallback(
+    (type: "undo" | "redo") => {
+      if (saving || published) return;
+      const next = draftHistoryReducer(documentHistory, { type });
+      dispatch({ type });
+      setDirty(
+        JSON.stringify(draftContent(next.present)) !== savedContent.current,
+      );
+      setSpecific(!!next.present.postId);
+      setResult(null);
+      setError("");
+    },
+    [documentHistory, saving, published],
+  );
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      if (
+        target.closest(
+          "input,textarea,select,[contenteditable=true],[role=dialog]",
+        )
+      )
+        return;
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        ["z", "y"].includes(event.key.toLowerCase())
+      ) {
+        event.preventDefault();
+        travel(
+          event.shiftKey || event.key.toLowerCase() === "y" ? "redo" : "undo",
+        );
+      }
+    };
+    document.addEventListener("keydown", keydown);
+    return () => document.removeEventListener("keydown", keydown);
+  }, [travel]);
   const selectNode = useCallback((selected: number) => {
     setStep(selected);
     setInspectorOpen(true);
@@ -215,6 +280,15 @@ export default function Editor({
     setSaving(true);
     setError("");
     try {
+      if (
+        ["save", "publish"].includes(intent) &&
+        Object.values(keywordDrafts).some(
+          (draft) => !!draft.value.trim() || draft.editing !== null,
+        )
+      )
+        throw new Error(
+          "Finish adding or editing keywords before saving. Use Add/Update or Cancel in the keyword editor.",
+        );
       if (specific && !form.postId && ["save", "publish"].includes(intent))
         throw new Error("Select a publication or enter its Meta post ID.");
       if (intent === "publish") {
@@ -233,10 +307,13 @@ export default function Editor({
         sessionStorage.removeItem(draftStorageKey);
       } catch {}
       setForm(saved);
+      savedContent.current = JSON.stringify(draftContent(saved));
       setDirty(false);
       setSpecific(!!saved.postId);
+      return true;
     } catch (e) {
       setError((e as Error).message);
+      return false;
     } finally {
       setSaving(false);
     }
@@ -285,18 +362,22 @@ export default function Editor({
           />
           <span className={`status ${form.status}`}>
             <span />
-            {form.status === "active" ? "Live" : form.status}
+            {outcomeLabel(form.status || "draft")}
           </span>
           <small className="muted">
             {form.publishedAt
-              ? `Published ${new Date(form.publishedAt).toLocaleString("en")}`
+              ? `Published ${formatDate(form.publishedAt, timezone)} (${timezone})`
               : "No published revision"}
           </small>
         </div>
         <div className="editor-header-actions">
           <button
             className="button secondary small"
-            onClick={() => setPreviewOpen(true)}
+            onClick={() => {
+              setPreviewSource(published ? "published" : "draft");
+              setResult(null);
+              setPreviewOpen(true);
+            }}
           >
             <Icon name="play" size={15} />
             Preview
@@ -310,8 +391,30 @@ export default function Editor({
               <Icon name="activity" size={18} />
             </button>
           )}
+          <button
+            className="button secondary small"
+            disabled={controlsLocked || !documentHistory.past.length}
+            title="Undo (Ctrl/Cmd+Z outside text fields)"
+            onClick={() => travel("undo")}
+          >
+            Undo
+          </button>
+          <button
+            className="button secondary small"
+            disabled={controlsLocked || !documentHistory.future.length}
+            title="Redo (Ctrl/Cmd+Shift+Z)"
+            onClick={() => travel("redo")}
+          >
+            Redo
+          </button>
           <span className="save-state" role="status">
-            {saving ? "Saving…" : dirty ? "Unsaved changes" : "Saved"}
+            {saving
+              ? "Saving…"
+              : dirty
+                ? form.published
+                  ? "Live version · unpublished edits"
+                  : "Unsaved changes"
+                : "Saved"}
           </span>
           {form.published && (
             <button
@@ -353,10 +456,23 @@ export default function Editor({
           <button
             className="button primary small"
             disabled={controlsLocked}
-            onClick={() => save("publish")}
+            onClick={() => {
+              setError("");
+              setPublishReview(true);
+            }}
           >
             Publish{form.published ? " changes" : ""}
           </button>
+          {form.status === "paused" && form.published && (
+            <button
+              className="button secondary small"
+              disabled={saving || dirty}
+              title="Resume the saved published revision"
+              onClick={() => save("resume")}
+            >
+              Resume published
+            </button>
+          )}
           {form.status === "active" && (
             <button
               className="button secondary small"
@@ -377,40 +493,120 @@ export default function Editor({
           {error}
         </div>
       )}
+      <div className="builder-view-toolbar">
+        <div role="group" aria-label="Builder view">
+          <button
+            className="button secondary small"
+            aria-pressed={builderView === "basic"}
+            onClick={() => {
+              setBuilderView("basic");
+              setInspectorOpen(true);
+            }}
+          >
+            Basic builder
+          </button>
+          <button
+            className="button secondary small"
+            aria-pressed={builderView === "flow"}
+            onClick={() => setBuilderView("flow")}
+          >
+            Flow builder
+          </button>
+        </div>
+        <span className="field-hint">
+          {published
+            ? "Published revision · read only"
+            : `Draft editor · ${timezone}`}
+        </span>
+      </div>
       <div
-        className={`node-builder-layout ${inspectorOpen ? "has-inspector" : ""}`}
+        className={`node-builder-layout ${inspectorOpen ? "has-inspector" : ""} ${builderView === "basic" ? "basic-builder-layout" : ""}`}
       >
-        <FlowCanvas
-          a={published ? form.published || form : form}
-          channels={channels}
-          step={inspectorOpen ? step : null}
-          readOnly={published || saving}
-          onSelect={selectNode}
-          onDeselect={deselectNode}
-          onGraphChange={changeGraph}
-          onAddPublic={() => {
-            const reply =
-              "Thanks for your comment. Please check your message requests.";
-            if (form.graph) {
-              const positions = { ...form.graph.positions };
-              if (
-                positions["private-reply"]?.x === 510 &&
-                positions["private-reply"]?.y === 220
-              )
-                positions["private-reply"] = { x: 510, y: 360 };
-              update({
-                publicReply: reply,
-                replyVariants: [reply],
-                graph: { ...form.graph, positions },
-              });
-            } else setVariants([reply]);
-            selectNode(1);
-          }}
-          onRemovePublic={() => {
-            setVariants([]);
-            selectNode(0);
-          }}
-        />
+        {builderView === "basic" ? (
+          <section
+            className="basic-step-list"
+            aria-label="Comment automation steps"
+          >
+            <h2>Starting step</h2>
+            <button
+              className={`basic-step ${step === 0 ? "selected" : ""}`}
+              onClick={() => selectNode(0)}
+            >
+              <Icon name="automation" />
+              <strong>Comment trigger</strong>
+              <span>
+                {(published ? form.published || form : form).trigger === "any"
+                  ? "Any comment"
+                  : (published ? form.published || form : form).keywords?.join(
+                      ", ",
+                    )}
+              </span>
+            </button>
+            <h2>Independent responses</h2>
+            {[1, 2].map((index) => (
+              <button
+                className={`basic-step ${step === index ? "selected" : ""}`}
+                key={index}
+                onClick={() => selectNode(index)}
+              >
+                <Icon name={index === 1 ? "comment" : "send"} />
+                <strong>
+                  {index === 1
+                    ? "Public response (optional)"
+                    : "Initial private reply"}
+                </strong>
+                <span>
+                  {index === 1
+                    ? (published ? form.published || form : form).publicReply ||
+                      "No public response configured"
+                    : (published ? form.published || form : form).dm}
+                </span>
+              </button>
+            ))}
+            <p className="field-hint">
+              Public and private responses start independently from a matching
+              comment. Layout and connections are shared with Flow builder.
+            </p>
+            {commentGraphIssue(published ? form.published || form : form) && (
+              <p className="error-inline">
+                {commentGraphIssue(published ? form.published || form : form)}{" "}
+                Open Flow builder to repair connections.
+              </p>
+            )}
+          </section>
+        ) : (
+          <FlowCanvas
+            a={published ? form.published || form : form}
+            channels={channels}
+            step={inspectorOpen ? step : null}
+            readOnly={published || saving}
+            onSelect={selectNode}
+            onDeselect={deselectNode}
+            onGraphChange={changeGraph}
+            onAddPublic={() => {
+              const reply =
+                "Thanks for your comment. Please check your message requests.";
+              if (form.graph) {
+                const positions = { ...form.graph.positions };
+                if (
+                  positions["private-reply"]?.x === 510 &&
+                  positions["private-reply"]?.y === 220
+                )
+                  positions["private-reply"] = { x: 510, y: 360 };
+                update({
+                  publicReply: reply,
+                  replyVariants: [reply],
+                  graph: { ...form.graph, positions },
+                });
+              } else setVariants([reply]);
+              selectNode(1);
+            }}
+            onRemovePublic={() => {
+              setVariants([]);
+              selectNode(0);
+            }}
+          />
+        )}
         {inspectorOpen && (
           <aside className="node-inspector" aria-label="Selected node settings">
             <div className="inspector-topbar">
@@ -624,6 +820,19 @@ export default function Editor({
                           <label className="field-label" htmlFor="post">
                             Select a publication
                           </label>
+                          <label className="field-label" htmlFor="post-search">
+                            Filter loaded publications
+                          </label>
+                          <input
+                            id="post-search"
+                            value={postSearch}
+                            onChange={(e) => setPostSearch(e.target.value)}
+                            placeholder="Search captions or IDs already loaded"
+                          />
+                          <p className="field-hint">
+                            Filters only loaded results. Load more to include
+                            older publications; your selected post is retained.
+                          </p>
                           <select
                             id="post"
                             value={
@@ -639,11 +848,22 @@ export default function Editor({
                             <option value="">
                               Choose a loaded publication
                             </option>
-                            {posts.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {(p.caption || p.message || p.id).slice(0, 100)}
-                              </option>
-                            ))}
+                            {posts
+                              .filter(
+                                (p) =>
+                                  p.id === form.postId ||
+                                  `${p.id} ${p.caption || p.message || ""}`
+                                    .toLowerCase()
+                                    .includes(postSearch.toLowerCase()),
+                              )
+                              .map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {(p.caption || p.message || p.id).slice(
+                                    0,
+                                    100,
+                                  )}
+                                </option>
+                              ))}
                           </select>
                           {selectedPost ? (
                             <article className="publication-preview">
@@ -670,10 +890,11 @@ export default function Editor({
                                 <small>
                                   {selectedPost.timestamp ||
                                   selectedPost.created_time
-                                    ? new Date(
+                                    ? formatDate(
                                         selectedPost.timestamp ||
                                           selectedPost.created_time!,
-                                      ).toLocaleString("en")
+                                        timezone,
+                                      )
                                     : "Publication date unavailable"}
                                 </small>
                                 {safeUrl(
@@ -764,12 +985,16 @@ export default function Editor({
                       </select>
                       {form.trigger === "keywords" && (
                         <KeywordEditor
+                          drafts={keywordDrafts}
+                          onDraft={setKeywordDraft}
                           label="Included keywords"
                           items={form.keywords || []}
                           onChange={(keywords) => update({ keywords })}
                         />
                       )}
                       <KeywordEditor
+                        drafts={keywordDrafts}
+                        onDraft={setKeywordDraft}
                         label="Excluded keywords"
                         items={form.excludedKeywords || []}
                         onChange={(excludedKeywords) =>
@@ -969,14 +1194,102 @@ export default function Editor({
           </aside>
         )}
       </div>
+      {publishReview && (
+        <Modal
+          title="Review publication"
+          subtitle="Publishing creates one immutable live revision. Saving a draft does not publish it."
+          onClose={() => {
+            if (!saving) setPublishReview(false);
+          }}
+        >
+          <p>
+            <strong>{form.name}</strong> ·{" "}
+            {channel?.name || "No account selected"} ·{" "}
+            {form.postId ? `Post ${form.postId}` : "All posts"}
+          </p>
+          <p>
+            {form.triggerEnabled === false
+              ? "The entry trigger is disabled. Publication will not enable it."
+              : "Matching new comments may create independent public/private deliveries when the worker runs."}
+          </p>
+          {publicationIssues(form, channels).length ? (
+            <>
+              <h3>Resolve before publishing</h3>
+              <ul className="affected-list">
+                {publicationIssues(form, channels).map((issue, index) => (
+                  <li key={index}>
+                    <button
+                      className="text-button"
+                      onClick={() => {
+                        setPublishReview(false);
+                        selectNode(issue.step);
+                      }}
+                    >
+                      {issue.message} · Open step
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <div className="info-note">
+              <Icon name="info" />
+              <p>
+                Local checks passed. The server rechecks account ownership,
+                enabled state, graph validity and overlapping live triggers
+                before publication. Provider permissions and recipient delivery
+                are separate evidence.
+              </p>
+            </div>
+          )}
+          {error && (
+            <p className="error-inline" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="modal-buttons">
+            <button
+              className="button secondary"
+              disabled={saving}
+              onClick={() => setPublishReview(false)}
+            >
+              Keep editing
+            </button>
+            <button
+              className="button primary"
+              disabled={saving || publicationIssues(form, channels).length > 0}
+              onClick={async () => {
+                if (await save("publish")) setPublishReview(false);
+              }}
+            >
+              {saving ? "Publishing…" : "Publish revision"}
+            </button>
+          </div>
+        </Modal>
+      )}
       {previewOpen && (
         <Modal
           wide
           title="Preview automation"
-          subtitle="Try the draft with a sample comment. No messages are sent."
+          subtitle="Try saved or draft content with a sample comment. No messages are sent."
           onClose={() => setPreviewOpen(false)}
         >
-          {" "}
+          <label className="field-label" htmlFor="preview-source">
+            Content to preview
+          </label>
+          <select
+            id="preview-source"
+            value={previewSource}
+            onChange={(e) => {
+              setPreviewSource(e.target.value as "draft" | "published");
+              setResult(null);
+            }}
+          >
+            <option value="draft">Working draft</option>
+            <option value="published" disabled={!form.published}>
+              Published revision
+            </option>
+          </select>
           <div className="preview-panel">
             <div className="preview-title">
               <Icon name="play" size={16} />
@@ -984,32 +1297,38 @@ export default function Editor({
               <span className="status draft">No sends</span>
             </div>
             <div className="message-preview">
-              <PlatformIcon platform={platform} />
-              <strong>{channel?.name || "Select an account"}</strong>
+              <PlatformIcon
+                platform={previewDocument.platform || "instagram"}
+              />
+              <strong>{previewChannel?.name || "Select an account"}</strong>
               <small>Initial private reply</small>
               <div className="message-bubble">
-                {renderMessage(form.dm || "", testName, form.firstNameFallback)}
-                {form.link && (
+                {renderMessage(
+                  previewDocument.dm || "",
+                  testName,
+                  previewDocument.firstNameFallback,
+                )}
+                {previewDocument.link && (
                   <>
                     <br />
                     <br />
-                    {form.link}
+                    {previewDocument.link}
                   </>
                 )}
               </div>
-              {form.publicReply && (
+              {previewDocument.publicReply && (
                 <div className="public-preview">
                   <small>
                     Public reply · variant{" "}
-                    {Math.min(previewVariant, variants.length - 1) + 1} of{" "}
-                    {variants.length}
+                    {Math.min(previewVariant, previewVariants.length - 1) + 1}{" "}
+                    of {previewVariants.length}
                   </small>
                   <select
                     aria-label="Preview public reply variant"
-                    value={Math.min(previewVariant, variants.length - 1)}
+                    value={Math.min(previewVariant, previewVariants.length - 1)}
                     onChange={(e) => setPreviewVariant(Number(e.target.value))}
                   >
-                    {variants.map((_, i) => (
+                    {previewVariants.map((_, i) => (
                       <option key={i} value={i}>
                         Variant {i + 1}
                       </option>
@@ -1017,16 +1336,23 @@ export default function Editor({
                   </select>
                   <p>
                     {renderMessage(
-                      variants[Math.min(previewVariant, variants.length - 1)],
+                      previewVariants[
+                        Math.min(previewVariant, previewVariants.length - 1)
+                      ],
                       testName,
-                      form.firstNameFallback,
+                      previewDocument.firstNameFallback,
                     )}
                   </p>
                 </div>
               )}
             </div>
             <div className="test-panel">
-              <h3>Test the draft</h3>
+              <h3>
+                Test{" "}
+                {previewSource === "draft"
+                  ? "the draft"
+                  : "the published revision"}
+              </h3>
               <label className="field-label" htmlFor="test-comment">
                 Comment text
               </label>
@@ -1069,13 +1395,16 @@ export default function Editor({
                 id="test-name"
                 maxLength={60}
                 value={testName}
-                onChange={(e) => setTestName(e.target.value)}
+                onChange={(e) => {
+                  setTestName(e.target.value);
+                  setResult(null);
+                }}
               />
               <button
                 className="button secondary full"
                 disabled={!comment.trim()}
                 onClick={() => {
-                  const parsed = automationSchema.safeParse(form);
+                  const parsed = automationSchema.safeParse(previewDocument);
                   if (!parsed.success) {
                     setResult(
                       parsed.error.issues.map((i) => i.message).join(" "),
@@ -1083,16 +1412,16 @@ export default function Editor({
                     return;
                   }
                   setResult(
-                    !channel
+                    !previewChannel
                       ? "No connected account selected."
-                      : channel.enabled === false
+                      : previewChannel.enabled === false
                         ? "Selected channel is disabled."
                         : evaluateCommentFlow(
                             { ...parsed.data, status: "active" } as Automation,
                             {
                               id: "preview",
-                              accountId: channel.accountId,
-                              platform,
+                              accountId: previewChannel.accountId,
+                              platform: previewDocument.platform || "instagram",
                               postId: testPost,
                               text: comment,
                               username: "preview",
@@ -1101,7 +1430,7 @@ export default function Editor({
                               parentId: nested ? "parent" : undefined,
                             },
                           ).reason ||
-                          "Matched. This draft would enqueue one private reply and the enabled public response.",
+                          "Matched. This configuration would enqueue one private reply and the enabled public response.",
                   );
                 }}
               >
@@ -1113,8 +1442,8 @@ export default function Editor({
                 </p>
               )}
               <small>
-                Tests evaluate the draft as live. They create no contacts, runs,
-                jobs or metrics.
+                Tests evaluate the chosen content as live. They create no
+                contacts, runs, jobs or metrics.
               </small>
             </div>
           </div>
@@ -1174,6 +1503,7 @@ export default function Editor({
               className="button primary"
               onClick={() => {
                 setForm((f) => ({ ...f, ...recovery }));
+                setKeywordDrafts(recoveryKeywords.current);
                 setDirty(true);
                 setRecovery(null);
               }}
@@ -1196,7 +1526,7 @@ export default function Editor({
             <div className="history-list">
               {history.map((r) => (
                 <div key={r.id}>
-                  <strong>{new Date(r.created).toLocaleString("en")}</strong>
+                  <strong>{formatDate(r.created, timezone)}</strong>
                   <div className="row-actions">
                     <button
                       className="text-button"
@@ -1270,38 +1600,73 @@ function KeywordEditor({
   label,
   items,
   onChange,
+  drafts,
+  onDraft,
 }: {
   label: string;
   items: string[];
   onChange: (items: string[]) => void;
+  drafts: Record<string, KeywordDraft>;
+  onDraft: (label: string, draft: KeywordDraft) => void;
 }) {
-  const [value, setValue] = useState("");
+  const draft = drafts[label] || emptyKeywordDraft,
+    { value, editing, error } = draft;
+  function input(text: string) {
+    onDraft(label, { ...draft, value: text, error: "" });
+  }
+  function cancel() {
+    onDraft(label, emptyKeywordDraft);
+  }
+  function fail(message: string) {
+    onDraft(label, { ...draft, error: message });
+  }
   function add() {
     const text = value.trim();
+    if (!text || text.length > 60) return fail("Use 1–60 characters.");
+    if (editing === null && items.length >= 30)
+      return fail("A maximum of 30 phrases is supported.");
+    if (editing !== null && editing >= items.length)
+      return fail("The edited phrase changed. Cancel and select it again.");
     if (
-      text &&
-      items.length < 30 &&
-      !items.some(
-        (x) =>
-          x.normalize("NFKC").toLocaleLowerCase() ===
-          text.normalize("NFKC").toLocaleLowerCase(),
+      items.some(
+        (x, i) =>
+          i !== editing &&
+          x.normalize("NFKC").toLowerCase() ===
+            text.normalize("NFKC").toLowerCase(),
       )
     )
-      onChange([...items, text]);
-    setValue("");
+      return fail("This phrase is already included.");
+    onChange(
+      editing === null
+        ? [...items, text]
+        : items.map((x, i) => (i === editing ? text : x)),
+    );
+    cancel();
   }
   return (
     <div className="keyword-editor">
       <label className="field-label" htmlFor={label}>
-        {label}
+        {label} <small>({items.length}/30)</small>
       </label>
       <div className="keyword-chips">
         {items.map((k, i) => (
           <span className="keyword editable" key={`${k}-${i}`}>
-            {k}
+            <button
+              className="keyword-edit"
+              aria-label={`Edit ${label.toLowerCase()} ${k}`}
+              onClick={() => {
+                onDraft(label, { value: k, editing: i, error: "" });
+                document.getElementById(label)?.focus();
+              }}
+            >
+              {k}
+            </button>
             <button
               aria-label={`Remove ${label.toLowerCase()} ${k}`}
-              onClick={() => onChange(items.filter((_, n) => i !== n))}
+              onClick={() => {
+                onChange(items.filter((_, n) => i !== n));
+                cancel();
+              }}
             >
               <Icon name="close" size={12} />
             </button>
@@ -1313,23 +1678,42 @@ function KeywordEditor({
           id={label}
           maxLength={60}
           value={value}
-          onChange={(e) => setValue(e.target.value)}
+          aria-invalid={!!error}
+          aria-describedby={error ? `${label}-error` : undefined}
+          onChange={(e) => input(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === ",") {
               e.preventDefault();
               add();
             }
+            if (e.key === "Escape") cancel();
+            if (e.key === "Backspace" && !value && items.length)
+              onDraft(label, {
+                value: items[items.length - 1],
+                editing: items.length - 1,
+                error: "",
+              });
           }}
           placeholder="Enter a word or phrase"
         />
         <button
           className="button secondary small"
-          disabled={!value.trim() || items.length >= 30}
+          disabled={!value.trim()}
           onClick={add}
         >
-          Add
+          {editing === null ? "Add" : "Update"}
         </button>
+        {(value || editing !== null) && (
+          <button className="text-button" onClick={cancel}>
+            Cancel
+          </button>
+        )}
       </div>
+      {error && (
+        <p id={`${label}-error`} className="error-inline" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

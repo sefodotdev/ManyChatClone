@@ -1,4 +1,4 @@
-# Manychat Studio
+# Comment Studio
 
 An independent comment automation app with isolated tester workspaces, a neutral white/gray product interface, blue actions and self-hosted InterVariable. The implementation includes explicit draft/publication revisions, guided and graph views of the comment rule, contact records/tags, library folders/Trash, channel onboarding and delivery inspection.
 

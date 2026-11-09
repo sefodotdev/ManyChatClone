@@ -3,16 +3,28 @@ import Link from "next/link";
 import type { DashboardData } from "@/lib/types";
 import { Icon } from "./icons";
 import { PlatformIcon } from "./shared";
+import { ReadinessSummary } from "./readiness";
+import { plural } from "@/lib/format";
 export default function Home({
   data,
   contactCount,
+  timezone,
 }: {
   data: DashboardData;
   contactCount: number | null;
+  timezone: string;
 }) {
   const automations = data.automations.filter((a) => !a.deletedAt),
     active = automations.filter(
-      (a) => a.status === "active" && a.triggerEnabled !== false,
+      (a) =>
+        a.status === "active" &&
+        a.triggerEnabled !== false &&
+        data.channels.some(
+          (c) =>
+            c.id === (a.published || a).channelId &&
+            c.enabled !== false &&
+            c.health !== "error",
+        ),
     ).length;
   return (
     <section className="module-content home-content">
@@ -30,8 +42,14 @@ export default function Home({
       </div>
       <section className="onboarding-summary panel">
         <div>
-          <span className="eyebrow">Getting started</span>
-          <h2>Publish your first comment automation</h2>
+          <span className="eyebrow">
+            {active ? "Next actions" : "Getting started"}
+          </span>
+          <h2>
+            {active
+              ? "Monitor your published automations"
+              : "Publish your first comment automation"}
+          </h2>
           <p>
             Workspaces and local previews are ready. Real delivery requires an
             eligible Meta account and a published rule.
@@ -39,12 +57,18 @@ export default function Home({
           <Link
             className="button primary"
             href={
-              data.channels.length ? "/automation/new" : "/settings/channels"
+              active
+                ? "/activity"
+                : data.channels.length
+                  ? "/automation/new"
+                  : "/settings/channels"
             }
           >
-            {data.channels.length
-              ? "Configure automation"
-              : "Connect an account"}
+            {active
+              ? "Inspect outcomes"
+              : data.channels.length
+                ? "Configure automation"
+                : "Connect an account"}
             <Icon name="arrow" size={17} />
           </Link>
         </div>
@@ -62,7 +86,7 @@ export default function Home({
               Connect a channel
               <small>
                 {data.channels.length
-                  ? `${data.channels.length} saved connection(s). Delivery remains unverified.`
+                  ? `${plural(data.channels.length, "saved connection")}. Check identity and subscription status in Channels.`
                   : "Authorize with Meta and select an account."}
               </small>
             </span>
@@ -73,7 +97,7 @@ export default function Home({
               Publish a comment rule
               <small>
                 {active
-                  ? `${active} enabled automation(s).`
+                  ? `${plural(active, "enabled automation")}. Saved drafts remain separate.`
                   : "Test the draft, then publish explicitly."}
               </small>
             </span>
@@ -182,21 +206,7 @@ export default function Home({
           ))}
         </section>
       </div>
-      <div className="readiness-note">
-        <Icon name="shield" />
-        <div>
-          <strong>Testing access has limits</strong>
-          <p>
-            Independent Meta access depends on provider approval. Current setup
-            uses a temporary public origin. The application has no verified live
-            comment-to-DM outcome yet.
-          </p>
-          <Link href="/settings/access" className="text-button">
-            View workspace access
-            <Icon name="arrow" size={15} />
-          </Link>
-        </div>
-      </div>
+      <ReadinessSummary readiness={data.readiness} timezone={timezone} />
     </section>
   );
 }

@@ -34,7 +34,9 @@ export default async function Page({
     (module === "activity" && path.length === 1) ||
     (module === "settings" &&
       ((path.length === 2 &&
-        ["general", "channels", "logs", "access"].includes(section)) ||
+        ["general", "channels", "logs", "access", "templates"].includes(
+          section,
+        )) ||
         (path.length === 4 &&
           section === "channels" &&
           action === "connect" &&

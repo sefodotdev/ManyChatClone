@@ -1,6 +1,7 @@
 import { csvDocument } from "@/lib/export";
 import { guard, workspaceId } from "@/lib/auth";
-import { contactById, contacts } from "@/lib/contacts";
+import { contactById, contacts, workspaceSettings } from "@/lib/contacts";
+import { formatDate } from "@/lib/format";
 import { db, audit } from "@/lib/db";
 export async function GET(req: Request) {
   const denied = await guard(req);
@@ -24,6 +25,7 @@ export async function GET(req: Request) {
     });
   }
   if (q.get("format") === "csv") {
+    const timezone = workspaceSettings(ws).timezone;
     const rows = db
       .prepare(
         `SELECT c.*,COALESCE((SELECT GROUP_CONCAT(t.name,', ') FROM contact_tags ct JOIN tags t ON t.id=ct.tag_id AND t.workspace=ct.workspace WHERE ct.workspace=c.workspace AND ct.contact_id=c.id),'') AS tags FROM contacts c WHERE c.workspace=? ORDER BY c.created,c.id LIMIT 10001`,
@@ -48,6 +50,8 @@ export async function GET(req: Request) {
         "Tags",
         "First observed (UTC)",
         "Last observed (UTC)",
+        `First observed (workspace: ${timezone})`,
+        `Last observed (workspace: ${timezone})`,
       ],
       ...rows.map((r) => [
         r.id,
@@ -59,6 +63,8 @@ export async function GET(req: Request) {
         r.tags,
         r.created,
         r.updated,
+        formatDate(r.created, timezone),
+        formatDate(r.updated, timezone),
       ]),
     ]);
     audit(ws, "contacts.export", String(rows.length));

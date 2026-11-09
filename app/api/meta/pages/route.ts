@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { guard, workspaceId } from "@/lib/auth";
-import { db, channels, saveChannel } from "@/lib/db";
+import { db, channels, saveChannel, audit } from "@/lib/db";
 import { encrypt, decrypt } from "@/lib/security";
 import { graph } from "@/lib/meta";
 import type { Candidate, Platform, Channel } from "@/lib/types";
@@ -93,9 +93,19 @@ export async function POST(req: Request) {
       ...(platforms.has("facebook") ? ["feed"] : []),
       ...(platforms.has("instagram") ? ["comments"] : []),
     ];
-    await graph(`${p.id}/subscribed_apps`, p.token, "POST", {
-      subscribed_fields: fields,
-    });
+    const subscription = await graph(
+      `${p.id}/subscribed_apps`,
+      p.token,
+      "POST",
+      {
+        subscribed_fields: fields,
+      },
+    );
+    if (subscription.success !== true)
+      throw new Error(
+        "Meta did not confirm the webhook subscription. Retry authorization; existing saved connections are retained.",
+      );
+    const previous = channels(ws).find((c) => c.id === cid);
     const c: Channel = {
       id: `${data.platform}:${accountId}`,
       platform: data.platform,
@@ -106,8 +116,11 @@ export async function POST(req: Request) {
         data.platform === "instagram"
           ? p.instagram?.username || p.name
           : p.name,
-      enabled: channels(ws).find((c) => c.id === cid)?.enabled,
+      enabled: previous?.enabled,
       connectedAt: new Date().toISOString(),
+      ...(subscription.success === true
+        ? { subscription: { fields, checkedAt: new Date().toISOString() } }
+        : {}),
     };
     const saved = saveChannel(c, encrypt(p.token), ws);
     if (!saved.changes)
@@ -120,6 +133,7 @@ export async function POST(req: Request) {
       ws,
     );
     (await cookies()).delete("mc_pages");
+    audit(ws, previous ? "channel.reauthorize" : "channel.connect", c.id);
     return Response.json(c);
   } catch (e) {
     return Response.json(

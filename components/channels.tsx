@@ -1,6 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { formatDate, plural } from "@/lib/format";
+import type { WorkspaceReadiness } from "@/lib/readiness";
+import { DeliveryEvidence } from "./readiness";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { Automation, Channel, Setup, Platform } from "@/lib/types";
 import { api, PlatformIcon } from "./shared";
@@ -14,6 +17,8 @@ export default function Channels({
   refresh,
   notify,
   onboarding,
+  readiness,
+  timezone,
 }: {
   channels: Channel[];
   automations: Automation[];
@@ -21,6 +26,8 @@ export default function Channels({
   refresh: () => Promise<void>;
   notify: (s: string) => void;
   onboarding?: Platform;
+  readiness?: WorkspaceReadiness;
+  timezone: string;
 }) {
   const router = useRouter(),
     q = useSearchParams();
@@ -35,7 +42,10 @@ export default function Channels({
     } | null>(null),
     [selected, setSelected] = useState(""),
     [busy, setBusy] = useState(false),
-    [disconnect, setDisconnect] = useState<Channel | null>(null);
+    [disconnect, setDisconnect] = useState<Channel | null>(null),
+    [connectionAction, setConnectionAction] = useState<"remove" | "disable">(
+      "remove",
+    );
   useEffect(() => {
     let active = true;
     if (q.get("choose"))
@@ -166,13 +176,38 @@ export default function Channels({
                       </div>
                       <p className="field-hint">
                         {c.healthMessage ||
-                          "Credentials are saved. Messaging permissions and live delivery remain unverified."}
+                          "Credentials are saved. Check identity access and inspect delivery evidence below."}
                       </p>
                       {c.checkedAt && (
                         <small className="muted">
-                          Checked {new Date(c.checkedAt).toLocaleString("en")}
+                          Identity checked {formatDate(c.checkedAt, timezone)} (
+                          {timezone})
                         </small>
                       )}
+                      <div className="connection-evidence">
+                        <p className="field-hint">
+                          {c.subscription
+                            ? `Webhook subscription saved ${formatDate(c.subscription.checkedAt, timezone)} (${timezone}): ${c.subscription.fields.join(", ")}. This records the authorization response, not a current provider check.`
+                            : "Webhook subscription: not recorded for this connection. Refresh permissions to record a new subscription result."}
+                        </p>
+                        <p className="field-hint">
+                          Messaging permission: not independently verified by an
+                          identity read.
+                        </p>
+                        {readiness?.channels
+                          .filter((r) => r.channelId === c.id)
+                          .map((r) => (
+                            <div key={r.channelId}>
+                              <p className="field-hint">
+                                {plural(r.contacts, "identified contact")}
+                              </p>
+                              <DeliveryEvidence
+                                evidence={r.evidence}
+                                timezone={timezone}
+                              />
+                            </div>
+                          ))}
+                      </div>
                       <p className="field-hint">
                         {affected(c).length} associated automation
                         {affected(c).length === 1 ? "" : "s"}
@@ -195,10 +230,10 @@ export default function Channels({
                           className="button secondary small"
                           disabled={busy}
                           onClick={() =>
-                            change(
-                              c,
-                              c.enabled === false ? "enable" : "disable",
-                            )
+                            c.enabled === false
+                              ? change(c, "enable")
+                              : (setConnectionAction("disable"),
+                                setDisconnect(c))
                           }
                         >
                           {c.enabled === false ? "Enable" : "Disable"}
@@ -206,7 +241,10 @@ export default function Channels({
                         <button
                           className="text-button danger-text"
                           disabled={busy}
-                          onClick={() => setDisconnect(c)}
+                          onClick={() => {
+                            setConnectionAction("remove");
+                            setDisconnect(c);
+                          }}
                         >
                           Remove
                         </button>
@@ -311,13 +349,15 @@ export default function Channels({
       )}
       {disconnect && (
         <Modal
-          title={`Remove ${disconnect.name}?`}
+          title={`${connectionAction === "remove" ? "Remove" : "Disable"} ${disconnect.name}?`}
           subtitle="Associated automations will pause and pending jobs will be cancelled."
           onClose={() => setDisconnect(null)}
         >
           <p className="modal-description">
-            This removes the locally stored credential. Revoke provider
-            authorization separately in Meta Business Integrations if needed.
+            {connectionAction === "remove"
+              ? "This removes the locally stored credential. Contacts and retained outcomes are preserved. Revoke provider authorization separately in Meta Business Integrations if needed."
+              : "Credentials are retained. Associated published automations pause and pending deliveries stop. Enabling this channel later will not resume automations."}{" "}
+            In-flight provider requests may complete.
           </p>
           <h3>Affected automations</h3>
           <ul className="affected-list">
@@ -347,13 +387,24 @@ export default function Channels({
                 setBusy(true);
                 setError("");
                 try {
-                  await api(
-                    `/api/channels?id=${encodeURIComponent(disconnect.id)}`,
-                    { method: "DELETE" },
-                  );
+                  if (connectionAction === "remove")
+                    await api(
+                      `/api/channels?id=${encodeURIComponent(disconnect.id)}`,
+                      { method: "DELETE" },
+                    );
+                  else
+                    await api("/api/channels", {
+                      method: "POST",
+                      body: JSON.stringify({
+                        id: disconnect.id,
+                        action: "disable",
+                      }),
+                    });
                   await refresh();
                   setDisconnect(null);
-                  notify("Channel removed. Associated automations are paused.");
+                  notify(
+                    `Channel ${connectionAction === "remove" ? "removed" : "disabled"}. Associated automations are paused.`,
+                  );
                 } catch (e) {
                   setError((e as Error).message);
                 } finally {
@@ -361,7 +412,9 @@ export default function Channels({
                 }
               }}
             >
-              Remove channel
+              {connectionAction === "remove"
+                ? "Remove channel"
+                : "Disable channel"}
             </button>
           </div>
         </Modal>

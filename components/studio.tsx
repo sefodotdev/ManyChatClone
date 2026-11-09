@@ -11,17 +11,21 @@ import type {
 } from "@/lib/types";
 import { Icon, type IconName } from "./icons";
 import Modal from "./modal";
-import Editor, { newAutomation } from "./editor";
+import Editor from "./editor";
 import Channels from "./channels";
 import Home from "./home";
 import Library from "./library";
 import Contacts from "./contacts";
 import Operations from "./operations";
+import InstalledTemplates from "./installed-templates";
+import WorkspaceSwitcher from "./workspace-switcher";
 import { SettingsNav, GeneralSettings, WorkspaceAccess } from "./settings";
 import { api } from "./shared";
 import AccountSignOut from "./account-sign-out";
 import WorkspaceLogin from "./workspace-login";
 import { ConnectionDialog } from "./connection-dialog";
+import { recipeDraft } from "@/lib/templates";
+import type { DraftHistory } from "@/lib/draft-history";
 const navigation: { href: string; label: string; icon: IconName }[] = [
   { href: "/", label: "Home", icon: "home" },
   { href: "/contacts", label: "Contacts", icon: "users" },
@@ -48,26 +52,51 @@ export default function Studio({
     [mobile, setMobile] = useState(false),
     [connect, setConnect] = useState<Platform | null>(null),
     [help, setHelp] = useState(false),
+    [switcher, setSwitcher] = useState(false),
     [toast, setToast] = useState(""),
     [error, setError] = useState("");
   const dirty = useRef(false),
+    newlySavedFlow = useRef<string | null>(null),
+    currentHistory = useRef<DraftHistory | null>(null),
+    savedHistory = useRef<DraftHistory | null>(null),
     route = pathname.split("/").filter(Boolean),
     module = route[0] || "home",
     flowId = module === "automation" ? route[1] : undefined,
     settingsTab = module === "settings" ? route[1] || "general" : "",
     onboarding = route[2] === "connect" ? (route[3] as Platform) : undefined;
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(
+        `comment-studio:${data.setup.workspaceSlug}:collapsed`,
+      );
+      if (stored === "true" || stored === "false")
+        setCollapsed(stored === "true");
+    } catch {}
+  }, [data.setup.workspaceSlug]);
   const markDirty = useCallback((value: boolean) => {
     dirty.current = value;
   }, []);
+  const rememberHistory = useCallback((history: DraftHistory) => {
+    currentHistory.current = history;
+  }, []);
   const notify = useCallback((message: string) => setToast(message), []);
   const refresh = useCallback(async () => {
-    const [automations, channels, activity, stats] = await Promise.all([
-      api<Automation[]>("/api/automations"),
-      api<Channel[]>("/api/channels"),
-      api<DashboardData["activity"]>("/api/activity"),
-      api<DashboardData["stats"]>("/api/stats"),
-    ]);
-    setData((d) => ({ ...d, automations, channels, activity, stats }));
+    const [automations, channels, activity, stats, readiness] =
+      await Promise.all([
+        api<Automation[]>("/api/automations"),
+        api<Channel[]>("/api/channels"),
+        api<DashboardData["activity"]>("/api/activity"),
+        api<DashboardData["stats"]>("/api/stats"),
+        api<DashboardData["readiness"]>("/api/readiness"),
+      ]);
+    setData((d) => ({
+      ...d,
+      automations,
+      channels,
+      activity,
+      stats,
+      readiness,
+    }));
     const contacts = await api<{ total: number }>("/api/contacts");
     setContactCount(contacts.total);
   }, []);
@@ -80,17 +109,22 @@ export default function Studio({
     if (!data.setup.authenticated) return;
     const interval = setInterval(() => {
       if (document.visibilityState === "visible")
-        refresh().catch(() =>
-          setError(
-            "Workspace refresh failed. Your saved data is retained. Refresh the page or sign in again.",
-          ),
-        );
+        refresh()
+          .then(() =>
+            setError((e) =>
+              e.startsWith("Workspace refresh failed.") ? "" : e,
+            ),
+          )
+          .catch(() =>
+            setError(
+              "Workspace refresh failed. Your saved data is retained. Refresh the page or sign in again.",
+            ),
+          );
     }, 15000);
     return () => clearInterval(interval);
   }, [data.setup.authenticated, refresh]);
   useEffect(() => {
     setMobile(false);
-    if (pathname.startsWith("/automation/")) setCollapsed(true);
   }, [pathname]);
   // Confirm in-app link navigation while preserving native Link and history behavior.
   useEffect(() => {
@@ -134,6 +168,10 @@ export default function Studio({
       automations: [result, ...d.automations.filter((x) => x.id !== result.id)],
     }));
     if (flowId === "new") {
+      newlySavedFlow.current = result.id;
+      savedHistory.current = currentHistory.current
+        ? { ...currentHistory.current, present: result }
+        : null;
       dirty.current = false;
       router.replace(`/automation/${result.id}`);
     }
@@ -153,24 +191,7 @@ export default function Studio({
     flowId && flowId !== "new"
       ? data.automations.find((a) => a.id === flowId && !a.deletedAt)
       : undefined;
-  const recipe = q.get("recipe"),
-    template = {
-      ...newAutomation,
-      ...(recipe === "guide"
-        ? {
-            name: "Guide delivery",
-            keywords: ["GUIDE"],
-            dm: "Hi {{first_name}}, here is the guide you requested.",
-          }
-        : recipe === "any"
-          ? {
-              name: "Reply to comments",
-              trigger: "any" as const,
-              keywords: [],
-              dm: "Hi {{first_name}}, thanks for your comment.",
-            }
-          : {}),
-    };
+  const template = recipeDraft(q.get("recipe"));
   const heading = flowId
     ? "Automation editor"
     : module === "home"
@@ -204,11 +225,9 @@ export default function Studio({
         <button
           className="workspace-selector"
           onClick={() =>
-            go(
-              data.setup.authProvider === "clerk"
-                ? "/onboarding"
-                : "/settings/access",
-            )
+            data.setup.authProvider === "clerk"
+              ? setSwitcher(true)
+              : go("/settings/access")
           }
           title={`Workspace: ${settings.name}`}
         >
@@ -250,7 +269,15 @@ export default function Studio({
             className="nav-item"
             title={collapsed ? "Expand navigation" : "Collapse navigation"}
             aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
-            onClick={() => setCollapsed(!collapsed)}
+            onClick={() => {
+              setCollapsed(!collapsed);
+              try {
+                localStorage.setItem(
+                  `comment-studio:${data.setup.workspaceSlug}:collapsed`,
+                  JSON.stringify(!collapsed),
+                );
+              } catch {}
+            }}
           >
             <Icon name="list" />
             <span>
@@ -324,12 +351,16 @@ export default function Studio({
                 setup: { ...data.setup, workspaceName: settings.name },
               }}
               contactCount={contactCount}
+              timezone={settings.timezone}
             />
           )}
           {module === "automation" && !flowId && (
             <Library
               automations={data.automations}
               counts={data.stats.byAutomation}
+              preferenceKey={`comment-studio:${data.setup.workspaceSlug}`}
+              channels={data.channels}
+              timezone={settings.timezone}
               refresh={refresh}
               notify={notify}
               onEdit={(id) => go(`/automation/${id}`)}
@@ -338,12 +369,17 @@ export default function Studio({
           {module === "automation" && flowId && (flowId === "new" || draft) ? (
             <Editor
               key={flowId}
+              initialHistory={
+                flowId === newlySavedFlow.current ? savedHistory.current : null
+              }
+              onHistoryChange={rememberHistory}
               initial={flowId === "new" ? template : draft!}
               channels={data.channels}
               onSave={save}
               onBack={() => go("/automation")}
               onConnect={setConnect}
               draftStorageKey={`comment-studio:${data.setup.workspaceSlug}:${flowId}`}
+              timezone={settings.timezone}
               onDirty={markDirty}
             />
           ) : module === "automation" && flowId ? (
@@ -371,6 +407,12 @@ export default function Studio({
                   onSaved={(s) => {
                     setSettings(s);
                     setCollapsed(s.collapsedNav);
+                    try {
+                      localStorage.setItem(
+                        `comment-studio:${data.setup.workspaceSlug}:collapsed`,
+                        JSON.stringify(s.collapsedNav),
+                      );
+                    } catch {}
                     setData((d) => ({
                       ...d,
                       setup: { ...d.setup, workspaceName: s.name },
@@ -378,9 +420,14 @@ export default function Studio({
                   }}
                 />
               )}
+              {settingsTab === "templates" && (
+                <InstalledTemplates timezone={settings.timezone} />
+              )}
               {settingsTab === "access" && (
                 <WorkspaceAccess
                   setup={{ ...data.setup, workspaceName: settings.name }}
+                  readiness={data.readiness}
+                  timezone={settings.timezone}
                 />
               )}
               {settingsTab === "channels" && (
@@ -391,6 +438,8 @@ export default function Studio({
                   refresh={refresh}
                   notify={notify}
                   onboarding={onboarding}
+                  readiness={data.readiness}
+                  timezone={settings.timezone}
                 />
               )}
               {settingsTab === "logs" && (
@@ -400,6 +449,28 @@ export default function Studio({
           )}
         </main>
       </div>
+      {switcher && (
+        <WorkspaceSwitcher
+          destination={
+            module === "automation"
+              ? "/automation"
+              : module === "contacts"
+                ? "/contacts"
+                : module === "activity"
+                  ? "/activity"
+                  : module === "settings"
+                    ? `/settings/${settingsTab}`
+                    : "/"
+          }
+          beforeSwitch={() =>
+            !dirty.current ||
+            window.confirm(
+              "Switch workspaces and leave unsaved edits? If browser storage is available, this tab retains a separate draft for recovery.",
+            )
+          }
+          onClose={() => setSwitcher(false)}
+        />
+      )}
       {connect && (
         <ConnectionDialog
           platform={connect}

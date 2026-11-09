@@ -80,7 +80,7 @@ function bodyOf(rule: Automation) {
 }
 beforeEach(() => {
   db.exec(
-    "DELETE FROM jobs; DELETE FROM events; DELETE FROM automations; DELETE FROM channels; DELETE FROM revisions; DELETE FROM contacts; DELETE FROM contact_tags; DELETE FROM tags; DELETE FROM runs; DELETE FROM folders; DELETE FROM audit;",
+    "DELETE FROM template_installations; DELETE FROM delivery_attempts; DELETE FROM delivery_reviews; DELETE FROM jobs; DELETE FROM events; DELETE FROM automations; DELETE FROM channels; DELETE FROM revisions; DELETE FROM contacts; DELETE FROM contact_tags; DELETE FROM tags; DELETE FROM runs; DELETE FROM folders; DELETE FROM audit;",
   );
 });
 after(() => {
@@ -1006,4 +1006,317 @@ test("graph schema rejects invalid connections, duplicate targets and unsafe pos
     }).success,
     false,
   );
+});
+
+test("delivery history filters all retained records and cannot expose another workspace", async () => {
+  const { operationHistory, deliveryDetail } =
+    await import("../lib/operations");
+  for (let i = 0; i < 125; i++) {
+    db.prepare(
+      "INSERT INTO jobs(id,data,status,due,created,workspace) VALUES(?,?,?,?,?,?)",
+    ).run(
+      `history-${i}`,
+      JSON.stringify({
+        automationId: id,
+        automationName: i === 0 ? "Old needle %_" : "Recent flow",
+        platform: "instagram",
+        action: "dm",
+        channelId: channel.id,
+        accountId: channel.accountId,
+      }),
+      "sent",
+      Date.now(),
+      new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+      "owner",
+    );
+  }
+  db.prepare(
+    "INSERT INTO jobs(id,data,status,due,created,workspace) VALUES(?,?,?,?,?,?)",
+  ).run(
+    "foreign",
+    JSON.stringify({ automationName: "Old needle %_", platform: "instagram" }),
+    "sent",
+    Date.now(),
+    new Date().toISOString(),
+    "foreign",
+  );
+  const result = operationHistory(
+    "owner",
+    new URLSearchParams({ search: "%_", status: "sent" }),
+  );
+  assert.equal(result.total, 1);
+  assert.equal(result.activity[0].id, "history-0");
+  const page = operationHistory("owner", new URLSearchParams({ page: "3" }));
+  assert.equal(page.total, 125);
+  assert.equal(page.activity.length, 25);
+  assert.equal(page.pages, 3);
+  assert.throws(() => deliveryDetail("owner", "foreign"), /not found/);
+  assert.throws(
+    () => operationHistory("owner", new URLSearchParams({ page: "NaN" })),
+    /Invalid page/,
+  );
+  assert.throws(
+    () => operationHistory("owner", new URLSearchParams({ from: "bad" })),
+    /ISO timestamp/,
+  );
+});
+test("pending cancellation is atomic, scoped and never changes processing or review outcomes", async () => {
+  const { cancelPending } = await import("../lib/operations");
+  seed();
+  enqueue([event]);
+  const jobs = activity();
+  db.prepare("UPDATE jobs SET status='processing' WHERE id=?").run(jobs[1].id);
+  assert.throws(
+    () =>
+      cancelPending(
+        "owner",
+        jobs.map((j) => j.id),
+        "operator",
+      ),
+    /no longer pending/,
+  );
+  assert.equal(activity().find((j) => j.id === jobs[0].id)?.status, "pending");
+  assert.throws(
+    () => cancelPending("foreign", [jobs[0].id], "operator"),
+    /unavailable/,
+  );
+  assert.equal(cancelPending("owner", [jobs[0].id], "operator").cancelled, 1);
+  await processJobs((async () => {
+    assert.fail("Cancelled jobs cannot send");
+  }) as Parameters<typeof processJobs>[0]);
+  assert.equal(
+    activity().find((j) => j.id === jobs[1].id)?.status,
+    "processing",
+  );
+});
+test("attempts preserve provider IDs and uncertainty while reviews retain original evidence", async () => {
+  const { deliveryDetail, resolveDelivery } = await import("../lib/operations");
+  seed();
+  enqueue([event]);
+  await processJobs((async (path: string) => {
+    if (path.endsWith("messages"))
+      throw new MetaError("Original uncertainty", false, true);
+    return { id: "provider-public-id" };
+  }) as Parameters<typeof processJobs>[0]);
+  const uncertain = activity().find((r) => r.status === "review")!;
+  resolveDelivery(
+    "owner",
+    uncertain.id,
+    "cancelled",
+    "Verified without resending",
+    "test-reviewer",
+  );
+  const detail = deliveryDetail("owner", uncertain.id);
+  assert.equal(detail.delivery.error, "Original uncertainty");
+  assert.equal(detail.attempts[0].outcome, "review");
+  assert.equal(detail.reviews[0].actor, "test-reviewer");
+  assert.equal(detail.reviews[0].reason, "Original uncertainty");
+  assert.throws(
+    () => resolveDelivery("owner", uncertain.id, "sent", "Again", "reviewer"),
+    /already resolved/,
+  );
+  const sent = activity().find((r) => r.status === "sent")!;
+  assert.equal(
+    deliveryDetail("owner", sent.id).attempts[0].providerId,
+    "provider-public-id",
+  );
+});
+test("readiness reports actual scoped acceptance evidence independently of identity checks", async () => {
+  const { workspaceReadiness } = await import("../lib/readiness");
+  seed();
+  enqueue([event]);
+  await processJobs((async () => ({ id: "provider-id" })) as Parameters<
+    typeof processJobs
+  >[0]);
+  const result = workspaceReadiness("owner");
+  assert.equal(result.evidence.accepted, 2);
+  assert.ok(result.evidence.lastAcceptedAt);
+  assert.equal(result.evidence.receipts, "unavailable");
+  assert.equal(result.channels[0].identity.state, "unknown");
+  assert.equal(result.channels[0].messagingPermission, "unverified");
+  assert.equal(workspaceReadiness("foreign").evidence.accepted, 0);
+});
+test("library queries all pages with scoped metrics and literal search", async () => {
+  const { libraryQuery } = await import("../lib/library");
+  for (let i = 0; i < 45; i++)
+    saveAutomation({
+      ...rule,
+      id: `flow-${i}`,
+      name: `Name ${String(i).padStart(2, "0")}`,
+      status: "draft",
+    });
+  saveAutomation({ ...rule, id: "foreign-flow", name: "Name 99" }, "foreign");
+  const result = libraryQuery(
+    "owner",
+    new URLSearchParams({ page: "3", sort: "name", direction: "asc" }),
+  );
+  assert.equal(result.total, 45);
+  assert.equal(result.rows.length, 5);
+  assert.equal(result.rows[0].name, "Name 40");
+  assert.equal(
+    libraryQuery("owner", new URLSearchParams({ search: "Name 44" })).total,
+    1,
+  );
+  assert.equal(
+    libraryQuery("owner", new URLSearchParams({ search: "Name %" })).total,
+    0,
+  );
+  assert.throws(
+    () => libraryQuery("owner", new URLSearchParams({ sort: "bad" })),
+    /Invalid library/,
+  );
+});
+test("library metadata and stale operational requests preserve latest drafts and immutable revisions", async () => {
+  const { libraryAction } = await import("../lib/library");
+  seed();
+  const published = await (
+    await routes.POST(
+      new Request("http://localhost:3000/api/automations", {
+        method: "POST",
+        body: JSON.stringify({ ...rule, intent: "publish" }),
+      }),
+    )
+  ).json();
+  saveAutomation({ ...published, dm: "New draft content" });
+  const renamed = libraryAction("owner", {
+    id,
+    action: "rename",
+    name: "Renamed",
+  });
+  assert.equal(renamed.dm, "New draft content");
+  assert.equal(renamed.published?.name, rule.name);
+  const paused = await (
+    await routes.POST(
+      new Request("http://localhost:3000/api/automations", {
+        method: "POST",
+        body: JSON.stringify({ ...published, intent: "pause" }),
+      }),
+    )
+  ).json();
+  assert.equal(paused.dm, "New draft content");
+  assert.equal(paused.name, "Renamed");
+  const copy = libraryAction("owner", { id, action: "duplicate" });
+  assert.equal(copy.status, "draft");
+  assert.equal(copy.published, undefined);
+  assert.equal(copy.dm, "New draft content");
+  assert.throws(
+    () => libraryAction("foreign", { id, action: "rename", name: "Stolen" }),
+    /not found/,
+  );
+  assert.throws(
+    () =>
+      libraryAction("owner", {
+        id,
+        action: "move",
+        folderId: "foreign-folder",
+      }),
+    /this workspace/,
+  );
+});
+test("a slow identity check preserves a concurrent channel disable", async () => {
+  seed();
+  const route = await import("../app/api/channels/route");
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    const c = channels()[0];
+    db.prepare("UPDATE channels SET data=? WHERE id=?").run(
+      JSON.stringify({ ...c, enabled: false }),
+      c.id,
+    );
+    return Response.json({ id: c.accountId });
+  }) as typeof fetch;
+  try {
+    const response = await route.POST(
+      new Request("http://localhost:3000/api/channels", {
+        method: "POST",
+        body: JSON.stringify({ id: channel.id, action: "check" }),
+      }),
+    );
+    assert.equal(response.status, 200);
+    assert.equal(channels()[0].enabled, false);
+    assert.equal(channels()[0].health, "healthy");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+test("catalog installation validates dependencies and creates only inactive versioned drafts", async () => {
+  const { installTemplate, installedTemplates } =
+    await import("../lib/template-install");
+  seed();
+  const result = installTemplate("owner", {
+    templateId: "guide",
+    platform: "instagram",
+    name: "Guide draft",
+    keyword: "GUIDE",
+    link: "https://example.com/guide",
+    channelId: channel.id,
+  });
+  assert.equal(result.automation.status, "draft");
+  assert.equal(result.automation.published, undefined);
+  assert.equal(result.automation.keywords[0], "GUIDE");
+  assert.equal(installedTemplates("owner").length, 1);
+  assert.equal(installedTemplates("foreign").length, 0);
+  assert.equal(activity().length, 0);
+  assert.throws(
+    () =>
+      installTemplate("foreign", {
+        templateId: "guide",
+        platform: "instagram",
+        name: "Bad",
+        keyword: "GUIDE",
+        link: "https://example.com",
+        channelId: channel.id,
+      }),
+    /this workspace/,
+  );
+  assert.throws(
+    () =>
+      installTemplate("owner", {
+        templateId: "guide",
+        platform: "instagram",
+        name: "Bad",
+        keyword: "GUIDE",
+        link: "",
+      }),
+    /destination URL/,
+  );
+  assert.throws(
+    () =>
+      installTemplate("owner", {
+        templateId: "ai",
+        platform: "instagram",
+        name: "Unsupported",
+        keyword: "",
+        link: "",
+      }),
+    /supported template/,
+  );
+});
+test("unexpected transport failures after dispatch are uncertain and never replayed", async () => {
+  seed();
+  enqueue([event]);
+  let calls = 0;
+  await processJobs((async () => {
+    calls++;
+    throw new Error("Unexpected transport failure");
+  }) as Parameters<typeof processJobs>[0]);
+  assert.ok(activity().every((job) => job.status === "review"));
+  await processJobs((async () => {
+    calls++;
+    return {};
+  }) as Parameters<typeof processJobs>[0]);
+  assert.equal(calls, 2);
+});
+test("contact export retains UTC column positions and names workspace-zone columns distinctly", async () => {
+  const contactsRoute = await import("../app/api/contacts/route");
+  const response = await contactsRoute.GET(
+    new Request("http://localhost:3000/api/contacts?format=csv"),
+  );
+  assert.equal(response.status, 200);
+  const header = (await response.text()).split("\r\n")[0];
+  assert.ok(
+    header.indexOf("First observed (UTC)") <
+      header.indexOf("First observed (workspace: UTC)"),
+  );
+  assert.equal((header.match(/First observed \(UTC\)/g) || []).length, 1);
 });

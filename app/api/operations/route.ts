@@ -1,43 +1,31 @@
-import { guard, workspaceId } from "@/lib/auth";
-import { db, activity } from "@/lib/db";
+import { guard, workspaceId, clerkIdentity } from "@/lib/auth";
+import {
+  cancelPending,
+  deliveryDetail,
+  operationHistory,
+  OperationError,
+  resolveDelivery,
+} from "@/lib/operations";
+export const runtime = "nodejs";
 export async function GET(req: Request) {
   const denied = await guard(req);
   if (denied) return denied;
   const ws = await workspaceId(),
     q = new URL(req.url).searchParams;
-  const page = Number(q.get("page") || 1);
-  if (!Number.isSafeInteger(page) || page < 1 || page > 100000)
-    return Response.json({ error: "Invalid page." }, { status: 400 });
-  const logs = db
-    .prepare(
-      "SELECT action,resource,created FROM audit WHERE workspace=? ORDER BY id DESC LIMIT 50 OFFSET ?",
-    )
-    .all(ws, (page - 1) * 50);
-  const queue = db
-    .prepare(
-      "SELECT status,COUNT(*) AS count,MIN(created) AS oldest FROM jobs WHERE workspace=? GROUP BY status",
-    )
-    .all(ws);
-  const heartbeat = db
-    .prepare("SELECT updated FROM runtime_state WHERE id='delivery-worker'")
-    .get() as { updated: string } | undefined;
-  return Response.json({
-    logs,
-    queue,
-    activity: activity(ws),
-    page,
-    worker: {
-      lastSeen: heartbeat?.updated || null,
-      healthy: heartbeat
-        ? Date.now() - Date.parse(heartbeat.updated) < 120000
-        : false,
-    },
-  });
+  try {
+    return Response.json(
+      q.has("id") ? deliveryDetail(ws, q.get("id")!) : operationHistory(ws, q),
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  } catch (e) {
+    if (e instanceof OperationError)
+      return Response.json({ error: e.message }, { status: e.status });
+    throw e;
+  }
 }
 export async function POST(req: Request) {
   const denied = await guard(req, true);
   if (denied) return denied;
-  const ws = await workspaceId();
   let body;
   try {
     body = await req.json();
@@ -46,52 +34,23 @@ export async function POST(req: Request) {
   }
   if (!body || typeof body !== "object" || Array.isArray(body))
     return Response.json({ error: "Expected a JSON object." }, { status: 400 });
-
-  // Resolve an uncertain result by recording evidence, never enqueue it again.
-  if (
-    !["sent", "cancelled"].includes(body.outcome) ||
-    typeof body.note !== "string" ||
-    !body.note.trim() ||
-    body.note.length > 500
-  )
-    return Response.json(
-      {
-        error:
-          "Choose the verified outcome and provide a review note (1–500 characters). Do not include credentials.",
-      },
-      { status: 400 },
-    );
-  db.exec("BEGIN IMMEDIATE");
+  const ws = await workspaceId(),
+    actor = (await clerkIdentity()) || "Workspace operator (legacy access)";
   try {
-    const result = db
-      .prepare(
-        "UPDATE jobs SET status=?,error=? WHERE workspace=? AND id=? AND status='review'",
-      )
-      .run(
-        body.outcome,
-        `Reviewed: ${body.note.trim()}`,
-        ws,
-        String(body.id || ""),
-      );
-    if (!result.changes) {
-      db.exec("ROLLBACK");
-      return Response.json(
-        { error: "Review item not found or already resolved." },
-        { status: 409 },
-      );
-    }
-    db.prepare(
-      "INSERT INTO audit(workspace,action,resource,created) VALUES(?,?,?,?)",
-    ).run(
-      ws,
-      `delivery.review.${body.outcome}`,
-      body.id,
-      new Date().toISOString(),
+    return Response.json(
+      body.action === "cancel"
+        ? cancelPending(ws, body.ids, actor)
+        : resolveDelivery(
+            ws,
+            String(body.id || ""),
+            body.outcome,
+            body.note,
+            actor,
+          ),
     );
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
+  } catch (e) {
+    if (e instanceof OperationError)
+      return Response.json({ error: e.message }, { status: e.status });
+    throw e;
   }
-  return Response.json({ ok: true });
 }

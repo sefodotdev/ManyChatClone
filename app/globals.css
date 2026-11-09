@@ -3452,3 +3452,129 @@ td > .platform-icon {
     padding-right: 20px;
   }
 }
+
+/* Library controls share the same records and actions in either presentation. */
+.automation-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 16px;
+}
+.automation-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.automation-card .row-actions {
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+.automation-card p {
+  overflow-wrap: anywhere;
+}
+.connection-evidence {
+  border-top: 1px solid var(--border, #e5e5e5);
+  margin-top: 12px;
+  padding-top: 8px;
+}
+.connection-evidence p {
+  font-size: 12px;
+  line-height: 1.6;
+}
+.builder-view-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-bottom: 1px solid #e5e5e5;
+  padding: 8px 20px;
+  background: white;
+}
+.builder-view-toolbar button[aria-pressed="true"],
+.table-toolbar button[aria-pressed="true"] {
+  background: #e9f2ff;
+  color: #006be2;
+  border-color: #006be2;
+}
+.node-builder-layout.basic-builder-layout {
+  grid-template-columns: minmax(240px, 1fr) minmax(320px, 520px);
+}
+.basic-step-list {
+  padding: 28px;
+  overflow-y: auto;
+}
+.basic-step-list h2 {
+  font-size: 14px;
+  margin: 0 0 16px;
+}
+.basic-step-list h2:not(:first-child) {
+  margin-top: 28px;
+}
+.basic-step {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  gap: 10px;
+  text-align: left;
+  padding: 18px;
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  margin-bottom: 12px;
+}
+.basic-step span {
+  grid-column: 2;
+  color: #707070;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.basic-step.selected {
+  border-color: #006be2;
+  box-shadow: 0 0 0 1px #006be2;
+}
+.inspector-footer {
+  position: sticky;
+  bottom: 0;
+  background: white;
+  padding: 12px 0;
+  border-top: 1px solid #eee;
+}
+@media (max-width: 1000px) {
+  .node-builder-layout.has-inspector:not(.basic-builder-layout) {
+    grid-template-columns: minmax(0, 1fr);
+    position: relative;
+  }
+  .node-builder-layout.has-inspector:not(.basic-builder-layout)
+    .node-inspector {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: min(380px, calc(100% - 48px));
+    box-shadow: -5px 0 20px #0001;
+  }
+}
+@media (max-width: 650px) {
+  .node-builder-layout.basic-builder-layout {
+    display: block;
+    position: relative;
+    overflow: hidden;
+  }
+  .basic-step-list {
+    height: 100%;
+    padding: 20px;
+  }
+  .basic-builder-layout .node-inspector {
+    width: 100%;
+  }
+  .builder-view-toolbar {
+    padding: 8px 12px;
+  }
+  .builder-view-toolbar .field-hint {
+    display: none;
+  }
+  .automation-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

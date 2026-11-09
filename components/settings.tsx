@@ -4,6 +4,8 @@ import Link from "next/link";
 import type { Setup, WorkspaceSettings } from "@/lib/types";
 import { api } from "./shared";
 import { Icon } from "./icons";
+import { ReadinessSummary } from "./readiness";
+import type { WorkspaceReadiness } from "@/lib/readiness";
 export function SettingsNav({ tab }: { tab: string }) {
   return (
     <aside className="module-nav">
@@ -11,6 +13,7 @@ export function SettingsNav({ tab }: { tab: string }) {
       {[
         { id: "general", label: "General" },
         { id: "channels", label: "Channels" },
+        { id: "templates", label: "Installed templates" },
         { id: "logs", label: "Logs" },
         { id: "access", label: "Workspace access" },
       ].map((x) => (
@@ -98,8 +101,8 @@ export function GeneralSettings({
           <option value="UTC" />
         </datalist>
         <p className="field-hint">
-          An IANA timezone, for example Africa/Cairo or UTC. Applied to contact
-          history and delivery logs.
+          An IANA timezone, for example Africa/Cairo or UTC. Applied to editor,
+          library, channel checks, contact history, delivery logs and exports.
         </p>
         <label className="check-field">
           <input
@@ -131,7 +134,15 @@ export function GeneralSettings({
     </section>
   );
 }
-export function WorkspaceAccess({ setup }: { setup: Setup }) {
+export function WorkspaceAccess({
+  setup,
+  readiness,
+  timezone,
+}: {
+  setup: Setup;
+  readiness?: WorkspaceReadiness;
+  timezone: string;
+}) {
   return (
     <section className="module-content">
       <div className="page-heading">
@@ -140,6 +151,7 @@ export function WorkspaceAccess({ setup }: { setup: Setup }) {
           <p>Access model and service readiness for this testing release.</p>
         </div>
       </div>
+      <ReadinessSummary readiness={readiness} timezone={timezone} />
       <div className="panel">
         <dl className="detail-grid">
           <dt>Workspace</dt>
@@ -175,7 +187,7 @@ export function WorkspaceAccess({ setup }: { setup: Setup }) {
           <dt>Connection service</dt>
           <dd>
             {setup.configured
-              ? "Configured; live end-to-end delivery remains unverified."
+              ? "Connection service configured. See the separate identity, subscription and delivery evidence below."
               : "Waiting for operator configuration."}
           </dd>
         </dl>

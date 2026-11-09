@@ -10,7 +10,7 @@ import {
 import type { Channel } from "./types";
 import { deliveryRequest } from "./capabilities";
 import { decrypt } from "./security";
-import { graph, MetaError } from "./meta";
+import { graph, MetaError, redactProviderError } from "./meta";
 import { type CommentEvent } from "./automation";
 import { evaluateCommentFlow } from "./flow";
 export type Job = {
@@ -117,6 +117,9 @@ export async function processJobs(send: typeof graph = graph) {
   // A lease lets a worker restart after a crash. Interrupted sends are held for review,
   // because Meta does not offer idempotency keys for these sends.
   db.prepare(
+    "UPDATE delivery_attempts SET outcome='review',finished=?,error='Worker interrupted; verify the provider outcome.' WHERE outcome='processing' AND started<?",
+  ).run(new Date().toISOString(), new Date(Date.now() - 120000).toISOString());
+  db.prepare(
     "UPDATE jobs SET status='review', error='Delivery was interrupted. Check Meta before sending again.' WHERE status='processing' AND due<?",
   ).run(Date.now() - 120000);
   for (let i = 0; i < 20; i++) {
@@ -129,6 +132,29 @@ export async function processJobs(send: typeof graph = graph) {
       | undefined;
     if (!row) break;
     const j: Job = JSON.parse(row.data);
+    db.prepare(
+      "INSERT INTO delivery_attempts(workspace,job_id,attempt,started,outcome) VALUES(?,?,?,?,'processing')",
+    ).run(row.workspace, row.id, row.attempts, new Date().toISOString());
+    const finishAttempt = (
+      outcome: string,
+      error = "",
+      providerId: string | null = null,
+    ) => {
+      db.prepare(
+        "UPDATE delivery_attempts SET outcome=?,error=?,provider_id=?,finished=? WHERE workspace=? AND job_id=? AND attempt=?",
+      ).run(
+        outcome,
+        error,
+        providerId,
+        new Date().toISOString(),
+        row.workspace,
+        row.id,
+        row.attempts,
+      );
+    };
+    let token = "";
+    let dispatched = false;
+    let accepted = false;
     try {
       const a = allAutomations().find(
           (a) => a.id === j.automationId && a.workspaceId === row.workspace,
@@ -147,6 +173,10 @@ export async function processJobs(send: typeof graph = graph) {
         db.prepare(
           "UPDATE jobs SET status='cancelled',error='Automation paused, deleted, or channel disconnected.' WHERE id=?",
         ).run(row.id);
+        finishAttempt(
+          "cancelled",
+          "Automation paused, deleted, or channel disconnected.",
+        );
         continue;
       }
       if (Date.now() - j.eventTime > 7 * 86400000)
@@ -154,25 +184,40 @@ export async function processJobs(send: typeof graph = graph) {
       const secret = db
         .prepare("SELECT token FROM channels WHERE id=? AND workspace=?")
         .get(c.id, row.workspace) as { token: string };
-      const token = decrypt(secret.token);
+      token = decrypt(secret.token);
       const request = deliveryRequest(j);
-      await send(request.path, token, "POST", request.body);
+      dispatched = true;
+      const response = await send(request.path, token, "POST", request.body);
+      accepted = true;
+      const providerId = response?.message_id || response?.id;
       db.prepare("UPDATE jobs SET status='sent',error='' WHERE id=?").run(
         row.id,
       );
+      finishAttempt(
+        "sent",
+        "",
+        typeof providerId === "string" ? providerId : null,
+      );
     } catch (error) {
       const retry =
+        !accepted &&
         error instanceof MetaError &&
         !error.uncertain &&
         error.retryable &&
         row.attempts < 5;
-      const review = error instanceof MetaError && error.uncertain;
+      const review =
+        accepted || (error instanceof MetaError ? error.uncertain : dispatched);
+      const message = redactProviderError(
+        error instanceof Error ? error.message : "Delivery failed.",
+        token,
+      );
       db.prepare("UPDATE jobs SET status=?,error=?,due=? WHERE id=?").run(
         retry ? "pending" : review ? "review" : "failed",
-        error instanceof Error ? error.message : "Delivery failed.",
+        message,
         Date.now() + Math.pow(2, row.attempts) * 15000,
         row.id,
       );
+      finishAttempt(retry ? "pending" : review ? "review" : "failed", message);
     }
   }
 }

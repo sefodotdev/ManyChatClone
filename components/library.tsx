@@ -1,34 +1,72 @@
 "use client";
+import { formatDate, outcomeLabel, plural } from "@/lib/format";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import type { Automation, Folder } from "@/lib/types";
+import { useRouter, useSearchParams } from "next/navigation";
+import type { Automation, Folder, Channel } from "@/lib/types";
 import { api, PlatformIcon } from "./shared";
 import { Icon } from "./icons";
 import Modal from "./modal";
+import TemplateCatalog from "./template-catalog";
+import type { LibraryResult } from "@/lib/library";
 export default function Library({
   automations,
   counts,
+  timezone,
+  channels,
   refresh,
   notify,
   onEdit,
+  preferenceKey,
 }: {
   automations: Automation[];
   counts: Record<string, number>;
+  timezone: string;
+  channels: Channel[];
   refresh: () => Promise<void>;
   notify: (s: string) => void;
   onEdit: (id: string) => void;
+  preferenceKey: string;
 }) {
-  const q = useSearchParams(),
+  const router = useRouter(),
+    q = useSearchParams(),
     folder = q.get("folder") || "",
     trash = q.get("trash") === "1";
+  const search = q.get("search") || "",
+    status = q.get("status") || "all",
+    platform = q.get("platform") || "all",
+    trigger = q.get("trigger") || "all",
+    sort = q.get("sort") || "updated",
+    direction = q.get("direction") || (sort === "name" ? "asc" : "desc"),
+    view = q.get("layout") || "list";
+  function filter(patch: Record<string, string>) {
+    const next = new URLSearchParams(q.toString());
+    next.delete("page");
+    for (const [key, value] of Object.entries(patch))
+      value ? next.set(key, value) : next.delete(key);
+    if (patch.layout) {
+      try {
+        localStorage.setItem(
+          `${preferenceKey}:library-layout:v1`,
+          patch.layout,
+        );
+      } catch {}
+    }
+    router.push(`/automation?${next}`);
+  }
+  const params = new URLSearchParams(q.toString());
+  params.set("view", "library");
+  const queryString = params.toString();
   const [folders, setFolders] = useState<Folder[]>([]),
-    [search, setSearch] = useState(""),
-    [status, setStatus] = useState("all"),
-    [platform, setPlatform] = useState("all"),
-    [trigger, setTrigger] = useState("all"),
-    [sort, setSort] = useState("updated"),
-    [page, setPage] = useState(1),
+    [result, setResult] = useState<LibraryResult | null>(null),
+    [catalog, setCatalog] = useState(q.get("templates") === "1"),
+    [loading, setLoading] = useState(true),
+    [metadata, setMetadata] = useState<{
+      flow: Automation;
+      action: "rename" | "move";
+    } | null>(null),
+    [name, setName] = useState(""),
+    [destination, setDestination] = useState(""),
     [selected, setSelected] = useState<string[]>([]),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -38,6 +76,20 @@ export default function Library({
     } | null>(null),
     [folderDialog, setFolderDialog] = useState<Folder | null>(null),
     [folderName, setFolderName] = useState("");
+  useEffect(() => {
+    if (q.get("templates") === "1") setCatalog(true);
+  }, [q]);
+  useEffect(() => {
+    if (q.has("layout")) return;
+    try {
+      const layout = localStorage.getItem(`${preferenceKey}:library-layout:v1`);
+      if (layout === "grid") {
+        const next = new URLSearchParams(q.toString());
+        next.set("layout", layout);
+        router.replace(`/automation?${next}`);
+      }
+    } catch {}
+  }, [preferenceKey, q, router]);
   async function loadFolders() {
     setFolders(await api<Folder[]>("/api/folders"));
   }
@@ -45,42 +97,77 @@ export default function Library({
     loadFolders().catch((e) => setError(e.message));
   }, []);
   useEffect(() => {
-    setPage(1);
+    let active = true;
+    setLoading(true);
+    const timer = setTimeout(() => {
+      api<LibraryResult>(`/api/automations?${queryString}`)
+        .then((r) => {
+          if (active) setResult(r);
+        })
+        .catch((e) => {
+          if (active) setError(e.message);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    }, 150);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [queryString, automations, counts]);
+  useEffect(() => {
     setSelected([]);
-  }, [folder, trash, search, status, platform, trigger]);
-  const filtered = automations
-    .filter(
-      (a) =>
-        Boolean(a.deletedAt) === trash &&
-        (!folder || a.folderId === folder) &&
-        a.name.toLowerCase().includes(search.toLowerCase()) &&
-        (status === "all" || a.status === status) &&
-        (platform === "all" || a.platform === platform) &&
-        (trigger === "all" ||
-          (a.triggerEnabled === false ? "disabled" : "enabled") === trigger),
-    )
-    .sort((a, b) =>
-      sort === "name"
-        ? a.name.localeCompare(b.name)
-        : sort === "sent"
-          ? (counts[b.id] || 0) - (counts[a.id] || 0)
-          : b.updatedAt.localeCompare(a.updatedAt),
-    );
-  const pages = Math.max(1, Math.ceil(filtered.length / 20)),
-    current = Math.min(page, pages),
-    rows = filtered.slice((current - 1) * 20, current * 20);
+    setError("");
+  }, [queryString]);
+  const rows = result?.rows || [],
+    pages = result?.pages || 1,
+    current = result?.page || 1;
+  const total = result?.total || 0;
+  function setPage(page: number) {
+    const next = new URLSearchParams(q.toString());
+    next.set("page", String(page));
+    router.push(`/automation?${next}`);
+  }
+  async function selectedAction(action: (a: Automation) => Promise<unknown>) {
+    let done = 0;
+    const failures: string[] = [];
+    for (const a of rows.filter((a) => selected.includes(a.id))) {
+      try {
+        await action(a);
+        done++;
+      } catch (e) {
+        failures.push(`${a.name}: ${(e as Error).message}`);
+      }
+    }
+    if (failures.length)
+      throw new Error(
+        `${done} updated; ${failures.length} failed. ${failures.join("; ")}`,
+      );
+  }
+  async function metadataAction(
+    a: Automation,
+    action: string,
+    patch: Record<string, string> = {},
+  ) {
+    await api("/api/automations", {
+      method: "PATCH",
+      body: JSON.stringify({ id: a.id, action, ...patch }),
+    });
+  }
   async function perform(run: () => Promise<unknown>) {
     setBusy(true);
     setError("");
     try {
       await run();
-      await refresh();
       await loadFolders();
       setSelected([]);
+      setMetadata(null);
       notify("Automation library updated.");
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      await refresh().catch(() => {});
       setBusy(false);
       setConfirm(null);
     }
@@ -100,6 +187,89 @@ export default function Library({
       method: "DELETE",
     });
   }
+  const rowActions = (a: Automation) => (
+    <div className="row-actions">
+      {trash ? (
+        <>
+          <button
+            className="text-button"
+            disabled={busy}
+            onClick={() => perform(() => update(a, "restore"))}
+          >
+            Restore
+          </button>
+          <button
+            className="icon-button danger-text"
+            aria-label={`Permanently delete ${a.name}`}
+            onClick={() =>
+              setConfirm({
+                title: `Permanently delete “${a.name}”?`,
+                run: () => remove(a),
+              })
+            }
+          >
+            <Icon name="trash" size={17} />
+          </button>
+        </>
+      ) : (
+        <>
+          <button
+            className="text-button"
+            disabled={busy}
+            onClick={() => {
+              setMetadata({ flow: a, action: "rename" });
+              setName(a.name);
+            }}
+          >
+            Rename
+          </button>
+          <button
+            className="text-button"
+            disabled={busy}
+            onClick={() => {
+              setMetadata({ flow: a, action: "move" });
+              setDestination(a.folderId || "");
+            }}
+          >
+            Move
+          </button>
+
+          <button
+            className="icon-button"
+            aria-label={`${a.status === "active" ? "Pause" : "Resume published version of"} ${a.name}`}
+            disabled={busy || (!a.published && a.status !== "active")}
+            onClick={() =>
+              perform(() =>
+                update(a, a.status === "active" ? "pause" : "resume"),
+              )
+            }
+          >
+            <Icon name={a.status === "active" ? "pause" : "play"} size={17} />
+          </button>
+          <button
+            className="icon-button"
+            aria-label={`Duplicate ${a.name}`}
+            disabled={busy}
+            onClick={() => perform(() => metadataAction(a, "duplicate"))}
+          >
+            <Icon name="copy" size={17} />
+          </button>
+          <button
+            className="icon-button danger-text"
+            aria-label={`Move ${a.name} to Trash`}
+            onClick={() =>
+              setConfirm({
+                title: `Move “${a.name}” to Trash?`,
+                run: () => remove(a),
+              })
+            }
+          >
+            <Icon name="trash" size={17} />
+          </button>
+        </>
+      )}
+    </div>
+  );
   return (
     <div className="module-layout">
       <aside className="module-nav" aria-label="Automation folders">
@@ -165,7 +335,7 @@ export default function Library({
             </p>
           </div>
           {!trash && (
-            <button className="button primary" onClick={() => onEdit("new")}>
+            <button className="button primary" onClick={() => setCatalog(true)}>
               <Icon name="plus" size={18} />
               New automation
             </button>
@@ -183,23 +353,25 @@ export default function Library({
               aria-label="Search automations"
               placeholder="Search automations"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => filter({ search: e.target.value })}
             />
           </label>
           <select
             aria-label="Filter by status"
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
+            onChange={(e) => filter({ status: e.target.value })}
           >
             <option value="all">All statuses</option>
             {["active", "draft", "paused"].map((s) => (
-              <option key={s}>{s}</option>
+              <option key={s} value={s}>
+                {outcomeLabel(s)}
+              </option>
             ))}
           </select>
           <select
             aria-label="Filter by channel"
             value={platform}
-            onChange={(e) => setPlatform(e.target.value)}
+            onChange={(e) => filter({ platform: e.target.value })}
           >
             <option value="all">All channels</option>
             <option value="instagram">Instagram</option>
@@ -208,21 +380,68 @@ export default function Library({
           <select
             aria-label="Filter by trigger state"
             value={trigger}
-            onChange={(e) => setTrigger(e.target.value)}
+            onChange={(e) => filter({ trigger: e.target.value })}
           >
-            <option value="all">All triggers</option>
+            <option value="all">Any trigger state</option>
             <option value="enabled">Enabled triggers</option>
             <option value="disabled">Disabled triggers</option>
           </select>
           <select
             aria-label="Sort automations"
             value={sort}
-            onChange={(e) => setSort(e.target.value)}
+            onChange={(e) =>
+              filter({
+                sort: e.target.value,
+                direction: e.target.value === "name" ? "asc" : "desc",
+              })
+            }
           >
             <option value="updated">Recently modified</option>
             <option value="name">Name A–Z</option>
             <option value="sent">DMs accepted</option>
           </select>
+        </div>
+        <div className="table-toolbar">
+          <button
+            className="button secondary small"
+            onClick={() =>
+              filter({ direction: direction === "asc" ? "desc" : "asc" })
+            }
+          >
+            Sort {direction === "asc" ? "ascending ↑" : "descending ↓"}
+          </button>
+          <div role="group" aria-label="Library layout">
+            <button
+              className="button secondary small"
+              aria-pressed={view === "list"}
+              onClick={() => filter({ layout: "list" })}
+            >
+              List
+            </button>
+            <button
+              className="button secondary small"
+              aria-pressed={view === "grid"}
+              onClick={() => filter({ layout: "grid" })}
+            >
+              Grid
+            </button>
+          </div>
+          <span className="muted">
+            {plural(total, "matching automation")} · selection applies to this
+            page
+          </span>
+          <Link
+            className="text-button"
+            href={
+              folder
+                ? `/automation?folder=${encodeURIComponent(folder)}`
+                : trash
+                  ? "/automation?trash=1"
+                  : "/automation"
+            }
+          >
+            Clear filters
+          </Link>
         </div>
         {selected.length > 0 && (
           <div className="bulk-bar">
@@ -234,10 +453,7 @@ export default function Library({
                   className="button secondary small"
                   onClick={() =>
                     perform(async () => {
-                      for (const a of automations.filter((a) =>
-                        selected.includes(a.id),
-                      ))
-                        await update(a, "pause");
+                      await selectedAction((a) => update(a, "pause"));
                     })
                   }
                 >
@@ -251,12 +467,11 @@ export default function Library({
                     const folderId = e.target.value;
                     if (folderId === "") return;
                     perform(async () => {
-                      for (const a of automations.filter((a) =>
-                        selected.includes(a.id),
-                      ))
-                        await update(a, "save", {
+                      await selectedAction((a) =>
+                        metadataAction(a, "move", {
                           folderId: folderId === "none" ? "" : folderId,
-                        });
+                        }),
+                      );
                     });
                     e.target.value = "";
                   }}
@@ -277,10 +492,7 @@ export default function Library({
                 disabled={busy}
                 onClick={() =>
                   perform(async () => {
-                    for (const a of automations.filter((a) =>
-                      selected.includes(a.id),
-                    ))
-                      await update(a, "restore");
+                    await selectedAction((a) => update(a, "restore"));
                   })
                 }
               >
@@ -296,10 +508,7 @@ export default function Library({
                     ? "Permanently delete selected automations?"
                     : "Move selected automations to Trash?",
                   run: async () => {
-                    for (const a of automations.filter((a) =>
-                      selected.includes(a.id),
-                    ))
-                      await remove(a);
+                    await selectedAction(remove);
                   },
                 })
               }
@@ -308,7 +517,58 @@ export default function Library({
             </button>
           </div>
         )}
-        {rows.length ? (
+        {loading ? (
+          <p role="status">Loading automations…</p>
+        ) : rows.length && view === "grid" ? (
+          <div className="automation-grid">
+            {rows.map((a) => (
+              <article className="panel automation-card" key={a.id}>
+                <label className="check-field">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${a.name}`}
+                    checked={selected.includes(a.id)}
+                    onChange={(e) =>
+                      setSelected(
+                        e.target.checked
+                          ? [...selected, a.id]
+                          : selected.filter((id) => id !== a.id),
+                      )
+                    }
+                  />
+                  <span className={`status ${a.status}`}>
+                    {outcomeLabel(a.status)}
+                  </span>
+                </label>
+                <button
+                  className="table-name"
+                  disabled={trash}
+                  onClick={() => onEdit(a.id)}
+                >
+                  <PlatformIcon platform={a.platform} />
+                  <strong>{a.name}</strong>
+                </button>
+                <p>
+                  {a.triggerEnabled === false
+                    ? "Trigger disabled"
+                    : (a.published || a).trigger === "any"
+                      ? "Any comment"
+                      : (a.published || a).keywords.join(", ")}
+                </p>
+                <p className="muted">
+                  {(a.published || a).postId ? "Selected post" : "All posts"} ·{" "}
+                  {result?.metrics[a.id]?.runs || 0} runs ·{" "}
+                  {result?.metrics[a.id]?.uniqueContacts || 0} contacts ·{" "}
+                  {result?.metrics[a.id]?.accepted || 0} DMs accepted
+                </p>
+                <small>
+                  Modified {formatDate(a.updatedAt, timezone)} ({timezone})
+                </small>
+                {rowActions(a)}
+              </article>
+            ))}
+          </div>
+        ) : rows.length ? (
           <div className="table-scroll">
             <table>
               <thead>
@@ -318,6 +578,12 @@ export default function Library({
                       type="checkbox"
                       aria-label="Select this page"
                       checked={rows.every((a) => selected.includes(a.id))}
+                      ref={(element) => {
+                        if (element)
+                          element.indeterminate =
+                            selected.length > 0 &&
+                            !rows.every((a) => selected.includes(a.id));
+                      }}
                       onChange={(e) =>
                         setSelected(
                           e.target.checked
@@ -337,8 +603,9 @@ export default function Library({
                   <th>Name</th>
                   <th>Status</th>
                   <th>Comment trigger</th>
+                  <th>Runs / contacts</th>
                   <th>DMs accepted</th>
-                  <th>Modified</th>
+                  <th>Modified ({timezone})</th>
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -379,118 +646,28 @@ export default function Library({
                     <td>
                       <span className={`status ${a.status}`}>
                         <span />
-                        {a.status === "active" ? "Live" : a.status}
+                        {outcomeLabel(a.status)}
                       </span>
                     </td>
                     <td>
                       {a.triggerEnabled === false
                         ? "Disabled"
-                        : a.trigger === "any"
+                        : (a.published || a).trigger === "any"
                           ? "Any comment"
-                          : a.keywords.join(", ")}
+                          : (a.published || a).keywords.join(", ")}
                       <small className="cell-detail">
-                        {a.postId ? "Selected post" : "All posts"}
+                        {(a.published || a).postId
+                          ? "Selected post"
+                          : "All posts"}
                       </small>
                     </td>
-                    <td>{counts[a.id] || 0}</td>
-                    <td>{new Date(a.updatedAt).toLocaleDateString("en")}</td>
                     <td>
-                      <div className="row-actions">
-                        {trash ? (
-                          <>
-                            <button
-                              className="text-button"
-                              disabled={busy}
-                              onClick={() =>
-                                perform(() => update(a, "restore"))
-                              }
-                            >
-                              Restore
-                            </button>
-                            <button
-                              className="icon-button danger-text"
-                              aria-label={`Permanently delete ${a.name}`}
-                              onClick={() =>
-                                setConfirm({
-                                  title: `Permanently delete “${a.name}”?`,
-                                  run: () => remove(a),
-                                })
-                              }
-                            >
-                              <Icon name="trash" size={17} />
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              className="icon-button"
-                              aria-label={`${a.status === "active" ? "Pause" : "Resume published version of"} ${a.name}`}
-                              disabled={
-                                busy || (!a.published && a.status !== "active")
-                              }
-                              onClick={() =>
-                                perform(() =>
-                                  update(
-                                    a,
-                                    a.status === "active" ? "pause" : "resume",
-                                  ),
-                                )
-                              }
-                            >
-                              <Icon
-                                name={a.status === "active" ? "pause" : "play"}
-                                size={17}
-                              />
-                            </button>
-                            <button
-                              className="icon-button"
-                              aria-label={`Duplicate ${a.name}`}
-                              disabled={busy}
-                              onClick={() =>
-                                perform(async () => {
-                                  const {
-                                    id,
-                                    published,
-                                    publishedRevisionId,
-                                    publishedAt,
-                                    deletedAt,
-                                    ...copy
-                                  } = a;
-                                  void id;
-                                  void published;
-                                  void publishedRevisionId;
-                                  void publishedAt;
-                                  void deletedAt;
-                                  await api("/api/automations", {
-                                    method: "POST",
-                                    body: JSON.stringify({
-                                      ...copy,
-                                      status: "draft",
-                                      name: `${a.name.slice(0, 90)} (copy)`,
-                                      intent: "save",
-                                    }),
-                                  });
-                                })
-                              }
-                            >
-                              <Icon name="copy" size={17} />
-                            </button>
-                            <button
-                              className="icon-button danger-text"
-                              aria-label={`Move ${a.name} to Trash`}
-                              onClick={() =>
-                                setConfirm({
-                                  title: `Move “${a.name}” to Trash?`,
-                                  run: () => remove(a),
-                                })
-                              }
-                            >
-                              <Icon name="trash" size={17} />
-                            </button>
-                          </>
-                        )}
-                      </div>
+                      {result?.metrics[a.id]?.runs || 0} /{" "}
+                      {result?.metrics[a.id]?.uniqueContacts || 0}
                     </td>
+                    <td>{result?.metrics[a.id]?.accepted || 0}</td>
+                    <td>{formatDate(a.updatedAt, timezone, true)}</td>
+                    <td>{rowActions(a)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -515,14 +692,17 @@ export default function Library({
                 : "Choose a connected account, a comment trigger and the messages to send."}
             </p>
             {!trash && (
-              <button className="button primary" onClick={() => onEdit("new")}>
+              <button
+                className="button primary"
+                onClick={() => setCatalog(true)}
+              >
                 Create automation
               </button>
             )}
           </div>
         )}
         <div className="pagination">
-          <span>{filtered.length} automations</span>
+          <span>{plural(total, "automation")}</span>
           <button
             className="button secondary small"
             disabled={current === 1}
@@ -546,6 +726,18 @@ export default function Library({
           and clicks are unavailable.
         </p>
       </section>
+      {catalog && (
+        <TemplateCatalog
+          channels={channels}
+          onClose={() => setCatalog(false)}
+          onScratch={() => onEdit("new")}
+          onInstalled={async (id) => {
+            await refresh();
+            setCatalog(false);
+            onEdit(id);
+          }}
+        />
+      )}
       {confirm && (
         <Modal title={confirm.title} onClose={() => setConfirm(null)}>
           <p className="modal-description">
@@ -569,6 +761,86 @@ export default function Library({
               Confirm
             </button>
           </div>
+        </Modal>
+      )}
+      {metadata && (
+        <Modal
+          title={`${metadata.action === "rename" ? "Rename" : "Move"} ${metadata.flow.name}`}
+          onClose={() => {
+            if (!busy) setMetadata(null);
+          }}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              perform(() =>
+                metadataAction(
+                  metadata.flow,
+                  metadata.action,
+                  metadata.action === "rename"
+                    ? { name }
+                    : { folderId: destination },
+                ),
+              );
+            }}
+          >
+            <p className="field-hint">
+              This changes library metadata only. The published revision stays
+              unchanged.
+            </p>
+            {metadata.action === "rename" ? (
+              <>
+                <label className="field-label" htmlFor="rename-flow">
+                  Automation name
+                </label>
+                <input
+                  id="rename-flow"
+                  autoFocus
+                  required
+                  maxLength={100}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </>
+            ) : (
+              <>
+                <label className="field-label" htmlFor="move-flow">
+                  Destination folder
+                </label>
+                <select
+                  id="move-flow"
+                  value={destination}
+                  onChange={(e) => setDestination(e.target.value)}
+                >
+                  <option value="">All automations (root)</option>
+                  {folders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                      {f.id === metadata.flow.folderId ? " (current)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+            {error && (
+              <p className="error-inline" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="modal-buttons">
+              <button
+                className="button secondary"
+                type="button"
+                disabled={busy}
+                onClick={() => setMetadata(null)}
+              >
+                Cancel
+              </button>
+              <button className="button primary" disabled={busy}>
+                {busy ? "Saving…" : "Save"}
+              </button>
+            </div>
+          </form>
         </Modal>
       )}
       {folderDialog && (

@@ -37,6 +37,7 @@ export type Channel = {
   health?: "unknown" | "healthy" | "error";
   healthMessage?: string;
   checkedAt?: string;
+  subscription?: { fields: string[]; checkedAt: string };
   connectedAt: string;
 };
 export type Activity = {
@@ -52,6 +53,10 @@ export type Activity = {
   text?: string;
   revisionId?: string;
   attempts?: number;
+  channelId?: string;
+  accountId?: string;
+  nodeId?: string;
+  dueAt?: string;
   createdAt: string;
 };
 export type Media = {
@@ -91,6 +96,7 @@ export type Stats = {
   byAutomation: Record<string, number>;
 };
 export type DashboardData = {
+  readiness?: import("./readiness").WorkspaceReadiness;
   stats: Stats;
   automations: Automation[];
   channels: Channel[];

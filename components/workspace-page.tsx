@@ -7,6 +7,7 @@ import { appUrl, setupMissing, connectionSetupIssue } from "@/lib/security";
 import { signupEnabled } from "@/lib/accounts";
 import { workspaceSettings } from "@/lib/contacts";
 import { db } from "@/lib/db";
+import { workspaceReadiness } from "@/lib/readiness";
 import Studio from "@/components/studio";
 export const dynamic = "force-dynamic";
 export default async function Page({ returnTo = "/" }: { returnTo?: string }) {
@@ -38,6 +39,9 @@ export default async function Page({ returnTo = "/" }: { returnTo?: string }) {
           : null
       }
       initial={{
+        readiness: authenticated
+          ? workspaceReadiness(workspace!.id)
+          : undefined,
         stats: authenticated
           ? stats(workspace!.id)
           : { sentDm: 0, sentReply: 0, byAutomation: {} },

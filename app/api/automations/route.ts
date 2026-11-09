@@ -12,6 +12,8 @@ import { guard, workspaceId } from "@/lib/auth";
 import { automationSchema } from "@/lib/automation";
 import { flowMetrics } from "@/lib/contacts";
 import type { Automation } from "@/lib/types";
+import { libraryAction, libraryQuery } from "@/lib/library";
+import { OperationError } from "@/lib/operations";
 export const runtime = "nodejs";
 export async function GET(req: Request) {
   const denied = await guard(req);
@@ -19,6 +21,17 @@ export async function GET(req: Request) {
   const ws = await workspaceId();
   const query = new URL(req.url).searchParams;
   const id = query.get("id");
+  if (query.get("view") === "library") {
+    try {
+      return Response.json(libraryQuery(ws, query), {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    } catch (e) {
+      if (e instanceof OperationError)
+        return Response.json({ error: e.message }, { status: e.status });
+      throw e;
+    }
+  }
   if (id) {
     const a = automations(ws).find((a) => a.id === id);
     if (!a)
@@ -112,6 +125,19 @@ export async function POST(req: Request) {
     // A legacy direct API writer may not have a stored snapshot yet.
     if (old && old.status !== "draft" && !old.published)
       result.published = automationSchema.parse(old) as Automation;
+    if (["pause", "resume", "restore", "trigger"].includes(intent)) {
+      if (!old)
+        return reject(
+          "Save the draft before changing its operational state.",
+          409,
+        );
+      result = { ...old, published: result.published, updatedAt: now };
+    }
+    if (intent === "resume" && !result.published)
+      return reject(
+        "This automation has never been published. Validate and publish its draft first.",
+        409,
+      );
     if (intent === "pause") result = { ...old!, ...result, status: "paused" };
     if (intent === "trigger") result.triggerEnabled = a.triggerEnabled;
     if (intent === "restore") {
@@ -233,6 +259,25 @@ export async function POST(req: Request) {
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
+  }
+}
+export async function PATCH(req: Request) {
+  const denied = await guard(req, true);
+  if (denied) return denied;
+  let input;
+  try {
+    input = await req.json();
+  } catch {
+    return Response.json({ error: "Invalid JSON." }, { status: 400 });
+  }
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    return Response.json({ error: "Expected a JSON object." }, { status: 400 });
+  try {
+    return Response.json(libraryAction(await workspaceId(), input));
+  } catch (e) {
+    if (e instanceof OperationError)
+      return Response.json({ error: e.message }, { status: e.status });
+    throw e;
   }
 }
 export async function DELETE(req: Request) {

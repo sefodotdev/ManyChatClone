@@ -1,4 +1,5 @@
 "use client";
+import { formatDate } from "@/lib/format";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -124,8 +125,7 @@ export default function Contacts({
       setBusy(false);
     }
   }
-  const date = (s: string) =>
-    new Date(s).toLocaleString("en", { timeZone: timezone });
+  const date = (s: string) => formatDate(s, timezone);
   return (
     <div className="module-layout">
       <aside className="module-nav">

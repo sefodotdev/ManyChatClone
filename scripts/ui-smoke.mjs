@@ -122,6 +122,12 @@ try {
   await page
     .getByRole("button", { name: "New automation", exact: true })
     .click();
+  await expect(
+    modal.getByRole("heading", { name: "Automation templates", exact: true }),
+  ).toBeVisible();
+  await modal
+    .getByRole("button", { name: "Start from scratch", exact: true })
+    .click();
   const canvas = page.getByRole("region", { name: "Comment automation flow" });
   await expect(canvas).toBeVisible();
   await expect(
@@ -136,8 +142,8 @@ try {
   await page
     .getByLabel("Connected account", { exact: true })
     .selectOption(channel.id);
-  await page.getByLabel("Excluded keywords", { exact: true }).fill("STOP");
-  await page.getByLabel("Excluded keywords", { exact: true }).press("Enter");
+  await page.getByRole("textbox", { name: /Excluded keywords/ }).fill("STOP");
+  await page.getByRole("textbox", { name: /Excluded keywords/ }).press("Enter");
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   await modal
     .getByRole("textbox", { name: "Comment text", exact: true })
@@ -151,7 +157,7 @@ try {
     .fill("LINK");
   await modal.getByRole("button", { name: "Run local test" }).click();
   await expect(
-    modal.getByText(/Matched. This draft would enqueue/),
+    modal.getByText(/Matched. This configuration would enqueue/),
   ).toBeVisible();
   await modal.getByRole("button", { name: "Close dialog" }).click();
   assert.equal(inspect.prepare("SELECT COUNT(*) AS n FROM jobs").get().n, 0);
@@ -211,6 +217,26 @@ try {
     "Dragged node position was not saved",
   );
   assert.notEqual(moved.graph.positions["public-response"].x, 510);
+  // Basic/Flow switch edits the same document; undo and redo retain history after saving.
+  await page
+    .getByRole("button", { name: "Basic builder", exact: true })
+    .click();
+  await page.getByRole("button", { name: /Initial private reply/ }).click();
+  await page
+    .getByRole("textbox", { name: "Private reply text", exact: true })
+    .fill("A basic-view edit");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Private reply text", exact: true }),
+  ).not.toHaveValue("A basic-view edit");
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Private reply text", exact: true }),
+  ).toHaveValue("A basic-view edit");
+  await page.getByRole("button", { name: "Flow builder", exact: true }).click();
+  await expect(page.locator(".automation-node.dm .node-message")).toHaveText(
+    "A basic-view edit",
+  );
   // Remove a connection by keyboard; disconnected drafts save, but cannot publish.
   const privateEdge = page.locator(
     '.react-flow__edge[data-id="comment-trigger:private-reply"]',
@@ -233,9 +259,10 @@ try {
     )
     .toBe(1);
   await page.getByRole("button", { name: "Publish", exact: true }).click();
-  await expect(page.locator(".validation-summary")).toContainText(
-    "Connect the comment trigger",
-  );
+  await expect(modal).toContainText("Connect the comment trigger");
+  await modal
+    .getByRole("button", { name: "Keep editing", exact: true })
+    .click();
   await page
     .getByRole("button", { name: "Edit Private reply", exact: true })
     .click();
@@ -313,6 +340,9 @@ try {
     .click();
   await expect(publicNode).toBeVisible();
   await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await modal
+    .getByRole("button", { name: "Publish revision", exact: true })
+    .click();
   await expect(
     page.getByRole("button", { name: "Publish changes", exact: true }),
   ).toBeVisible();
@@ -486,11 +516,100 @@ try {
     page.getByText("UI fixture account", { exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Disable", exact: true }).click();
+  await modal
+    .getByRole("button", { name: "Disable channel", exact: true })
+    .click();
   await expect(page.getByText("Disabled", { exact: true })).toBeVisible();
   assert.equal(
     JSON.parse(inspect.prepare("SELECT data FROM automations").get().data)
       .status,
     "paused",
+  );
+  // Catalog installation creates a persistent draft and records an installation without sending.
+  await page
+    .getByRole("link", { name: "Installed templates", exact: true })
+    .click();
+  await page
+    .getByRole("link", { name: "Choose a template", exact: true })
+    .click();
+  await modal
+    .getByRole("textbox", { name: "Search templates", exact: true })
+    .fill("guide");
+  await modal
+    .getByRole("button", { name: "Preview and set up", exact: true })
+    .click();
+  await modal
+    .getByRole("textbox", { name: "Draft name", exact: true })
+    .fill("Installed guide draft");
+  await modal
+    .getByRole("textbox", { name: "Destination URL (required)", exact: true })
+    .fill("https://example.com/guide");
+  await modal
+    .getByRole("button", { name: "Install as draft", exact: true })
+    .click();
+  await expect(
+    page.getByRole("textbox", { name: "Automation name", exact: true }),
+  ).toHaveValue("Installed guide draft");
+  assert.equal(
+    inspect.prepare("SELECT COUNT(*) AS n FROM template_installations").get().n,
+    1,
+  );
+  assert.equal(inspect.prepare("SELECT COUNT(*) AS n FROM jobs").get().n, 0);
+  // Full-history filtering reaches records older than the previous latest-100 limit.
+  for (let i = 0; i < 105; i++) {
+    inspect
+      .prepare(
+        "INSERT INTO jobs(id,data,status,due,created,workspace) VALUES(?,?,?,?,?,?)",
+      )
+      .run(
+        `ui-history-${i}`,
+        JSON.stringify({
+          automationId: moved.id,
+          automationName:
+            i === 0 ? "Old searchable outcome" : "History fixture",
+          platform: "instagram",
+          accountId: "ui-fixture",
+          channelId: channel.id,
+          username: "fixture",
+          comment: "LINK",
+          action: "dm",
+          text: "Saved fixture",
+        }),
+        "pending",
+        Date.now() + 86400000,
+        new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+        "owner",
+      );
+  }
+  await page
+    .getByRole("link", { name: "Delivery activity", exact: true })
+    .click();
+  await page
+    .getByRole("textbox", { name: "Search retained history", exact: true })
+    .fill("Old searchable");
+  await page
+    .getByRole("button", { name: "Apply filters", exact: true })
+    .click();
+  await expect(
+    page.getByRole("link", { name: "Old searchable outcome", exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/search=Old/);
+  await page.getByRole("button", { name: "Inspect", exact: true }).click();
+  await modal
+    .getByRole("button", { name: "Cancel pending delivery", exact: true })
+    .click();
+  const cancellation = page.getByRole("dialog", {
+    name: "Cancel 1 pending delivery?",
+    exact: true,
+  });
+  await cancellation
+    .getByRole("button", { name: "Cancel deliveries", exact: true })
+    .click();
+  await expect(page.locator("tbody .status.cancelled").first()).toBeVisible();
+  assert.equal(
+    inspect.prepare("SELECT status FROM jobs WHERE id='ui-history-0'").get()
+      .status,
+    "cancelled",
   );
   // Narrow layout and keyboard dialog focus containment.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -521,7 +640,7 @@ try {
   assert.deepEqual(pageErrors, [], "Browser runtime errors");
   await context.close();
   console.log(
-    "UI smoke passed: default node canvas, drag/layout persistence, add/remove response nodes, keyboard edge deletion, handle reconnection, publication validation, live/draft separation, preview isolation, recovery/history, contacts/settings, responsive fit and keyboard dialogs.",
+    "UI smoke passed: default node canvas, drag/layout persistence, add/remove response nodes, keyboard edge deletion, handle reconnection, publication validation, live/draft separation, preview isolation, recovery/history, contacts/settings, responsive fit and keyboard dialogs, catalog installation, full-history URL filtering and pending cancellation.",
   );
 } catch (error) {
   if (process.env.UI_ARTIFACT_DIR) {

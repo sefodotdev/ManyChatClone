@@ -382,6 +382,7 @@ try {
     "/api/folders",
     "/api/settings",
     "/api/operations",
+    "/api/templates",
   ]) {
     assert.equal(
       (await fetch(`${origin}${path}`)).status,
@@ -509,6 +510,60 @@ try {
     ).status,
     404,
   );
+  assert.equal((await fetch(`${origin}/api/readiness`)).status, 401);
+  const betaReadiness = await (
+    await requestJson("/api/readiness", beta)
+  ).json();
+  assert.equal(betaReadiness.evidence.accepted, 0);
+  assert.equal(betaReadiness.channels.length, 0);
+  assert.equal(
+    (await requestJson("/api/operations?page=bad", alpha)).status,
+    400,
+  );
+  assert.equal(
+    (await requestJson("/api/automations?view=library&page=bad", alpha)).status,
+    400,
+  );
+  const betaLibrary = await (
+    await requestJson("/api/automations?view=library&search=Alpha", beta)
+  ).json();
+  assert.equal(betaLibrary.total, 0);
+  assert.equal(
+    (
+      await requestJson(
+        "/api/automations",
+        beta,
+        { id: aRule.id, action: "rename", name: "Stolen metadata" },
+        "PATCH",
+      )
+    ).status,
+    404,
+  );
+  const installation = await requestJson("/api/templates", alpha, {
+    templateId: "guide",
+    platform: "instagram",
+    name: "Installed Alpha guide",
+    keyword: "GUIDE",
+    link: "https://example.com/guide",
+    channelId: "",
+  });
+  assert.equal(installation.status, 200);
+  const installed = await installation.json();
+  assert.equal(installed.automation.status, "draft");
+  assert.equal(installed.automation.published, undefined);
+  assert.deepEqual(
+    await (await requestJson("/api/templates", beta)).json(),
+    [],
+  );
+  assert.equal(
+    (
+      await requestJson("/api/operations", beta, {
+        action: "cancel",
+        ids: ["alpha-delivery"],
+      })
+    ).status,
+    409,
+  );
   const betaOps = await (await requestJson("/api/operations", beta)).json();
   assert.equal(betaOps.queue.length, 0);
   assert.equal(betaOps.activity.length, 0);
@@ -557,7 +612,7 @@ try {
   });
   assert.equal(relogin.status, 200);
   console.log(
-    "Production smoke passed: isolated signup/login, cross-workspace read/update/delete protection, OAuth state and Page-choice isolation, private delivery statistics, contact/tag/folder/settings/revision/operations/CSV isolation, malformed input handling, deep links, password hashing, and logout. Also verified: password login, protected APIs, draft persistence, activation guard, CSRF, webhook verification, missing-configuration redirect, statistics, and logout.",
+    "Production smoke passed: isolated signup/login, cross-workspace read/update/delete protection, OAuth state and Page-choice isolation, private delivery statistics, contact/tag/folder/settings/revision/operations/CSV/readiness/catalog/library-metadata isolation, malformed input handling, deep links, password hashing, and logout. Also verified: password login, protected APIs, draft persistence, activation guard, CSRF, webhook verification, missing-configuration redirect, statistics, and logout.",
   );
 } catch (error) {
   console.error(output);

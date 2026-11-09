@@ -69,6 +69,28 @@ export function migrate(db: DatabaseSync) {
         new Date().toISOString(),
       );
     }
+    if (
+      !db.prepare("SELECT version FROM schema_migrations WHERE version=4").get()
+    ) {
+      db.exec(`
+        CREATE TABLE delivery_attempts(id INTEGER PRIMARY KEY,workspace TEXT NOT NULL,job_id TEXT NOT NULL,attempt INTEGER NOT NULL,started TEXT NOT NULL,finished TEXT,outcome TEXT NOT NULL,error TEXT NOT NULL DEFAULT '',provider_id TEXT,UNIQUE(workspace,job_id,attempt));
+        CREATE INDEX delivery_attempts_job ON delivery_attempts(workspace,job_id,id);
+        CREATE TABLE delivery_reviews(id INTEGER PRIMARY KEY,workspace TEXT NOT NULL,job_id TEXT NOT NULL,actor TEXT NOT NULL,reason TEXT NOT NULL,note TEXT NOT NULL,outcome TEXT NOT NULL,created TEXT NOT NULL);
+        CREATE INDEX delivery_reviews_job ON delivery_reviews(workspace,job_id,id);
+      `);
+      db.prepare("INSERT INTO schema_migrations VALUES(4,?)").run(
+        new Date().toISOString(),
+      );
+    }
+    if (
+      !db.prepare("SELECT version FROM schema_migrations WHERE version=5").get()
+    ) {
+      db.exec(`CREATE TABLE template_installations(id TEXT PRIMARY KEY,workspace TEXT NOT NULL,template_id TEXT NOT NULL,version INTEGER NOT NULL,automation_id TEXT NOT NULL,created TEXT NOT NULL);
+        CREATE INDEX template_installations_workspace ON template_installations(workspace,created);`);
+      db.prepare("INSERT INTO schema_migrations VALUES(5,?)").run(
+        new Date().toISOString(),
+      );
+    }
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

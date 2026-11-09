@@ -54,6 +54,8 @@ export async function DELETE(req: Request) {
   if (denied) return denied;
   const ws = await workspaceId();
   const id = new URL(req.url).searchParams.get("id");
+  if (!channels(ws).some((c) => c.id === id))
+    return Response.json({ error: "Account not found." }, { status: 404 });
   db.exec("BEGIN IMMEDIATE");
   try {
     for (const a of automations(ws).filter(
@@ -74,6 +76,7 @@ export async function DELETE(req: Request) {
     db.prepare(
       "UPDATE jobs SET status='cancelled',error='Account disconnected.' WHERE status='pending' AND json_extract(data,'$.channelId')=? AND workspace=?",
     ).run(id || "", ws);
+    audit(ws, "channel.remove", id!);
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");
@@ -115,7 +118,7 @@ export async function POST(req: Request) {
         );
       c.health = "healthy";
       c.healthMessage =
-        "Meta accepted an identity read. Message permissions and live delivery remain unverified.";
+        "Meta accepted an identity read. This check does not verify messaging permission or recipient delivery.";
     } catch (error) {
       c.health = "error";
       c.healthMessage =
@@ -127,12 +130,41 @@ export async function POST(req: Request) {
   } else c.enabled = body.action === "enable";
   db.exec("BEGIN IMMEDIATE");
   try {
+    // A provider check awaits network I/O. Preserve any disable/reauthorization
+    // that happened during that wait rather than writing a stale channel back.
+    const fresh = channels(ws).find((channel) => channel.id === c.id);
+    if (!fresh) {
+      db.exec("ROLLBACK");
+      return Response.json(
+        { error: "Connection was removed during the check." },
+        { status: 409 },
+      );
+    }
+    if (body.action === "check" && fresh.connectedAt !== c.connectedAt) {
+      db.exec("ROLLBACK");
+      return Response.json(
+        {
+          error:
+            "Connection changed during the check. Check the refreshed connection again.",
+        },
+        { status: 409 },
+      );
+    }
+    const updated =
+      body.action === "check"
+        ? {
+            ...fresh,
+            health: c.health,
+            healthMessage: c.healthMessage,
+            checkedAt: c.checkedAt,
+          }
+        : { ...fresh, enabled: body.action === "enable" };
     db.prepare("UPDATE channels SET data=? WHERE workspace=? AND id=?").run(
-      JSON.stringify(c),
+      JSON.stringify(updated),
       ws,
       c.id,
     );
-    if (c.enabled === false) {
+    if (body.action === "disable") {
       for (const a of automations(ws).filter(
         (a) => liveAutomation(a).channelId === c.id,
       ))
@@ -146,9 +178,9 @@ export async function POST(req: Request) {
     }
     audit(ws, `channel.${body.action}`, c.id);
     db.exec("COMMIT");
+    return Response.json(updated);
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
   }
-  return Response.json(c);
 }

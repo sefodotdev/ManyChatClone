@@ -1,5 +1,7 @@
 # Implementation status — 8 November 2026
 
+**9 November follow-up:** Current changes and all 369 comparison feature headings are tracked in the [comparison implementation ledger](manychat-implementation-ledger.md). The milestone descriptions and test counts below describe the earlier release.
+
 This is the implementation ledger for [the parity roadmap](manychat-parity-roadmap.md). The original audit remains reference evidence. Features below are independently implemented behavior unless explicitly marked observed in that audit. This release does **not** complete full Manychat parity.
 
 ## Milestone position

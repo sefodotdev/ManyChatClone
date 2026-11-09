@@ -16,6 +16,8 @@ Inspection date: **9 November 2026 (Africa/Cairo)**. Compared the signed-in Many
 - Desktop inspection used 1280 × 800; our editor was also inspected at 768 × 1024 and 390 × 844. Manychat was sampled at a narrow CSS viewport, not exhaustively audited on a real mobile device. Do not treat its desktop overflow as a mobile design target.
 - Private customer names, message bodies, personal email addresses, identifiers and credentials are omitted here. Manychat links below require the owner's session.
 
+**Implementation progress:** See the [implementation ledger](manychat-implementation-ledger.md) for delivered code, test evidence, limits and the remaining backlog. The observations below retain their original audit labels.
+
 **Implementation order**
 
 1. Finish channel/error readiness and accurate operational UX; preserve workspace isolation and delivery safeguards.
