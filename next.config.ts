@@ -3,7 +3,6 @@ const config: NextConfig = {
   // Validate without replacing artifacts used by a running production server.
   distDir:
     process.env.NEXT_VALIDATION_BUILD === "true" ? ".next-validation" : ".next",
-  serverExternalPackages: ["node:sqlite"],
   experimental: { optimizePackageImports: ["@phosphor-icons/react"] },
   async headers() {
     return [

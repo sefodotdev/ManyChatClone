@@ -1,3 +1,5 @@
+> Current backend update — 9 November 2026: the backend and database have moved to Convex, with Next.js prepared for Vercel. SQLite and the polling worker are removed from active runtime paths. The owner completed new-account login and verified `seif-kh0304`; the new project's production database preserves imported workspace/identity/automation/channel/history records. Live delivery stays disabled. See [the migration audit and recovery procedure](convex-migration.md) and [Vercel deployment](vercel-deployment.md). Historical implementation entries below predate this migration; their SQLite runtime/worker descriptions are superseded.
+
 # Implementation status — 8 November 2026
 
 **9 November follow-up:** Current changes and all 369 comparison feature headings are tracked in the [comparison implementation ledger](manychat-implementation-ledger.md). The milestone descriptions and test counts below describe the earlier release.

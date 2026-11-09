@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:net";
-import { DatabaseSync } from "node:sqlite";
+import { testBackend } from "./test-backend.mjs";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 const portServer = createServer();
@@ -14,29 +14,27 @@ await new Promise((resolve) => portServer.close(resolve));
 const origin = `http://localhost:${port}`,
   dir = mkdtempSync(join(tmpdir(), "comment-studio-ui-")),
   password = randomBytes(24).toString("hex");
+const backend = await testBackend({
+  APP_URL: origin,
+  OWNER_PASSWORD: password,
+  META_APP_ID: "",
+  META_APP_SECRET: "unusable-meta-secret",
+  META_WEBHOOK_VERIFY_TOKEN: "unusable-verify-token",
+  META_API_VERSION: "v27.0",
+});
 const child = spawn(process.execPath, ["scripts/run.mjs", "start"], {
   env: {
     ...process.env,
-    AUTH_PROVIDER: "legacy",
-    CLERK_SECRET_KEY: "",
+    ...backend.env,
     NODE_ENV: "production",
     PORT: String(port),
-    APP_URL: origin,
-    DATABASE_PATH: join(dir, "test.sqlite"),
-    OWNER_PASSWORD: password,
-    SESSION_SECRET: randomBytes(32).toString("hex"),
-    TOKEN_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
-    ALLOW_SIGNUP: "true",
-    META_APP_ID: "",
-    META_APP_SECRET: randomBytes(32).toString("hex"),
-    META_WEBHOOK_VERIFY_TOKEN: randomBytes(32).toString("hex"),
-    META_API_VERSION: "v27.0",
+    CLERK_SECRET_KEY: "",
+    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "",
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
 let output = "",
-  browser,
-  inspect;
+  browser;
 for (const stream of [child.stdout, child.stderr])
   stream.on("data", (data) => {
     output = (output + data).slice(-10000);
@@ -53,8 +51,6 @@ try {
     await new Promise((r) => setTimeout(r, 200));
   }
   assert.ok(ready, "Isolated UI server did not start.");
-  inspect = new DatabaseSync(join(dir, "test.sqlite"));
-  inspect.exec("PRAGMA busy_timeout=5000");
   const channel = {
     id: "instagram:ui-fixture",
     platform: "instagram",
@@ -64,14 +60,15 @@ try {
     username: "fixture",
     connectedAt: new Date().toISOString(),
   };
-  inspect
-    .prepare("INSERT INTO channels(id,data,token,workspace) VALUES(?,?,?,?)")
-    .run(
-      channel.id,
-      JSON.stringify(channel),
-      "deliberately-unusable-fixture-token",
-      "owner",
-    );
+  await backend.seed("channels", [
+    {
+      id: channel.id,
+      workspace: "owner",
+      pageId: channel.pageId,
+      data: channel,
+      token: "deliberately-unusable-fixture-token",
+    },
+  ]);
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
@@ -160,11 +157,8 @@ try {
     modal.getByText(/Matched. This configuration would enqueue/),
   ).toBeVisible();
   await modal.getByRole("button", { name: "Close dialog" }).click();
-  assert.equal(inspect.prepare("SELECT COUNT(*) AS n FROM jobs").get().n, 0);
-  assert.equal(
-    inspect.prepare("SELECT COUNT(*) AS n FROM contacts").get().n,
-    0,
-  );
+  assert.equal((await backend.rows("jobs")).length, 0);
+  assert.equal((await backend.rows("contacts")).length, 0);
   await page.getByRole("button", { name: "Add step", exact: true }).click();
   await page
     .locator(".node-palette")
@@ -210,7 +204,7 @@ try {
   await expect(page).toHaveURL(/\/automation\/[0-9a-f-]{36}$/);
   const flowUrl = page.url();
   const moved = JSON.parse(
-    inspect.prepare("SELECT data FROM automations").get().data,
+    JSON.stringify((await backend.rows("automations"))[0].data),
   );
   assert.ok(
     moved.graph?.positions["public-response"],
@@ -253,8 +247,8 @@ try {
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect
     .poll(
-      () =>
-        JSON.parse(inspect.prepare("SELECT data FROM automations").get().data)
+      async () =>
+        JSON.parse(JSON.stringify((await backend.rows("automations"))[0].data))
           .graph.edges.length,
     )
     .toBe(1);
@@ -347,7 +341,7 @@ try {
     page.getByRole("button", { name: "Publish changes", exact: true }),
   ).toBeVisible();
   const before = JSON.parse(
-    inspect.prepare("SELECT data FROM automations").get().data,
+    JSON.stringify((await backend.rows("automations"))[0].data),
   );
   assert.ok(before.publishedRevisionId);
   await page
@@ -362,7 +356,7 @@ try {
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   const after = JSON.parse(
-    inspect.prepare("SELECT data FROM automations").get().data,
+    JSON.stringify((await backend.rows("automations"))[0].data),
   );
   assert.equal(after.published.dm, before.published.dm);
   assert.notEqual(after.dm, after.published.dm);
@@ -468,20 +462,19 @@ try {
   await page.goForward();
   await expect(page).toHaveURL(`${origin}/contacts`);
   const now = new Date().toISOString();
-  inspect
-    .prepare(
-      "INSERT INTO contacts(id,workspace,platform,account_id,author_id,name,created,updated) VALUES(?,?,?,?,?,?,?,?)",
-    )
-    .run(
-      "contact-ui",
-      "owner",
-      "instagram",
-      "ui-fixture",
-      "person-ui",
-      "UI fixture contact",
-      now,
-      now,
-    );
+  await backend.seed("contacts", [
+    {
+      id: "contact-ui",
+      workspace: "owner",
+      platform: "instagram",
+      account_id: "ui-fixture",
+      author_id: "person-ui",
+      name: "UI fixture contact",
+      subscription: "unknown",
+      created: now,
+      updated: now,
+    },
+  ]);
   await page.reload();
   await page
     .getByRole("button", { name: "Create tag", exact: true })
@@ -521,7 +514,7 @@ try {
     .click();
   await expect(page.getByText("Disabled", { exact: true })).toBeVisible();
   assert.equal(
-    JSON.parse(inspect.prepare("SELECT data FROM automations").get().data)
+    JSON.parse(JSON.stringify((await backend.rows("automations"))[0].data))
       .status,
     "paused",
   );
@@ -550,37 +543,33 @@ try {
   await expect(
     page.getByRole("textbox", { name: "Automation name", exact: true }),
   ).toHaveValue("Installed guide draft");
-  assert.equal(
-    inspect.prepare("SELECT COUNT(*) AS n FROM template_installations").get().n,
-    1,
-  );
-  assert.equal(inspect.prepare("SELECT COUNT(*) AS n FROM jobs").get().n, 0);
+  assert.equal((await backend.rows("template_installations")).length, 1);
+  assert.equal((await backend.rows("jobs")).length, 0);
   // Full-history filtering reaches records older than the previous latest-100 limit.
-  for (let i = 0; i < 105; i++) {
-    inspect
-      .prepare(
-        "INSERT INTO jobs(id,data,status,due,created,workspace) VALUES(?,?,?,?,?,?)",
-      )
-      .run(
-        `ui-history-${i}`,
-        JSON.stringify({
-          automationId: moved.id,
-          automationName:
-            i === 0 ? "Old searchable outcome" : "History fixture",
-          platform: "instagram",
-          accountId: "ui-fixture",
-          channelId: channel.id,
-          username: "fixture",
-          comment: "LINK",
-          action: "dm",
-          text: "Saved fixture",
-        }),
-        "pending",
-        Date.now() + 86400000,
-        new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
-        "owner",
-      );
-  }
+  const history = Array.from({ length: 105 }, (_, i) => ({
+    id: `ui-history-${i}`,
+    workspace: "owner",
+    data: {
+      automationId: moved.id,
+      automationName: i === 0 ? "Old searchable outcome" : "History fixture",
+      platform: "instagram",
+      accountId: "ui-fixture",
+      channelId: channel.id,
+      username: "fixture",
+      comment: "LINK",
+      action: "dm",
+      text: "Saved fixture",
+    },
+    status: "review",
+    attempts: 0,
+    due: Date.now() + 86400000,
+    created: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+    error: "Isolated review fixture",
+    automationId: moved.id,
+    channelId: channel.id,
+  }));
+  await backend.seed("jobs", history.slice(0, 100));
+  await backend.seed("jobs", history.slice(100));
   await page
     .getByRole("link", { name: "Delivery activity", exact: true })
     .click();
@@ -596,19 +585,14 @@ try {
   await expect(page).toHaveURL(/search=Old/);
   await page.getByRole("button", { name: "Inspect", exact: true }).click();
   await modal
-    .getByRole("button", { name: "Cancel pending delivery", exact: true })
-    .click();
-  const cancellation = page.getByRole("dialog", {
-    name: "Cancel 1 pending delivery?",
-    exact: true,
-  });
-  await cancellation
-    .getByRole("button", { name: "Cancel deliveries", exact: true })
+    .getByLabel("Review evidence (exclude credentials)")
+    .fill("Isolated fixture: no real provider request occurred.");
+  await modal
+    .getByRole("button", { name: "Record verified outcome", exact: true })
     .click();
   await expect(page.locator("tbody .status.cancelled").first()).toBeVisible();
   assert.equal(
-    inspect.prepare("SELECT status FROM jobs WHERE id='ui-history-0'").get()
-      .status,
+    (await backend.record("jobs", "ui-history-0")).status,
     "cancelled",
   );
   // Narrow layout and keyboard dialog focus containment.
@@ -640,7 +624,7 @@ try {
   assert.deepEqual(pageErrors, [], "Browser runtime errors");
   await context.close();
   console.log(
-    "UI smoke passed: default node canvas, drag/layout persistence, add/remove response nodes, keyboard edge deletion, handle reconnection, publication validation, live/draft separation, preview isolation, recovery/history, contacts/settings, responsive fit and keyboard dialogs, catalog installation, full-history URL filtering and pending cancellation.",
+    "UI smoke passed: default node canvas, drag/layout persistence, add/remove response nodes, keyboard edge deletion, handle reconnection, publication validation, live/draft separation, preview isolation, recovery/history, contacts/settings, responsive fit and keyboard dialogs, catalog installation, full-history URL filtering and evidence-based review resolution.",
   );
 } catch (error) {
   if (process.env.UI_ARTIFACT_DIR) {
@@ -657,7 +641,6 @@ try {
   throw error;
 } finally {
   await browser?.close();
-  inspect?.close();
   child.kill("SIGTERM");
   await new Promise((resolve) => {
     child.once("exit", resolve);
@@ -666,5 +649,6 @@ try {
       resolve();
     }, 3000).unref();
   });
+  await backend.close();
   rmSync(dir, { recursive: true, force: true });
 }

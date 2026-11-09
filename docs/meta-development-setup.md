@@ -1,3 +1,5 @@
+> Convex/Vercel migration update — 9 November 2026: the temporary tunnel configuration described below is historical. The backend/database now run on Convex. Production must use the stable Vercel/custom origin for APP_URL, Meta OAuth and webhooks; see [deployment](vercel-deployment.md#provider-cutover). No real recipient delivery is claimed by the migration, and live sending remains disabled.
+
 # Meta development configuration
 
 Configured for the ManyChatClone Meta business app on 2026-11-07. Public-origin settings repaired on 2026-11-08 after a localhost configuration change and expired Quick Tunnels. Updated to a requested LocalTunnel hostname on 2026-11-09; see the current launcher and limitations below.

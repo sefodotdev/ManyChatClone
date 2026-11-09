@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Activity } from "@/lib/types";
-import type { deliveryDetail, operationHistory } from "@/lib/operations";
+import type { DeliveryDetail, OperationsHistory } from "@/lib/backend-types";
 import {
   dayBoundary,
   formatDate,
@@ -14,8 +14,8 @@ import {
 import { api, PlatformIcon } from "./shared";
 import { Icon } from "./icons";
 import Modal from "./modal";
-type OperationsData = ReturnType<typeof operationHistory>;
-type Detail = ReturnType<typeof deliveryDetail>;
+type OperationsData = OperationsHistory;
+type Detail = DeliveryDetail;
 export default function Operations({
   timezone,
   logsOnly = false,

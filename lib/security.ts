@@ -50,7 +50,14 @@ export function validSignature(body: string, signature: string | null) {
   );
 }
 export function appUrl() {
-  return (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
+  const vercelHost =
+    process.env.VERCEL_ENV === "preview"
+      ? process.env.VERCEL_URL
+      : process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  return (
+    process.env.APP_URL ||
+    (vercelHost ? `https://${vercelHost}` : "http://localhost:3000")
+  ).replace(/\/$/, "");
 }
 export function setupMissing() {
   const names = [

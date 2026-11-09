@@ -13,9 +13,9 @@ npm install
 npm run dev
 ```
 
-Open **http://localhost:3000**. Both the Next.js app and the delivery worker start together. You can create, save, edit, duplicate, delete, and preview drafts without Meta credentials. The workspace initially has no connected accounts or sent-message history. Local previews are simulations.
+Open **http://localhost:3000**. Next.js starts here; Convex runs the backend and scheduled delivery independently. Select the verified development backend in `.env.convex.local` and sync it in a separate terminal with the dedicated target wrapper. See [Convex setup and migration](docs/convex-migration.md). You can create, save, edit, duplicate, delete, and preview drafts without Meta credentials. The workspace initially has no connected accounts or sent-message history. Local previews are simulations.
 
-On a fresh installation, copy `.env.example` to `.env.local` and configure Clerk before signing in. **Do not overwrite an existing `.env.local`.** The current installation already has a CLI-created Clerk development app and keys. Only the Clerk publishable key belongs in `NEXT_PUBLIC_`; never expose secret keys or Meta credentials. See [Clerk access setup](docs/clerk-auth-setup.md).
+On a fresh installation, copy `.env.example` to `.env.local`, configure Clerk with a `convex` JWT template (`aud: convex`), and select a Convex development backend before signing in. **Do not overwrite an existing `.env.local`.** The current installation already has a CLI-created Clerk development app and keys. Only the Clerk publishable key belongs in `NEXT_PUBLIC_`; never expose secret keys or Meta credentials. See [Clerk access setup](docs/clerk-auth-setup.md).
 
 ```bash
 cp .env.example .env.local
@@ -69,7 +69,7 @@ Instagram accounts must be professional, public, and linked to a Facebook Page y
 | `SESSION_SECRET`            | An independent random secret, at least 32 characters; required for legacy password sessions and retained for rate-limit identifiers.                                         |
 | `OWNER_PASSWORD`            | Previous `owner` password, at least 12 characters, for explicitly linking existing data to a Clerk identity; also used in legacy mode.                                       |
 | `ALLOW_SIGNUP`              | Legacy mode only: allow separate workspace/password registrations. Does not control Clerk registration.                                                                      |
-| `DATABASE_PATH`             | Persistent SQLite file. Default: `./data/manychat.sqlite`.                                                                                                                   |
+| `DATABASE_PATH`             | Offline SQLite migration/backup source only. Never used by the running app.                                                                                                                   |
 
 Generate independent values for the encryption key, session secret, verification token, and workspace password, using a password manager or `openssl rand -hex 32`. Do not reuse your Meta app secret as an encryption key.
 
@@ -121,7 +121,7 @@ Use `META_WEBHOOK_VERIFY_TOKEN` as the verify token. Enable webhook values, not 
 - Subscribe the **Page object** to **feed** for Facebook comment events.
 - With the implemented **Facebook Login** approach, the app enables account notifications through the linked **Page ID** `/subscribed_apps` edge. It preserves the fields needed by both connected channels on that Page. An Instagram-ID subscription is used by other Instagram login approaches, not this one.
 
-The endpoint responds to Meta’s verification challenge and requires a valid `X-Hub-Signature-256` for event notifications. Events are committed to SQLite before acknowledgment, and the worker sends replies independently.
+The endpoint responds to Meta’s verification challenge and requires a valid `X-Hub-Signature-256` for event notifications. Signed events are committed to Convex before acknowledgment; scheduled actions perform delivery independently, with live sending disabled by default.
 
 ### 6. Connect and test
 
@@ -148,22 +148,15 @@ A real Meta authorization and live message delivery cannot be verified until cre
 
 ## Production runtime
 
-```bash
-npm run build
-npm start
-```
+Deploy the existing Next.js app on **Vercel** and its backend/database on **Convex**. `npm start` runs only Next.js; there is no polling worker or persistent application database file. Clerk identity and authenticated workspace membership are retained. See [deployment environments and commands](docs/vercel-deployment.md).
 
-`npm start` starts both the Next.js production server and the worker. Set a stable HTTPS `APP_URL`, production Clerk keys, and all required Meta settings. Retain the previous `OWNER_PASSWORD` for existing-workspace linking. Deploy behind a TLS reverse proxy on a persistent Node host. A plain ephemeral/serverless deployment is not suitable for this SQLite file and always-running worker. Keep the database, WAL, and encryption key backed up securely, and run a single shared database workspace.
+The migration provisioned a new Convex project in the user-verified team `seif-kh0304`, preserving public IDs and encrypted credentials. Production and preview use separate backends. Actual sending requires both `DELIVERY_MODE=live` and `APP_ENVIRONMENT=production` on Convex; delivery remains disabled during deployment verification. Never enable automatic action retries for message sends.
 
-If your process manager runs services separately, run the Next server and `npm run worker` with identical environment settings and the same database path. Stop the worker before maintenance or changing its database. Do not run two separate app workspaces against the same Meta account unless you intend both to receive events.
+## Backup, migration and recovery
 
-Clerk identities can create, link and switch their own workspaces at `/onboarding`. Original data remains under `owner` until explicitly linked with the existing password. Linking revokes old password sessions, and linked workspaces reject legacy password logins. A social messaging account can be connected to one workspace at a time.
+The existing SQLite database is preserved as an offline source. `npm run backup` creates a consistent source snapshot, while `npm run migrate:sqlite -- --output data/a-new-migration-directory` produces a consistent snapshot plus a hashed, resumable import manifest. Import quarantines pending/processing deliveries, preserves sent/uncertain records and deduplication IDs, and invalidates old OAuth pending material.
 
-Team invitations and roles, hosted billing and a complete production SaaS operations layer remain separate work. `AUTH_PROVIDER=legacy` is an explicit compatibility mode for old isolated testing; missing Clerk keys never turn it on automatically.
-
-## Backup and restore
-
-Run `npm run backup` to create an owner-readable, integrity-checked SQLite snapshot under ignored `data/backups/`. It uses SQLite's consistent backup copy (`VACUUM INTO`) and refuses to overwrite a target. Back up the stable encryption key separately using the operator's secret-management process. See [the maintenance procedure](docs/storage-maintenance.md) before restoring; older snapshots are not replay-safe.
+Current runtime backup/export and recovery use Convex. Preserve the original encryption key, and reconcile sends before restoring older data. See [the full reversible cutover procedure](docs/convex-migration.md) and [storage maintenance](docs/storage-maintenance.md). Never overwrite an existing `.env.local` or source database.
 
 ## Verification
 
@@ -181,11 +174,11 @@ npm run test:auth
 
 The channel smoke uses an isolated Next server, fake credentials and no worker to verify the public-host handoff, connection UI and OAuth state without contacting Meta.
 
-The production API and browser smoke checks start an isolated app and worker with temporary credentials/storage. They check workspace isolation for all new APIs, login/logout, draft/publication behavior, request origins, webhook verification, navigation/history, local recovery, contact tagging, settings, narrow layouts and keyboard dialog behavior. Browser checks block non-local browser requests and mock publication reads; all checks use temporary storage and credentials.
+The production API and browser smoke checks start an isolated app and local Convex backend with temporary credentials/storage. They check workspace isolation for all new APIs, login/logout, draft/publication behavior, request origins, webhook verification, navigation/history, local recovery, contact tagging, settings, narrow layouts and keyboard dialog behavior. Browser checks block non-local browser requests and mock publication reads; all checks use temporary storage and credentials.
 
 The additional Clerk smoke checks use a development instance and reserved `+clerk_test@example.com` addresses, delete only the exact random test identities they create, and never start the delivery worker. They verify OTP enrollment/sign-in, workspace create/link/switch, access boundaries, logout and Facebook authorization initiation without completing a real social login.
 
-Tests cover workspace isolation, worker routing, password hashing, matching, validation, payload parsing, authenticated token encryption, signature verification, queue deduplication, both Graph message payloads, pause behavior, retry handling, uncertain delivery review, draft persistence, and conflicting activation. Tests use an isolated temporary database and never send real messages.
+Tests cover workspace isolation, worker routing, password hashing, matching, validation, payload parsing, authenticated token encryption, signature verification, queue deduplication, both Graph message payloads, pause behavior, retry handling, uncertain delivery review, draft persistence, and conflicting activation. Tests use the in-memory Convex test runtime or a disposable official local Convex backend and never send real messages. SQLite tests cover offline source migrations only.
 
 ## Implementation
 
@@ -193,11 +186,14 @@ Tests cover workspace isolation, worker routing, password hashing, matching, val
 - `app/api/automations/`: authenticated validation and persistence.
 - `app/api/meta/`: authorization, callbacks, Page selection, subscriptions, and webhook ingestion.
 - `lib/automation.ts`, `lib/flow.ts`, `lib/capabilities.ts`: rule validation, shared comment graph/evaluator and implemented delivery capabilities.
-- `lib/migrations.ts`, `lib/contacts.ts`: versioned storage, channel-scoped contacts, tags and metric queries.
-- `lib/jobs.ts`: persistent queue and delivery processing.
-- `lib/security.ts`, `lib/auth.ts`, `lib/accounts.ts`: encryption, signatures, workspace sessions, and password hashing.
-- `scripts/run.mjs`: starts the app and worker together.
-- `tests/automation.test.ts`: isolated processing and API tests.
+- `convex/schema.ts`, `convex/reads.ts`, `convex/writes.ts`: indexed storage, contacts/tags, settings, metrics and transactional business logic.
+- `lib/migrations.ts`: offline legacy SQLite migration regression support only.
+- `convex/delivery.ts`, `convex/send.ts`, `convex/crons.ts`: atomic ingestion, bounded scheduling, safe delivery and watchdog recovery.
+- `convex/api.ts`, `convex/integrations.ts`, `lib/backend.ts`: authenticated Convex access, server-only OAuth/provider actions and the Next.js boundary.
+- `lib/security.ts`, `lib/auth.ts`, `lib/passwords.ts`: encryption, signatures, session guards and password hashing.
+- `scripts/run.mjs`: starts only Next.js with separate app/Convex target configuration.
+- `convex-tests/backend.test.ts`: tenant isolation, publication, scheduling, recovery, OAuth and import tests.
+- `scripts/smoke.mjs`: built Next.js API verification against isolated local Convex.
 
 InterVariable is self-hosted under the SIL Open Font License in `public/fonts/Inter-LICENSE.txt`. Legacy DM Sans assets remain available for existing cached pages. This project is independent of Manychat and Meta.
 

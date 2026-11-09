@@ -1,19 +1,17 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import type { installedTemplates } from "@/lib/template-install";
+import type { InstalledTemplate } from "@/lib/backend-types";
 import { formatDate } from "@/lib/format";
 import { api } from "./shared";
 export default function InstalledTemplates({ timezone }: { timezone: string }) {
-  const [items, setItems] = useState<ReturnType<
-      typeof installedTemplates
-    > | null>(null),
+  const [items, setItems] = useState<InstalledTemplate[] | null>(null),
     [error, setError] = useState(""),
     [generation, setGeneration] = useState(0);
   useEffect(() => {
     let active = true;
     setError("");
-    api<ReturnType<typeof installedTemplates>>("/api/templates")
+    api<InstalledTemplate[]>("/api/templates")
       .then((r) => {
         if (active) setItems(r);
       })

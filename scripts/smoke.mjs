@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes, createCipheriv } from "node:crypto";
 import { createServer } from "node:net";
-import { DatabaseSync } from "node:sqlite";
+import { startLocalConvex } from "./local-convex.mjs";
+import { createHmac } from "node:crypto";
 import assert from "node:assert/strict";
 const portServer = createServer();
 await new Promise((resolve) => portServer.listen(0, "127.0.0.1", resolve));
@@ -15,22 +16,51 @@ const origin = `http://localhost:${port}`,
 const password = randomBytes(24).toString("hex"),
   verify = randomBytes(24).toString("hex");
 const encryptionKey = randomBytes(32).toString("hex");
+const settings = {
+  AUTH_PROVIDER: "legacy",
+  APP_URL: origin,
+  OWNER_PASSWORD: password,
+  SESSION_SECRET: randomBytes(32).toString("hex"),
+  BACKEND_GATEWAY_SECRET: randomBytes(32).toString("hex"),
+  TOKEN_ENCRYPTION_KEY: encryptionKey,
+  ALLOW_SIGNUP: "true",
+  META_APP_ID: "",
+  META_APP_SECRET: randomBytes(32).toString("hex"),
+  META_WEBHOOK_VERIFY_TOKEN: verify,
+  DELIVERY_MODE: "disabled",
+  APP_ENVIRONMENT: "test",
+  MIGRATION_MODE: "import",
+};
+const local = await startLocalConvex(settings);
+let batch = 0;
+const seed = async (table, rows) =>
+  local.run("migration:importBatch", {
+    batch: `smoke-${++batch}`,
+    digest: "isolated-fixture",
+    table,
+    rows,
+  });
+const record = (table, id) => local.query("migration:record", { table, id });
+await seed("workspaces", [
+  {
+    id: "owner",
+    slug: "owner",
+    name: "My workspace",
+    salt: "",
+    password_hash: "",
+    created: new Date().toISOString(),
+  },
+]);
 const child = spawn(process.execPath, ["scripts/run.mjs", "start"], {
   env: {
     ...process.env,
-    AUTH_PROVIDER: "legacy",
-    CLERK_SECRET_KEY: "",
+    ...settings,
+    CONVEX_URL: local.url,
+    NEXT_PUBLIC_CONVEX_URL: local.url,
     NODE_ENV: "production",
     PORT: String(port),
-    APP_URL: origin,
-    DATABASE_PATH: join(dir, "test.sqlite"),
-    OWNER_PASSWORD: password,
-    SESSION_SECRET: randomBytes(32).toString("hex"),
-    TOKEN_ENCRYPTION_KEY: encryptionKey,
-    ALLOW_SIGNUP: "true",
-    META_APP_ID: "",
-    META_APP_SECRET: randomBytes(32).toString("hex"),
-    META_WEBHOOK_VERIFY_TOKEN: verify,
+    CLERK_SECRET_KEY: "",
+    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "",
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -206,11 +236,7 @@ try {
     body: JSON.stringify({ mode: "register", workspace: "owner", password }),
   });
   assert.equal(reserved.status, 400);
-  const inspect = new DatabaseSync(join(dir, "test.sqlite"));
-  inspect.exec("PRAGMA busy_timeout=5000");
-  const ws = inspect
-    .prepare("SELECT id,password_hash FROM workspaces WHERE slug='test-alpha'")
-    .get();
+  const ws = await local.query("api:legacyRead", { slug: "test-alpha" });
   assert.notEqual(ws.password_hash, password);
   const fakeChannel = {
     id: "instagram:fake-page",
@@ -221,32 +247,37 @@ try {
     username: "alpha",
     connectedAt: new Date().toISOString(),
   };
-  inspect
-    .prepare("INSERT INTO channels(id,data,token,workspace) VALUES(?,?,?,?)")
-    .run(
-      fakeChannel.id,
-      JSON.stringify(fakeChannel),
-      "never-use-this-test-token",
-      ws.id,
-    );
-  inspect
-    .prepare(
-      "INSERT INTO jobs(id,data,status,due,created,workspace) VALUES(?,?,'sent',?,?,?)",
-    )
-    .run(
-      "alpha-delivery",
-      JSON.stringify({
+  await seed("channels", [
+    {
+      id: fakeChannel.id,
+      workspace: ws.id,
+      pageId: fakeChannel.pageId,
+      data: fakeChannel,
+      token: "never-use-this-test-token",
+    },
+  ]);
+  await seed("jobs", [
+    {
+      id: "alpha-delivery",
+      workspace: ws.id,
+      data: {
         automationId: aRule.id,
+        channelId: fakeChannel.id,
         automationName: "Alpha only",
         action: "dm",
         platform: "instagram",
         username: "Test",
         comment: "LINK",
-      }),
-      Date.now(),
-      new Date().toISOString(),
-      ws.id,
-    );
+      },
+      status: "sent",
+      attempts: 0,
+      due: Date.now(),
+      created: new Date().toISOString(),
+      error: "",
+      automationId: aRule.id,
+      channelId: fakeChannel.id,
+    },
+  ]);
   assert.equal(
     (await (await fetch(`${origin}/api/channels`, { headers: alpha })).json())
       .length,
@@ -269,9 +300,7 @@ try {
     `${origin}/api/channels?id=${encodeURIComponent(fakeChannel.id)}`,
     { method: "DELETE", headers: beta },
   );
-  assert.ok(
-    inspect.prepare("SELECT id FROM channels WHERE id=?").get(fakeChannel.id),
-  );
+  assert.ok(await record("channels", fakeChannel.id));
   assert.equal(
     (await (await fetch(`${origin}/api/activity`, { headers: alpha })).json())
       .length,
@@ -315,54 +344,49 @@ try {
   const sealed = Buffer.concat([iv, cipher.getAuthTag(), blob]).toString(
     "base64url",
   );
-  inspect
-    .prepare("INSERT INTO pending(id,data,expires,workspace) VALUES(?,?,?,?)")
-    .run("pages:test-isolation", sealed, Date.now() + 600000, ws.id);
+  const credential = {
+    gateway: settings.BACKEND_GATEWAY_SECRET,
+    session: createHmac("sha256", settings.SESSION_SECRET)
+      .update(alpha.Cookie.split("=").slice(1).join("="))
+      .digest("hex"),
+  };
+  const { key: pagesKey } = await local.client.mutation(
+    "api:integrationUpdate",
+    { kind: "savePages", body: { workspace: ws.id, data: sealed }, credential },
+  );
   const aPages = await fetch(`${origin}/api/meta/pages`, {
-    headers: { ...alpha, Cookie: alpha.Cookie + "; mc_pages=test-isolation" },
+    headers: { ...alpha, Cookie: alpha.Cookie + "; mc_pages=" + pagesKey },
   });
   assert.equal(aPages.status, 200);
   const choices = await aPages.json();
   assert.equal(choices.pages[0].id, "authorized-page");
   assert.ok(!JSON.stringify(choices).includes("private-test-token"));
   const bPages = await fetch(`${origin}/api/meta/pages`, {
-    headers: { ...beta, Cookie: beta.Cookie + "; mc_pages=test-isolation" },
+    headers: { ...beta, Cookie: beta.Cookie + "; mc_pages=" + pagesKey },
   });
   assert.equal(bPages.status, 410);
-  inspect
-    .prepare("INSERT INTO pending(id,data,expires,workspace) VALUES(?,?,?,?)")
-    .run(
-      "state:alpha-state",
-      JSON.stringify({ platform: "instagram" }),
-      Date.now() + 600000,
-      ws.id,
-    );
+  const { state: alphaState } = await local.client.mutation(
+    "api:integrationUpdate",
+    { kind: "state", body: { platform: "instagram" }, credential },
+  );
   const wrongState = await fetch(
-    `${origin}/api/meta/callback?state=alpha-state&error=access_denied`,
+    `${origin}/api/meta/callback?state=${alphaState}&error=access_denied`,
     {
-      headers: { ...beta, Cookie: beta.Cookie + "; mc_oauth=alpha-state" },
+      headers: { ...beta, Cookie: beta.Cookie + "; mc_oauth=" + alphaState },
       redirect: "manual",
     },
   );
   assert.equal(wrongState.status, 307);
-  assert.ok(
-    inspect
-      .prepare("SELECT id FROM pending WHERE id=?")
-      .get("state:alpha-state"),
-  );
+  assert.ok(await record("pending", `state:${alphaState}`));
   const ownState = await fetch(
-    `${origin}/api/meta/callback?state=alpha-state&error=access_denied`,
+    `${origin}/api/meta/callback?state=${alphaState}&error=access_denied`,
     {
-      headers: { ...alpha, Cookie: alpha.Cookie + "; mc_oauth=alpha-state" },
+      headers: { ...alpha, Cookie: alpha.Cookie + "; mc_oauth=" + alphaState },
       redirect: "manual",
     },
   );
   assert.equal(ownState.status, 307);
-  assert.ok(
-    !inspect
-      .prepare("SELECT id FROM pending WHERE id=?")
-      .get("state:alpha-state"),
-  );
+  assert.ok(!(await record("pending", `state:${alphaState}`)));
 
   // Every newly introduced surface is protected and workspace scoped.
   const requestJson = async (
@@ -412,20 +436,19 @@ try {
     404,
   );
   assert.deepEqual(await (await requestJson("/api/folders", beta)).json(), []);
-  inspect
-    .prepare(
-      "INSERT INTO contacts(id,workspace,platform,account_id,author_id,name,created,updated) VALUES(?,?,?,?,?,?,?,?)",
-    )
-    .run(
-      "alpha-contact",
-      ws.id,
-      "instagram",
-      fakeChannel.accountId,
-      "alpha-person",
-      "Alpha contact",
-      new Date().toISOString(),
-      new Date().toISOString(),
-    );
+  await seed("contacts", [
+    {
+      id: "alpha-contact",
+      workspace: ws.id,
+      platform: "instagram",
+      account_id: fakeChannel.accountId,
+      author_id: "alpha-person",
+      name: "Alpha contact",
+      subscription: "unknown",
+      created: new Date().toISOString(),
+      updated: new Date().toISOString(),
+    },
+  ]);
   assert.equal(
     (await (await requestJson("/api/contacts", alpha)).json()).total,
     1,
@@ -599,7 +622,6 @@ try {
     new URL(legacy.headers.get("location"), origin).pathname,
     "/automation",
   );
-  inspect.close();
   await fetch(`${origin}/api/session`, { method: "DELETE", headers: alpha });
   assert.equal(
     (await fetch(`${origin}/api/automations`, { headers: alpha })).status,
@@ -623,5 +645,6 @@ try {
     child.once("exit", resolve);
     setTimeout(resolve, 3000).unref();
   });
+  await local.close();
   rmSync(dir, { recursive: true, force: true });
 }

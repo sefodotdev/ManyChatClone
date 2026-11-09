@@ -6,7 +6,6 @@ import {
 } from "node:crypto";
 import { promisify } from "node:util";
 import { authProvider } from "./auth-config";
-import { db } from "./db";
 const scrypt = promisify(scryptCallback);
 export const signupEnabled = () =>
   authProvider() === "legacy" &&
@@ -33,25 +32,6 @@ export async function verifyPassword(
   const computed = await hashPassword(password, salt),
     stored = Buffer.from(hash, "hex");
   return computed.length === stored.length && timingSafeEqual(computed, stored);
-}
-export async function createWorkspace(slug: string, password: string) {
-  const salt = randomBytes(24).toString("hex"),
-    hash = (await hashPassword(password, salt)).toString("hex"),
-    id = randomBytes(24).toString("hex");
-  db.prepare(
-    "INSERT INTO workspaces(id,slug,name,salt,password_hash,created) VALUES(?,?,?,?,?,?)",
-  ).run(id, slug, slug, salt, hash, new Date().toISOString());
-  return { id, slug, name: slug };
-}
-export function rateLimit(key: string, max: number, windowMs: number) {
-  const now = Date.now();
-  db.prepare("DELETE FROM limits WHERE id=? AND reset<?").run(key, now);
-  const row = db
-    .prepare(
-      "INSERT INTO limits(id,attempts,reset) VALUES(?,1,?) ON CONFLICT(id) DO UPDATE SET attempts=attempts+1 RETURNING attempts",
-    )
-    .get(key, now + windowMs) as { attempts: number };
-  return row.attempts > max;
 }
 export function clientKey(req: Request) {
   const ip = req.headers.get("cf-connecting-ip") || "direct";

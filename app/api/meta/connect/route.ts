@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
-import { randomBytes } from "node:crypto";
-import { guard, workspaceId } from "@/lib/auth";
+import { guard } from "@/lib/auth";
 import { setupMissing, appUrl } from "@/lib/security";
 import { callbackUrl } from "@/lib/meta";
-import { db } from "@/lib/db";
+import { backend, backendError } from "@/lib/backend";
 export async function GET(req: Request) {
   const platform =
     new URL(req.url).searchParams.get("platform") === "facebook"
@@ -23,17 +22,12 @@ export async function GET(req: Request) {
   if (denied) return denied;
   if (setupMissing().length)
     return NextResponse.redirect(`${appUrl()}/settings/channels?setup=1`);
-  const ws = await workspaceId();
-  const state = randomBytes(32).toString("hex");
-  db.prepare("DELETE FROM pending WHERE expires<?").run(Date.now());
-  db.prepare(
-    "INSERT INTO pending(id,data,expires,workspace) VALUES(?,?,?,?)",
-  ).run(
-    `state:${state}`,
-    JSON.stringify({ platform }),
-    Date.now() + 600000,
-    ws,
-  );
+  let state: string;
+  try {
+    ({ state } = await backend("oauth.start", "action", { platform }));
+  } catch (e) {
+    return backendError(e);
+  }
   const url = new URL(
     `https://www.facebook.com/${process.env.META_API_VERSION}/dialog/oauth`,
   );

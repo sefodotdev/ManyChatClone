@@ -14,7 +14,7 @@ export default async function Page({
   const params = await searchParams;
   return (
     <WorkspaceOnboarding
-      workspaces={identityWorkspaces(userId)}
+      workspaces={await identityWorkspaces(userId)}
       next={safeAuthReturn(params.next)}
     />
   );

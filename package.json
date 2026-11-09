@@ -6,8 +6,7 @@
     "dev": "node scripts/run.mjs dev",
     "build": "next build",
     "start": "node scripts/run.mjs start",
-    "worker": "tsx --env-file-if-exists=.env.local scripts/worker.ts",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "tsx --test tests/*.test.ts && vitest run",
     "typecheck": "tsc --noEmit",
     "smoke": "node scripts/smoke.mjs",
     "format": "prettier --write app components lib scripts tests package.json tsconfig.json next.config.ts README.md",
@@ -15,15 +14,19 @@
     "test:ui": "node scripts/ui-smoke.mjs",
     "test:auth": "node --env-file-if-exists=.env.local scripts/auth-smoke.mjs",
     "smoke:channels": "node scripts/channel-smoke.mjs",
-    "tunnel": "node --env-file-if-exists=.env.local scripts/tunnel.mjs"
+    "tunnel": "node --env-file-if-exists=.env.local scripts/tunnel.mjs",
+    "convex:dev": "convex dev",
+    "convex:codegen:offline": "node --import tsx scripts/codegen-offline.mjs",
+    "migrate:sqlite": "node --env-file-if-exists=.env.local scripts/migrate-sqlite.mjs"
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": "24.x"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.25",
     "@phosphor-icons/react": "^2.1.10",
     "@xyflow/react": "^12.12.1",
+    "convex": "^1.49.0",
     "next": "^16.2.9",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
@@ -34,9 +37,11 @@
     "@types/node": "^24.0.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "convex-test": "^0.0.67",
     "prettier": "^3.9.10",
     "tsx": "^4.20.0",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.0"
   },
   "type": "module"
 }

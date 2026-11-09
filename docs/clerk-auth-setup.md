@@ -1,3 +1,5 @@
+> Backend update (9 November 2026): Clerk is retained with the same user IDs. Convex verifies JWTs from the existing Clerk issuer. A JWT template named `convex` with audience `convex` was created through the official Clerk backend SDK. Set `CLERK_JWT_ISSUER_DOMAIN` on Convex and use that template in the server's `getToken` call. Workspace membership/session state now lives in Convex. See [deployment](vercel-deployment.md) and [migration](convex-migration.md). Earlier SQLite/worker details below describe historical setup.
+
 # Clerk authentication — 8 November 2026
 
 The project now uses Clerk personal identities, email verification codes and Facebook sign-in. The independent login UI follows the supplied split gray/white reference, with InterVariable and blue actions. Google, Apple, Telegram and password sign-in are not offered.

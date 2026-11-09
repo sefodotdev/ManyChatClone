@@ -7,3 +7,6 @@ data/
 .clerk/
 
 .next-validation/
+.vercel/
+.convex/
+.vercel

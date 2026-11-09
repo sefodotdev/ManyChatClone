@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:net";
-import { DatabaseSync } from "node:sqlite";
+import { testBackend } from "./test-backend.mjs";
 import assert from "node:assert/strict";
 // Node fetch normalizes Host to the URL host. Use HTTP's explicit Host support
 // to emulate the public reverse proxy without contacting any external origin.
@@ -51,7 +51,17 @@ const local = `http://localhost:${port}`,
   publicOrigin = "https://channels.example.test",
   dir = mkdtempSync(join(tmpdir(), "channel-origin-check-")),
   password = randomBytes(24).toString("hex");
-// No worker or real provider credentials. Redirects are inspected, never followed.
+// Disposable Convex data and deliberately unusable provider credentials.
+const backend = await testBackend({
+  AUTH_PROVIDER: "legacy",
+  APP_URL: publicOrigin,
+  OWNER_PASSWORD: password,
+  META_APP_ID: "fixture-app",
+  META_APP_SECRET: "unusable-provider-fixture",
+  META_API_VERSION: "v27.0",
+  META_LOGIN_CONFIG_ID: "",
+  META_WEBHOOK_VERIFY_TOKEN: "unusable-webhook-fixture",
+});
 const child = spawn(
   process.execPath,
   [
@@ -65,24 +75,13 @@ const child = spawn(
   {
     env: {
       ...process.env,
+      ...backend.env,
       NODE_ENV: "production",
-      AUTH_PROVIDER: "legacy",
       CLERK_SECRET_KEY: "",
-      APP_URL: publicOrigin,
-      DATABASE_PATH: join(dir, "test.sqlite"),
-      OWNER_PASSWORD: password,
-      SESSION_SECRET: randomBytes(32).toString("hex"),
-      TOKEN_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
-      META_APP_ID: "fixture-app",
-      META_APP_SECRET: "unusable-provider-fixture",
-      META_API_VERSION: "v27.0",
-      META_LOGIN_CONFIG_ID: "",
-      META_WEBHOOK_VERIFY_TOKEN: "unusable-webhook-fixture",
     },
     stdio: "ignore",
   },
 );
-let db;
 try {
   let ready = false;
   for (let i = 0; i < 80; i++) {
@@ -109,8 +108,7 @@ try {
   });
   assert.equal(login.status, 200);
   headers.Cookie = login.headers.get("set-cookie").split(";")[0];
-  db = new DatabaseSync(join(dir, "test.sqlite"));
-  const before = db.prepare("SELECT COUNT(*) AS n FROM pending").get().n;
+  const before = (await backend.rows("pending")).length;
   const localStart = await requestLocal(
     local + "/api/meta/connect?platform=facebook",
     { redirect: "manual", headers: { Cookie: headers.Cookie } },
@@ -121,7 +119,7 @@ try {
     publicOrigin + "/settings/channels/connect/facebook",
   );
   assert.equal(localStart.headers.has("set-cookie"), false);
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM pending").get().n, before);
+  assert.equal((await backend.rows("pending")).length, before);
   const unauthorized = await requestLocal(
     local + "/api/meta/connect?platform=facebook",
     { redirect: "manual", headers: { Host: headers.Host } },
@@ -161,22 +159,23 @@ try {
         ),
     );
     assert.match(response.headers.get("set-cookie"), /Secure/i);
-    const state = db
-      .prepare("SELECT workspace FROM pending WHERE id=?")
-      .get("state:" + url.searchParams.get("state"));
+    const state = await backend.record(
+      "pending",
+      "state:" + url.searchParams.get("state"),
+    );
     assert.equal(state.workspace, "owner");
   }
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM jobs").get().n, 0);
+  assert.equal((await backend.rows("jobs")).length, 0);
   console.log(
     "Channel smoke passed: localhost redirects before state creation, public-host authentication, configured connection UI, both scoped Meta authorization URLs and secure workspace-bound state cookies. No provider requests or sends.",
   );
 } finally {
-  db?.close();
   child.kill("SIGTERM");
   await new Promise((resolve) =>
     child.exitCode !== null || child.signalCode !== null
       ? resolve()
       : child.once("exit", resolve),
   );
+  await backend.close();
   rmSync(dir, { recursive: true, force: true });
 }

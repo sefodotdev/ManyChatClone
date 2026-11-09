@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:net";
-import { DatabaseSync } from "node:sqlite";
+import { testBackend } from "./test-backend.mjs";
 import { chromium, expect as baseExpect } from "@playwright/test";
 import { createRequire } from "node:module";
 const { createClerkClient } = createRequire(import.meta.url)(
@@ -47,6 +47,15 @@ await new Promise((resolve) => portServer.close(resolve));
 const origin = `http://localhost:${port}`,
   dir = mkdtempSync(join(tmpdir(), "comment-auth-")),
   password = randomBytes(24).toString("hex");
+const backend = await testBackend({
+  AUTH_PROVIDER: "clerk",
+  CLERK_JWT_ISSUER_DOMAIN: `https://${frontendHost}`,
+  APP_URL: origin,
+  OWNER_PASSWORD: password,
+  META_APP_ID: "",
+  META_APP_SECRET: "",
+  META_WEBHOOK_VERIFY_TOKEN: "",
+});
 const child = spawn(
   process.execPath,
   [
@@ -58,25 +67,12 @@ const child = spawn(
     String(port),
   ],
   {
-    env: {
-      ...process.env,
-      AUTH_PROVIDER: "clerk",
-      NODE_ENV: "production",
-      APP_URL: origin,
-      DATABASE_PATH: join(dir, "test.sqlite"),
-      OWNER_PASSWORD: password,
-      SESSION_SECRET: randomBytes(32).toString("hex"),
-      TOKEN_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
-      META_APP_ID: "",
-      META_APP_SECRET: "",
-      META_WEBHOOK_VERIFY_TOKEN: "",
-    },
+    env: { ...process.env, ...backend.env, NODE_ENV: "production" },
     stdio: ["ignore", "pipe", "pipe"],
   },
 );
 let output = "",
   browser,
-  inspect,
   failed = false;
 for (const stream of [child.stdout, child.stderr])
   stream.on("data", (data) => {
@@ -132,24 +128,27 @@ try {
     ).status,
     410,
   );
-  inspect = new DatabaseSync(join(dir, "test.sqlite"));
-  inspect.exec("PRAGMA busy_timeout=5000");
-  inspect
-    .prepare("INSERT INTO channels(id,data,token,workspace) VALUES(?,?,?,?)")
-    .run(
-      "preserved-owner-channel",
-      JSON.stringify({
+  await backend.seed("channels", [
+    {
+      id: "preserved-owner-channel",
+      workspace: "owner",
+      pageId: "test-page",
+      data: {
         id: "preserved-owner-channel",
         name: "Preserved owner fixture",
         platform: "instagram",
         accountId: "test",
-      }),
-      "opaque-encrypted-fixture",
-      "owner",
-    );
-  inspect
-    .prepare("INSERT INTO sessions(id,expires,workspace) VALUES(?,?,?)")
-    .run("old-owner-session", Date.now() + 60000, "owner");
+      },
+      token: "opaque-encrypted-fixture",
+    },
+  ]);
+  await backend.seed("sessions", [
+    {
+      id: "old-owner-session",
+      workspace: "owner",
+      expires: Date.now() + 60000,
+    },
+  ]);
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
@@ -272,16 +271,9 @@ try {
   await expect(
     page.getByRole("heading", { name: "Welcome to My workspace", exact: true }),
   ).toBeVisible();
+  assert.equal(await backend.record("sessions", "old-owner-session"), null);
   assert.equal(
-    inspect
-      .prepare("SELECT id FROM sessions WHERE id='old-owner-session'")
-      .get(),
-    undefined,
-  );
-  assert.equal(
-    inspect
-      .prepare("SELECT token FROM channels WHERE id='preserved-owner-channel'")
-      .get().token,
+    (await backend.record("channels", "preserved-owner-channel")).token,
     "opaque-encrypted-fixture",
   );
   assert.equal(
@@ -387,13 +379,13 @@ try {
   }
 } finally {
   if (browser) await browser.close();
-  if (inspect) inspect.close();
   child.kill("SIGTERM");
   await new Promise((resolve) =>
     child.exitCode !== null || child.signalCode !== null
       ? resolve()
       : child.once("exit", resolve),
   );
+  await backend.close();
   rmSync(dir, { recursive: true, force: true });
   // The exact random test email was confirmed absent before this run. Never delete other users.
   const users = await clerk.users.getUserList({ emailAddress: [email] });

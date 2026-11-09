@@ -1,0 +1,91 @@
+import { backend, backendError } from "./backend";
+import { guard } from "./auth";
+import { csvDocument } from "./export";
+import { formatDate } from "./format";
+import type { Contact } from "./types";
+
+export function apiHandler(name: string, method: string) {
+  return async (req: Request) => {
+    const denied = await guard(req, method !== "GET");
+    if (denied) return denied;
+    const q = Object.fromEntries(new URL(req.url).searchParams),
+      mutate = method !== "GET";
+    let body: any = {};
+    if (mutate && method !== "DELETE") {
+      try {
+        body = await req.json();
+      } catch {
+        return Response.json({ error: "Invalid JSON." }, { status: 400 });
+      }
+      if (!body || typeof body !== "object" || Array.isArray(body))
+        return Response.json(
+          { error: "Expected a JSON object." },
+          { status: 400 },
+        );
+    }
+    try {
+      if (name === "channels" && method === "GET" && q.media)
+        return Response.json(
+          await backend("channels.media", "action", {
+            id: q.media,
+            after: q.after || "",
+          }),
+        );
+      if (name === "channels" && method === "POST" && body.action === "check")
+        return Response.json(await backend("channels.check", "action", body));
+      if (name === "contacts" && method === "GET" && q.format === "csv") {
+        const { items, timezone } = (await backend(
+          "contacts",
+          "query",
+          {},
+          { export: "1" },
+        )) as { items: Contact[]; timezone: string };
+        const csv = csvDocument([
+          [
+            "ID",
+            "Name",
+            "Channel",
+            "Account ID",
+            "Person ID",
+            "Subscription",
+            "Tags",
+            "First observed (UTC)",
+            "Last observed (UTC)",
+            `First observed (workspace: ${timezone})`,
+            `Last observed (workspace: ${timezone})`,
+          ],
+          ...items.map((r) => [
+            r.id,
+            r.name,
+            r.platform,
+            r.accountId,
+            r.authorId,
+            r.subscription,
+            r.tags.map((t) => t.name).join(", "),
+            r.createdAt,
+            r.updatedAt,
+            formatDate(r.createdAt, timezone),
+            formatDate(r.updatedAt, timezone),
+          ]),
+        ]);
+        await backend("contacts.export", "mutation", { count: items.length });
+        return new Response(csv, {
+          headers: {
+            "Content-Type": "text/csv; charset=utf-8",
+            "Content-Disposition": 'attachment; filename="contacts.csv"',
+            "Cache-Control": "no-store",
+          },
+        });
+      }
+      const result = await backend(name, mutate ? "mutation" : "query", body, {
+        ...q,
+        method,
+      });
+      return Response.json(result, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    } catch (e) {
+      return backendError(e);
+    }
+  };
+}

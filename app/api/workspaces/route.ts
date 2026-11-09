@@ -1,27 +1,20 @@
 import { clerkIdentity, checkOrigin } from "@/lib/auth";
-import {
-  identityWorkspaces,
-  activeIdentityWorkspace,
-  createIdentityWorkspace,
-  claimIdentityWorkspace,
-  switchIdentityWorkspace,
-  WorkspaceAccessError,
-} from "@/lib/identity";
-import { rateLimit } from "@/lib/accounts";
+import { backend, backendError } from "@/lib/backend";
 export async function GET() {
-  const userId = await clerkIdentity();
-  if (!userId)
+  if (!(await clerkIdentity()))
     return Response.json({ error: "Sign in to continue." }, { status: 401 });
-  return Response.json({
-    items: identityWorkspaces(userId),
-    active: activeIdentityWorkspace(userId),
-  });
+  try {
+    return Response.json(await backend("identity"), {
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  } catch (e) {
+    return backendError(e);
+  }
 }
 export async function POST(req: Request) {
   if (!checkOrigin(req))
     return Response.json({ error: "Invalid request origin." }, { status: 403 });
-  const userId = await clerkIdentity();
-  if (!userId)
+  if (!(await clerkIdentity()))
     return Response.json({ error: "Sign in to continue." }, { status: 401 });
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body))
@@ -30,37 +23,15 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   try {
-    if (body.action === "create" && typeof body.name === "string") {
-      if (rateLimit(`workspace-create:${userId}`, 10, 3600000))
-        return Response.json(
-          { error: "Too many new workspaces. Try again later." },
-          { status: 429 },
-        );
-      return Response.json(createIdentityWorkspace(userId, body.name));
-    }
-    if (body.action === "switch" && typeof body.id === "string")
-      return Response.json(switchIdentityWorkspace(userId, body.id));
-    if (
-      body.action === "claim" &&
-      typeof body.slug === "string" &&
-      typeof body.password === "string"
-    ) {
-      if (rateLimit(`workspace-claim:${userId}`, 10, 900000))
-        return Response.json(
-          { error: "Too many attempts. Try again in 15 minutes." },
-          { status: 429 },
-        );
-      return Response.json(
-        await claimIdentityWorkspace(userId, body.slug, body.password),
-      );
-    }
-    return Response.json(
-      { error: "Invalid workspace action." },
-      { status: 400 },
+    const result = await backend(
+      body.action === "claim" ? "workspaces.claim" : "workspaces",
+      body.action === "claim" ? "action" : "mutation",
+      body,
     );
-  } catch (error) {
-    if (error instanceof WorkspaceAccessError)
-      return Response.json({ error: error.message }, { status: error.status });
-    throw error;
+    return Response.json(result.error ? { error: result.error } : result, {
+      status: result.status || 200,
+    });
+  } catch (e) {
+    return backendError(e);
   }
 }

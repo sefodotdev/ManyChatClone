@@ -2,12 +2,9 @@ import { redirect } from "next/navigation";
 import { authProvider } from "@/lib/auth-config";
 import { safeAuthReturn } from "@/lib/auth-navigation";
 import { currentWorkspace, loginRequired, clerkIdentity } from "@/lib/auth";
-import { automations, channels, activity, stats } from "@/lib/db";
+import { backend } from "@/lib/backend";
 import { appUrl, setupMissing, connectionSetupIssue } from "@/lib/security";
-import { signupEnabled } from "@/lib/accounts";
-import { workspaceSettings } from "@/lib/contacts";
-import { db } from "@/lib/db";
-import { workspaceReadiness } from "@/lib/readiness";
+import { signupEnabled } from "@/lib/passwords";
 import Studio from "@/components/studio";
 export const dynamic = "force-dynamic";
 export default async function Page({ returnTo = "/" }: { returnTo?: string }) {
@@ -22,32 +19,27 @@ export default async function Page({ returnTo = "/" }: { returnTo?: string }) {
         : `/sign-in?redirect_url=${encodeURIComponent(target)}`,
     );
   }
+  const dashboard = authenticated ? await backend("dashboard") : null;
   return (
     <Studio
       initialSettings={
-        authenticated
-          ? workspaceSettings(workspace!.id)
-          : { name: "My workspace", timezone: "UTC", collapsedNav: false }
+        dashboard?.settings || {
+          name: "My workspace",
+          timezone: "UTC",
+          collapsedNav: false,
+        }
       }
-      initialContactCount={
-        authenticated
-          ? (
-              db
-                .prepare("SELECT COUNT(*) AS n FROM contacts WHERE workspace=?")
-                .get(workspace!.id) as { n: number }
-            ).n
-          : null
-      }
+      initialContactCount={dashboard?.contactCount ?? null}
       initial={{
-        readiness: authenticated
-          ? workspaceReadiness(workspace!.id)
-          : undefined,
-        stats: authenticated
-          ? stats(workspace!.id)
-          : { sentDm: 0, sentReply: 0, byAutomation: {} },
-        automations: authenticated ? automations(workspace!.id) : [],
-        channels: authenticated ? channels(workspace!.id) : [],
-        activity: authenticated ? activity(workspace!.id) : [],
+        readiness: dashboard?.readiness,
+        stats: dashboard?.stats || {
+          sentDm: 0,
+          sentReply: 0,
+          byAutomation: {},
+        },
+        automations: dashboard?.automations || [],
+        channels: dashboard?.channels || [],
+        activity: dashboard?.activity || [],
         setup: {
           authProvider: authProvider(),
           workspaceName: workspace?.name,

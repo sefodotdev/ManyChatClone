@@ -1,6 +1,5 @@
 import { validSignature, equal } from "@/lib/security";
-import { extractComments } from "@/lib/automation";
-import { enqueue } from "@/lib/jobs";
+import { backend } from "@/lib/backend";
 export const runtime = "nodejs";
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams,
@@ -20,7 +19,10 @@ export async function POST(req: Request) {
   if (!validSignature(raw, req.headers.get("x-hub-signature-256")))
     return new Response("Invalid signature", { status: 401 });
   try {
-    enqueue(extractComments(JSON.parse(raw)));
+    await backend("webhook", "action", {
+      raw,
+      signature: req.headers.get("x-hub-signature-256") || "",
+    });
     return Response.json({ received: true });
   } catch {
     return new Response("Could not persist webhook", { status: 500 });

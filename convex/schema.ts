@@ -1,0 +1,183 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+const id = { id: v.string() };
+const scoped = { ...id, workspace: v.string() };
+const created = { created: v.string() };
+const document = () =>
+  defineTable({ ...scoped, data: v.any() })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace"]);
+
+export default defineSchema({
+  automations: document(),
+  channels: defineTable({
+    ...scoped,
+    data: v.any(),
+    token: v.string(),
+    pageId: v.string(),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace"])
+    .index("by_page", ["pageId"]),
+  revisions: defineTable({
+    ...scoped,
+    ...created,
+    automation_id: v.string(),
+    data: v.any(),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace"])
+    .index("by_flow", ["workspace", "automation_id", "created"]),
+  pending: defineTable({ ...scoped, data: v.string(), expires: v.number() })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace"])
+    .index("by_expiry", ["expires"]),
+  events: defineTable({ ...id, created: v.number() }).index("by_stable_id", [
+    "id",
+  ]),
+  jobs: defineTable({
+    ...scoped,
+    ...created,
+    data: v.any(),
+    status: v.string(),
+    attempts: v.number(),
+    due: v.number(),
+    error: v.string(),
+    automationId: v.string(),
+    channelId: v.string(),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace", "created"])
+    .index("by_status_due", ["status", "due"])
+    .index("by_flow", ["workspace", "automationId"])
+    .index("by_channel", ["workspace", "channelId"]),
+  contacts: defineTable({
+    ...scoped,
+    ...created,
+    platform: v.string(),
+    account_id: v.string(),
+    author_id: v.string(),
+    name: v.string(),
+    subscription: v.string(),
+    updated: v.string(),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace", "updated"])
+    .index("by_person", ["workspace", "platform", "account_id", "author_id"]),
+  tags: defineTable({ ...scoped, name: v.string() })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace", "name"]),
+  contact_tags: defineTable({
+    ...scoped,
+    contact_id: v.string(),
+    tag_id: v.string(),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace"])
+    .index("by_contact", ["workspace", "contact_id"])
+    .index("by_tag", ["workspace", "tag_id"]),
+  runs: defineTable({
+    ...scoped,
+    ...created,
+    automation_id: v.string(),
+    revision_id: v.string(),
+    contact_id: v.union(v.string(), v.null()),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace", "created"])
+    .index("by_flow", ["workspace", "automation_id"])
+    .index("by_contact", ["workspace", "contact_id"]),
+  folders: defineTable({ ...scoped, name: v.string() })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace", "name"]),
+  workspace_settings: document(),
+  audit: defineTable({
+    ...scoped,
+    ...created,
+    action: v.string(),
+    resource: v.string(),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace", "created"]),
+  workspaces: defineTable({
+    ...id,
+    ...created,
+    slug: v.string(),
+    name: v.string(),
+    salt: v.string(),
+    password_hash: v.string(),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_slug", ["slug"]),
+  app_users: defineTable({
+    ...id,
+    ...created,
+    active_workspace: v.union(v.string(), v.null()),
+  }).index("by_stable_id", ["id"]),
+  workspace_memberships: defineTable({
+    ...scoped,
+    ...created,
+    user_id: v.string(),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace"])
+    .index("by_user", ["user_id"]),
+  sessions: defineTable({ ...scoped, expires: v.number() })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace"])
+    .index("by_expiry", ["expires"]),
+  limits: defineTable({ ...id, attempts: v.number(), reset: v.number() })
+    .index("by_stable_id", ["id"])
+    .index("by_expiry", ["reset"]),
+  delivery_attempts: defineTable({
+    ...scoped,
+    job_id: v.string(),
+    attempt: v.number(),
+    started: v.string(),
+    finished: v.union(v.string(), v.null()),
+    outcome: v.string(),
+    error: v.string(),
+    provider_id: v.union(v.string(), v.null()),
+    dispatched: v.optional(v.boolean()),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace"])
+    .index("by_job", ["workspace", "job_id", "attempt"]),
+  delivery_reviews: defineTable({
+    ...scoped,
+    ...created,
+    job_id: v.string(),
+    actor: v.string(),
+    reason: v.string(),
+    note: v.string(),
+    outcome: v.string(),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace"])
+    .index("by_job", ["workspace", "job_id"]),
+  template_installations: defineTable({
+    ...scoped,
+    ...created,
+    template_id: v.string(),
+    version: v.number(),
+    automation_id: v.string(),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace", "created"]),
+  runtime_state: defineTable({ ...id, updated: v.string() }).index(
+    "by_stable_id",
+    ["id"],
+  ),
+  delivery_lanes: defineTable({
+    ...id,
+    nextAt: v.number(),
+    job: v.union(v.string(), v.null()),
+  }).index("by_stable_id", ["id"]),
+  migration_batches: defineTable({
+    ...id,
+    digest: v.string(),
+    count: v.number(),
+    created: v.string(),
+  }).index("by_stable_id", ["id"]),
+});

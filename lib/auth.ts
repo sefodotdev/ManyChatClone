@@ -1,9 +1,7 @@
 import { authProvider, clerkConfigured } from "./auth-config";
-import { activeIdentityWorkspace } from "./identity";
+import { backend } from "./backend";
 import { cookies } from "next/headers";
-import { createHmac } from "node:crypto";
 import { cache } from "react";
-import { db } from "./db";
 import { appUrl } from "./security";
 export const loginRequired = () =>
   authProvider() === "clerk" ||
@@ -19,24 +17,9 @@ export const clerkIdentity = cache(async () => {
 });
 export const currentWorkspace = cache(async (): Promise<Workspace | null> => {
   if (authProvider() === "clerk") {
-    const userId = await clerkIdentity();
-    return userId ? activeIdentityWorkspace(userId) : null;
-  }
-  if (!loginRequired())
-    return { id: "owner", slug: "owner", name: "My workspace" };
-  if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32)
-    return null;
-  const token = (await cookies()).get("mc_session")?.value;
-  if (!token) return null;
-  const id = createHmac("sha256", process.env.SESSION_SECRET)
-    .update(token)
-    .digest("hex");
-  const row = db
-    .prepare(
-      "SELECT w.id,w.slug,w.name FROM sessions s JOIN workspaces w ON w.id=s.workspace WHERE s.id=? AND s.expires>? AND NOT EXISTS (SELECT 1 FROM workspace_memberships m WHERE m.workspace=w.id)",
-    )
-    .get(id, Date.now()) as Workspace | undefined;
-  return row || null;
+    if (!(await clerkIdentity())) return null;
+  } else if (!(await cookies()).get("mc_session")?.value) return null;
+  return backend("activeWorkspace");
 });
 export async function authorized() {
   return !!(await currentWorkspace());

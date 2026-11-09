@@ -69,7 +69,12 @@ export async function graph<T = Record<string, unknown>>(
               err?.message || `Meta request failed (${response.status}).`,
               token,
             ),
-      !!err?.is_transient || response.status === 429 || response.status >= 500,
+      !!err &&
+        typeof err.code === "number" &&
+        (!!err.is_transient || response.status === 429) &&
+        response.status < 500,
+      method === "POST" &&
+        (response.status >= 500 || !err || typeof err.code !== "number"),
     );
   }
   return data as T;

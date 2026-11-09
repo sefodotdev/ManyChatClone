@@ -8,7 +8,7 @@ import { api, PlatformIcon } from "./shared";
 import { Icon } from "./icons";
 import Modal from "./modal";
 import TemplateCatalog from "./template-catalog";
-import type { LibraryResult } from "@/lib/library";
+import type { LibraryResult } from "@/lib/backend-types";
 export default function Library({
   automations,
   counts,

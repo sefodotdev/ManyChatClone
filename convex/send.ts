@@ -1,0 +1,54 @@
+"use node";
+import { internalAction } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { v } from "convex/values";
+import { graph, MetaError, redactProviderError } from "../lib/meta";
+import { decrypt } from "../lib/security";
+import { deliveryRequest } from "../lib/capabilities";
+
+export const deliver = internalAction({
+  args: { id: v.string(), attempt: v.number() },
+  handler: async (ctx, a) => {
+    const prepared = await ctx.runMutation(internal.delivery.prepare, a);
+    if (!prepared) return;
+    let token = "",
+      dispatched = false;
+    let outcome: "sent" | "failed" | "review" | "pending" = "failed",
+      error = "",
+      providerId: string | undefined;
+    try {
+      token = decrypt(prepared.token);
+      const req = deliveryRequest(prepared.data);
+      dispatched = true;
+      const result = await graph(req.path, token, "POST", req.body);
+      const id = result?.message_id || result?.id;
+      if (typeof id !== "string" || !id) {
+        outcome = "review";
+        error =
+          "Meta responded without a message ID. Verify the provider outcome.";
+      } else {
+        outcome = "sent";
+        providerId = id;
+      }
+    } catch (e) {
+      outcome =
+        e instanceof MetaError && !e.uncertain && e.retryable && a.attempt < 5
+          ? "pending"
+          : (e instanceof MetaError ? e.uncertain : dispatched)
+            ? "review"
+            : "failed";
+      error = redactProviderError(
+        e instanceof Error ? e.message : "Delivery failed.",
+        token,
+      );
+    }
+    // Persist outside the send try/catch. A failed commit after provider acceptance
+    // must not be interpreted as a safe failure and must never repeat the send.
+    await ctx.runMutation(internal.delivery.finish, {
+      ...a,
+      outcome,
+      error,
+      ...(providerId ? { providerId } : {}),
+    });
+  },
+});
