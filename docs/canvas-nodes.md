@@ -12,3 +12,13 @@ Use `CanvasNodeFrame` from `components/canvas-node.tsx` for every new canvas ste
 `nodeOutputs` is the shared projection of valid button, subscription, and default outputs. Ports retain these IDs through rendering, reordering, saving, and delivery. Clicking a dot or dropping a connector onto empty canvas opens the next-step picker. Cancel changes no records; choosing a message creates or replaces that output's connection. Existing-message choices exclude invalid targets and cycles.
 
 An initial private reply waits for a contact response. Interactive messages without a collection keep their buttons available, with Next Step serving as a fallback after a contact reply. A subscription advances only after a verified subscription event, using its opt-in output or its Next Step fallback. A normal reply does not grant consent. Noninteractive message continuations retain their existing automatic behavior. Preview simulation never records real consent or sends messages.
+
+## Message inspector
+
+Add controls and the vertical content palette use thin, muted gray dashed borders. Quick replies use separate right-aligned pills in the editor and canvas. They are available only after a final text block without buttons; adding buttons to that text is disabled until its quick replies are removed. The same rule is enforced by saved-content validation and message serialization.
+
+Adding or editing a button or quick reply opens a focused popup with its title, supported next-step actions, existing-step selection, Delete, and Done. Message actions create and connect a window message; Smart Delay creates a delay followed by text; Data Collection creates a question. Ordinary buttons also support website URLs. Native dialogs contain keyboard focus, return focus on close, and fit above the mobile inspector.
+
+Follow-up content-palette entries append blocks without replacing existing content. With quick replies, insert new content before the final text to retain its reply choices. Hover or keyboard focus reveals block Delete, Move, and Duplicate controls; mobile keeps them visible. Moving retains block/button identities. Duplicating generates fresh block/card/button IDs and copies each outgoing button branch to the same target. Deleting removes only the deleted block's button connections. Data collection/subscription blocks stay final and cannot be duplicated.
+
+The initial comment private reply retains its one-message limit. Its palette directs additional content into a connected follow-up. Changing the initial message's format is a separate explicit setting under Delivery rules. Draft edits remain separate from publication and live delivery.

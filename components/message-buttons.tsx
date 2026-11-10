@@ -3,6 +3,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import type { MessageButton } from "@/lib/message-content";
 import { reorderMessageButtons } from "@/lib/message-editing";
 import { Icon } from "./icons";
+import MessageActionDialog from "./message-action-dialog";
 
 type Drag = {
   id: string;
@@ -16,6 +17,8 @@ export default function MessageButtons({
   onChange,
   quick = false,
   disabled = false,
+  addDisabled = false,
+  addHint,
   connected,
   renderTarget,
   children,
@@ -24,16 +27,20 @@ export default function MessageButtons({
   onChange: (items: MessageButton[]) => void;
   quick?: boolean;
   disabled?: boolean;
+  addDisabled?: boolean;
+  addHint?: string;
   connected: (button: MessageButton) => boolean;
   renderTarget: (button: MessageButton) => ReactNode;
   children?: ReactNode;
 }) {
   const helpId = useId();
   const [selected, setSelected] = useState<string | null>(null),
+    [creating, setCreating] = useState(false),
     [reorderMenu, setReorderMenu] = useState<string | null>(null),
     [drag, setDrag] = useState<Drag | null>(null),
     [announcement, setAnnouncement] = useState("");
   const rows = useRef(new Map<string, HTMLDivElement>()),
+    popupAnchor = useRef<HTMLElement | null>(null),
     gesture = useRef<Drag | null>(null),
     suppressClick = useRef(false);
   const active = items.find((button) => button.id === selected);
@@ -143,6 +150,7 @@ export default function MessageButtons({
                   setDrag(null);
                 }}
                 onClick={() => {
+                  popupAnchor.current = rows.current.get(button.id) || null;
                   if (suppressClick.current) {
                     suppressClick.current = false;
                     return;
@@ -177,7 +185,9 @@ export default function MessageButtons({
                 aria-label={`Edit ${quick ? "quick reply" : "button"} ${button.title}`}
                 aria-expanded={selected === button.id}
                 onClick={() => {
+                  popupAnchor.current = rows.current.get(button.id) || null;
                   setSelected(selected === button.id ? null : button.id);
+                  setCreating(false);
                   setReorderMenu(null);
                 }}
               >
@@ -239,8 +249,10 @@ export default function MessageButtons({
         <button
           type="button"
           className="add-message-button"
-          disabled={disabled || items.length >= limit}
-          onClick={() => {
+          disabled={disabled || addDisabled || items.length >= limit}
+          title={addHint}
+          onClick={(event) => {
+            popupAnchor.current = event.currentTarget;
             let number = items.length + 1;
             while (
               items.some((button) => button.title === `New Button #${number}`)
@@ -254,6 +266,7 @@ export default function MessageButtons({
             };
             onChange([...items, next]);
             setSelected(next.id);
+            setCreating(true);
             setReorderMenu(null);
           }}
         >
@@ -271,82 +284,95 @@ export default function MessageButtons({
         </p>
       )}
       {active && (
-        <section
-          className="message-button-settings"
-          aria-label={`Settings for ${active.title}`}
+        <MessageActionDialog
+          title={`${creating ? "Create" : "Edit"} ${quick ? "Quick Reply" : "Button"}`}
+          anchor={popupAnchor.current}
+          onClose={() => setSelected(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="text-button danger-text"
+                disabled={disabled}
+                aria-label={`Remove ${active.title}`}
+                onClick={() => {
+                  onChange(items.filter((button) => button.id !== active.id));
+                  setSelected(null);
+                }}
+              >
+                <Icon name="trash" size={16} />
+                Delete {quick ? "quick reply" : "button"}
+              </button>
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => setSelected(null)}
+              >
+                Done
+              </button>
+            </>
+          }
         >
-          <div className="row-actions">
-            <strong>{quick ? "Quick reply" : "Button"} settings</strong>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Done editing button"
-              onClick={() => setSelected(null)}
-            >
-              <Icon name="close" size={15} />
-            </button>
-          </div>
           <label className="field-label">
-            Button label
+            {quick ? "Quick reply title" : "Button title"}
             <input
               aria-label={`${quick ? "Quick reply" : "Button"} ${items.findIndex((button) => button.id === active.id) + 1} label`}
               value={active.title}
               maxLength={20}
+              autoFocus
+              data-dialog-initial-focus=""
+              onFocus={(event) => event.currentTarget.select()}
               disabled={disabled}
               onChange={(event) =>
                 update(active, { title: event.target.value })
               }
             />
           </label>
-          {!quick && (
-            <label className="field-label">
-              Button action
-              <select
-                aria-label={`Action for ${active.title}`}
-                value={active.action}
-                disabled={disabled}
-                onChange={(event) =>
-                  update(active, {
-                    action: event.target.value as "node" | "url",
-                  })
-                }
+          <p className="action-picker-heading">
+            When this {quick ? "quick reply" : "button"} is pressed
+          </p>
+          {active.action === "url" && !quick ? (
+            <>
+              <label className="field-label">
+                Website URL
+                <input
+                  aria-label={`Website URL for ${active.title}`}
+                  type="url"
+                  placeholder="https://example.com"
+                  value={active.url}
+                  disabled={disabled}
+                  onChange={(event) =>
+                    update(active, { url: event.target.value })
+                  }
+                />
+              </label>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => update(active, { action: "node", url: "" })}
               >
-                <option value="node">Send another message</option>
-                <option value="url">Open website</option>
-              </select>
-            </label>
-          )}
-          {active.action === "url" ? (
-            <label className="field-label">
-              Website URL
-              <input
-                aria-label={`Website URL for ${active.title}`}
-                type="url"
-                placeholder="https://example.com"
-                value={active.url}
-                disabled={disabled}
-                onChange={(event) =>
-                  update(active, { url: event.target.value })
-                }
-              />
-            </label>
+                Choose a different action
+              </button>
+            </>
           ) : (
-            renderTarget(active)
+            <>
+              {renderTarget(active)}
+              {!quick && (
+                <button
+                  type="button"
+                  className="message-action-option"
+                  disabled={disabled}
+                  onClick={() => update(active, { action: "url" })}
+                >
+                  <Icon name="link" size={24} />
+                  <span>
+                    Open website<small>Open a link in the browser</small>
+                  </span>
+                </button>
+              )}
+            </>
           )}
-          <button
-            type="button"
-            className="text-button danger-text"
-            disabled={disabled}
-            aria-label={`Remove ${active.title}`}
-            onClick={() => {
-              onChange(items.filter((button) => button.id !== active.id));
-              setSelected(null);
-            }}
-          >
-            <Icon name="trash" size={15} />
-            Remove {quick ? "quick reply" : "button"}
-          </button>
-        </section>
+        </MessageActionDialog>
       )}
       <span id={helpId} className="sr-only">
         Drag the nine-dot handle, click it for move options, or use the Up and

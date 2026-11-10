@@ -7,16 +7,23 @@ import {
   messageSendMode,
   nodeOutputs,
   supportsInitialPrivateReply,
+  supportsQuickReplies,
   type ContentBlock,
   type MessageButton,
   type MessageCard,
   type MessageNode,
 } from "@/lib/message-content";
-import { addMessage, connectMessage } from "@/lib/message-editing";
+import {
+  addMessage,
+  connectMessage,
+  duplicateContentBlock,
+  reorderMessageButtons,
+} from "@/lib/message-editing";
 import { commentFlow } from "@/lib/flow";
 import VariableTextarea from "./variable-textarea";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 import MessageButtons from "./message-buttons";
+import MessageActionDialog from "./message-action-dialog";
 const uid = () => crypto.randomUUID();
 const contentTypes = [
   ["text", "Text", "Text and buttons"],
@@ -31,6 +38,19 @@ const contentTypes = [
   ["messenger_list", "Messenger List", "Request subscription consent"],
   ["dynamic", "Dynamic", "Load content from your server"],
 ] as const;
+const contentIcons: Record<ContentBlock["type"], IconName> = {
+  text: "list",
+  image: "image",
+  delay: "clock",
+  collection: "users",
+  file: "file",
+  audio: "audio",
+  video: "video",
+  card: "grid",
+  gallery: "grid",
+  messenger_list: "messenger",
+  dynamic: "globe",
+};
 function blankCard(): MessageCard {
   return {
     id: uid(),
@@ -79,7 +99,12 @@ export default function MessageComposer({
   onSelect: (step: number) => void;
   disabled?: boolean;
 }) {
-  const [adding, setAdding] = useState(false);
+  const [nextStep, setNextStep] = useState<{
+    handle: string;
+    label: string;
+    anchor: HTMLElement;
+  } | null>(null);
+  const [moving, setMoving] = useState<string | null>(null);
   const nodes = messageNodes(a),
     node = nodes.find((n) => n.id === nodeId) || nodes[0];
   const root = node.id === "private-reply";
@@ -112,45 +137,167 @@ export default function MessageComposer({
       blocks: node.blocks.map((b, i) => (i === index ? block : b)),
     });
   }
-  function choose(source: string, handle: string, value: string) {
+  function canMove(blockId: string, position: number) {
+    const blocks = reorderMessageButtons(node.blocks, blockId, position);
+    return (
+      blocks === node.blocks ||
+      ((!node.quickReplies.length ||
+        supportsQuickReplies({ ...node, blocks })) &&
+        !blocks
+          .slice(0, -1)
+          .some(
+            (block) =>
+              block.type === "collection" || block.type === "messenger_list",
+          ) &&
+        blocks.at(-1)?.type !== "delay")
+    );
+  }
+  function moveBlock(blockId: string, position: number) {
+    if (!root && !disabled && canMove(blockId, position))
+      change({
+        ...node,
+        blocks: reorderMessageButtons(node.blocks, blockId, position),
+      });
+    setMoving(null);
+  }
+  function choose(
+    source: string,
+    handle: string,
+    value: string,
+    type: "text" | "delay" | "collection" = "text",
+  ) {
     if (value === "new") {
       const { patch, step } = addMessage(a, source, handle);
+      if (type !== "text") {
+        const added = patch.messageNodes!.at(-1)!;
+        added.blocks =
+          type === "delay"
+            ? [blankBlock("delay"), blankBlock("text")]
+            : [blankBlock("collection")];
+      }
+      setNextStep(null);
       onChange(patch);
       onSelect(step);
-    } else onChange(connectMessage(a, source, handle, value));
+    } else {
+      onChange(connectMessage(a, source, handle, value));
+      setNextStep(null);
+    }
   }
-  function target(handle: string, label: string) {
+  function actionOptions(handle: string) {
     const selected = branchTarget(a, node.id, handle) || "";
     return (
-      <label className="branch-target">
-        <span>{label}</span>
-        <select
-          aria-label={label}
-          value={selected}
-          onChange={(e) => choose(node.id, handle, e.target.value)}
-        >
-          <option value="">Choose next step</option>
-          {nodes
-            .filter((n) => n.id !== node.id && n.id !== "private-reply")
-            .map((n) => (
-              <option key={n.id} value={n.id}>
-                {n.name}
-              </option>
-            ))}
-          <option value="new">+ Create new message</option>
-        </select>
+      <div className="message-action-options">
         {selected && (
-          <button
-            type="button"
-            className="text-button"
-            onClick={() =>
-              onSelect(nodes.findIndex((n) => n.id === selected) + 2)
-            }
-          >
-            Edit message
-          </button>
+          <div className="connected-action">
+            <span>
+              Connected to{" "}
+              <strong>{nodes.find((n) => n.id === selected)?.name}</strong>
+            </span>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => {
+                setNextStep(null);
+                onSelect(nodes.findIndex((n) => n.id === selected) + 2);
+              }}
+            >
+              Edit message
+            </button>
+            <button
+              type="button"
+              className="text-button danger-text"
+              disabled={disabled}
+              onClick={() => choose(node.id, handle, "")}
+            >
+              Disconnect
+            </button>
+          </div>
         )}
-      </label>
+        <button
+          type="button"
+          className="message-action-option"
+          disabled={disabled || nodes.length >= 50}
+          onClick={() => choose(node.id, handle, "new")}
+        >
+          <Icon
+            name={a.platform === "facebook" ? "messenger" : "instagram"}
+            size={26}
+          />
+          <span>
+            {a.platform === "facebook" ? "Messenger" : "Instagram"}
+            <small>Create a new message</small>
+          </span>
+        </button>
+        <button
+          type="button"
+          className="message-action-option"
+          disabled={disabled || nodes.length >= 50}
+          onClick={() => choose(node.id, handle, "new", "delay")}
+        >
+          <Icon name="clock" size={26} />
+          <span>
+            Smart Delay<small>Pause before the next message</small>
+          </span>
+        </button>
+        <button
+          type="button"
+          className="message-action-option"
+          disabled={disabled || nodes.length >= 50}
+          onClick={() => choose(node.id, handle, "new", "collection")}
+        >
+          <Icon name="users" size={26} />
+          <span>
+            Data Collection<small>Ask a question and save the answer</small>
+          </span>
+        </button>
+        <details className="existing-step-picker">
+          <summary>
+            <Icon name="click" size={26} />
+            Select Existing Step
+          </summary>
+          <div>
+            {nodes
+              .filter((n) => n.id !== node.id && n.id !== "private-reply")
+              .map((n) => (
+                <button
+                  key={n.id}
+                  type="button"
+                  className="message-action-option"
+                  disabled={disabled}
+                  onClick={() => choose(node.id, handle, n.id)}
+                >
+                  <Icon name="comment" size={20} />
+                  <span>{n.name}</span>
+                  {selected === n.id && <Icon name="check" size={18} />}
+                </button>
+              ))}
+            {nodes.length < 2 && (
+              <p className="field-hint">
+                Create a message to connect an existing step.
+              </p>
+            )}
+          </div>
+        </details>
+      </div>
+    );
+  }
+  function target(handle: string, label: string) {
+    const selected = branchTarget(a, node.id, handle);
+    return (
+      <div className="branch-target">
+        <span>{label}</span>
+        <button
+          type="button"
+          className="next-step-trigger"
+          disabled={disabled}
+          onClick={(event) =>
+            setNextStep({ handle, label, anchor: event.currentTarget })
+          }
+        >
+          {nodes.find((n) => n.id === selected)?.name || "Choose next step"}
+          <Icon name="right" size={16} />
+        </button>
+      </div>
     );
   }
   function buttons(
@@ -158,21 +305,24 @@ export default function MessageComposer({
     set: (items: MessageButton[]) => void,
     quick = false,
     children?: ReactNode,
+    addDisabled = false,
+    addHint?: string,
   ) {
     return (
       <MessageButtons
+        key={node.id}
         items={items}
         onChange={set}
         quick={quick}
         disabled={disabled}
+        addDisabled={addDisabled}
+        addHint={addHint}
         connected={(button) =>
           button.action === "url"
             ? !!button.url
             : !!branchTarget(a, node.id, button.id)
         }
-        renderTarget={(button) =>
-          target(button.id, `Next step for ${button.title}`)
-        }
+        renderTarget={(button) => actionOptions(button.id)}
       >
         {children}
       </MessageButtons>
@@ -181,90 +331,220 @@ export default function MessageComposer({
 
   return (
     <div className="message-composer">
-      <label className="field-label" htmlFor={`send-mode-${node.id}`}>
-        Delivery method
-      </label>
-      <select
-        id={`send-mode-${node.id}`}
-        value={messageSendMode(node)}
-        disabled={disabled}
-        onChange={(event) =>
-          change({
-            ...node,
-            sendMode: event.target.value as MessageNode["sendMode"],
-          })
-        }
-        aria-describedby={`send-mode-hint-${node.id}`}
-      >
-        <option value="private_reply" disabled={!root}>
-          Send as a Private Reply
-        </option>
-        <option value="within_window" disabled={root}>
-          Send within 24-hour window
-        </option>
-      </select>
-      <p className="field-hint" id={`send-mode-hint-${node.id}`}>
-        {root
-          ? "Required for a comment trigger: one private message within 7 days of the comment. Sending it does not open the 24-hour window."
-          : "Delivered only within 24 hours of the contact’s latest verified reply, postback button click, or quick reply. A comment or website-button click does not open this window."}
-      </p>
-      {root && (
-        <p className="field-hint">
-          One initial message is sent as a private reply. Further steps wait for
-          a button click or a response.
+      <details className="delivery-method-details">
+        <summary>Delivery rules</summary>
+        <label className="field-label sr-only" htmlFor={`send-mode-${node.id}`}>
+          Delivery method
+        </label>
+        <select
+          id={`send-mode-${node.id}`}
+          value={messageSendMode(node)}
+          disabled={disabled}
+          onChange={(event) =>
+            change({
+              ...node,
+              sendMode: event.target.value as MessageNode["sendMode"],
+            })
+          }
+          aria-describedby={`send-mode-hint-${node.id}`}
+        >
+          <option value="private_reply" disabled={!root}>
+            Send as a Private Reply
+          </option>
+          <option value="within_window" disabled={root}>
+            Send within 24-hour window
+          </option>
+        </select>
+        <p className="field-hint" id={`send-mode-hint-${node.id}`}>
+          {root
+            ? "Required for a comment trigger: one private message within 7 days of the comment. Sending it does not open the 24-hour window."
+            : "Delivered only within 24 hours of the contact’s latest verified reply, postback button click, or quick reply. A comment or website-button click does not open this window."}
         </p>
-      )}
-      {a.platform === "instagram" && root && (
-        <p className="info-note">
-          Sent as a private reply to the comment. You can include buttons or
-          quick replies. Opening a website button does not allow follow-up
-          messages; the contact must reply or tap a conversation button.
-        </p>
-      )}
+        {root && (
+          <p className="field-hint">
+            One initial message is sent as a private reply. Further steps wait
+            for a button click or a response.
+          </p>
+        )}
+        {a.platform === "instagram" && root && (
+          <p className="info-note">
+            Sent as a private reply to the comment. You can include buttons or
+            quick replies. Opening a website button does not allow follow-up
+            messages; the contact must reply or tap a conversation button.
+          </p>
+        )}
+        {root && (
+          <label className="field-label">
+            Initial message format
+            <select
+              value={node.blocks[0].type}
+              disabled={disabled}
+              onChange={(event) =>
+                change({
+                  ...node,
+                  blocks: [
+                    blankBlock(event.target.value as ContentBlock["type"]),
+                  ],
+                  quickReplies: [],
+                })
+              }
+            >
+              {contentTypes
+                .filter(([type]) =>
+                  supportsInitialPrivateReply(a.platform, type),
+                )
+                .map(([type, label]) => (
+                  <option key={type} value={type}>
+                    {label}
+                  </option>
+                ))}
+            </select>
+            <span className="field-hint">
+              Changing format resets this initial message. Add blocks to a
+              follow-up to keep existing content.
+            </span>
+          </label>
+        )}
+      </details>
       {node.blocks.map((block, index) => (
         <section
           className={`content-block-editor ${block.type === "text" ? "text-message-block" : ""}`}
           key={block.id}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && moving === block.id) {
+              event.stopPropagation();
+              setMoving(null);
+            }
+          }}
+          onDragOver={(event) => {
+            if (
+              event.dataTransfer.types.includes("application/x-message-block")
+            )
+              event.preventDefault();
+          }}
+          onDrop={(event) => {
+            const id = event.dataTransfer.getData(
+              "application/x-message-block",
+            );
+            if (id) {
+              event.preventDefault();
+              moveBlock(id, index);
+            }
+          }}
         >
-          <div className="content-block-heading">
+          <div className="content-block-heading sr-only">
             <strong>
               {contentTypes.find(([type]) => type === block.type)?.[1]}
             </strong>
-            <div className="row-actions">
-              {!root && (
-                <>
-                  <button
-                    type="button"
-                    className="text-button"
-                    disabled={index === 0}
-                    onClick={() => {
-                      const blocks = [...node.blocks];
-                      [blocks[index - 1], blocks[index]] = [
-                        blocks[index],
-                        blocks[index - 1],
-                      ];
-                      change({ ...node, blocks });
-                    }}
-                  >
-                    Move up
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-button danger-text"
-                    aria-label={`Remove ${block.type} block`}
-                    disabled={node.blocks.length === 1}
-                    onClick={() =>
-                      change({
-                        ...node,
-                        blocks: node.blocks.filter((b) => b.id !== block.id),
-                      })
-                    }
-                  >
-                    <Icon name="trash" size={15} />
-                  </button>
-                </>
-              )}
-            </div>
+          </div>
+          <div
+            className="content-block-tools"
+            role="group"
+            aria-label={`${block.type} block ${index + 1} controls`}
+          >
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={`Remove ${block.type} block ${index + 1}`}
+              title={
+                node.blocks.length === 1
+                  ? "Keep at least one content block"
+                  : "Delete block"
+              }
+              disabled={
+                disabled ||
+                node.blocks.length === 1 ||
+                (node.quickReplies.length > 0 &&
+                  !supportsQuickReplies({
+                    ...node,
+                    blocks: node.blocks.filter((b) => b.id !== block.id),
+                  }))
+              }
+              onClick={() =>
+                change({
+                  ...node,
+                  blocks: node.blocks.filter((b) => b.id !== block.id),
+                })
+              }
+            >
+              <Icon name="close" size={17} />
+            </button>
+            <button
+              type="button"
+              className="icon-button block-move-handle"
+              draggable={!disabled && !root && node.blocks.length > 1}
+              aria-label={`Move ${block.type} block ${index + 1}`}
+              aria-expanded={moving === block.id}
+              title="Drag to move, or click for move options"
+              disabled={disabled || root || node.blocks.length < 2}
+              onDragStart={(event) => {
+                event.dataTransfer.setData(
+                  "application/x-message-block",
+                  block.id,
+                );
+                event.dataTransfer.effectAllowed = "move";
+              }}
+              onClick={() => setMoving(moving === block.id ? null : block.id)}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                  event.preventDefault();
+                  moveBlock(
+                    block.id,
+                    index + (event.key === "ArrowUp" ? -1 : 1),
+                  );
+                }
+              }}
+            >
+              <Icon name="grip" size={19} />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={`Duplicate ${block.type} block ${index + 1}`}
+              title={
+                root
+                  ? "The initial private reply contains one message"
+                  : "Duplicate block"
+              }
+              disabled={
+                disabled ||
+                root ||
+                node.blocks.length >= 20 ||
+                block.type === "collection" ||
+                block.type === "messenger_list"
+              }
+              onClick={() => {
+                const patch = duplicateContentBlock(a, node.id, block.id);
+                if (patch) onChange(patch);
+              }}
+            >
+              <Icon name="copy" size={18} />
+            </button>
+            {moving === block.id && (
+              <div
+                className="block-move-menu"
+                role="group"
+                aria-label="Move content block"
+              >
+                <button
+                  type="button"
+                  disabled={index === 0 || !canMove(block.id, index - 1)}
+                  onClick={() => moveBlock(block.id, index - 1)}
+                >
+                  Move up
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    index === node.blocks.length - 1 ||
+                    !canMove(block.id, index + 1)
+                  }
+                  onClick={() => moveBlock(block.id, index + 1)}
+                >
+                  Move down
+                </button>
+              </div>
+            )}
           </div>
           {block.type === "text" &&
             buttons(
@@ -280,6 +560,8 @@ export default function MessageComposer({
                 maxLength={block.buttons.length ? 640 : 1000}
                 onChange={(text) => blockChange(index, { ...block, text })}
               />,
+              index === node.blocks.length - 1 && node.quickReplies.length > 0,
+              "Remove quick replies before adding buttons to this text block.",
             )}
 
           {(block.type === "image" ||
@@ -526,42 +808,110 @@ export default function MessageComposer({
         node.quickReplies,
         (items) => change({ ...node, quickReplies: items }),
         true,
+        undefined,
+        !supportsQuickReplies(node),
+        "Quick replies can only follow a text block without buttons.",
       )}
-      <button
-        type="button"
-        className="add-content-button"
-        aria-expanded={adding}
-        onClick={() => setAdding(!adding)}
-      >
-        <Icon name="plus" size={16} />
-        {root ? "Replace content block" : "Add content block"}
-      </button>
-      {adding && (
-        <div className="content-type-picker">
+      {!supportsQuickReplies(node) && (
+        <p className="quick-reply-hint">
+          Quick replies can only follow a text block without buttons.
+        </p>
+      )}
+      <div className="content-palette">
+        <p>Add one of the content blocks:</p>
+        {root && (
+          <div className="initial-content-limit">
+            <p className="field-hint">
+              The initial private reply contains one message. Add more content
+              in a follow-up after the contact interacts.
+            </p>
+            <button
+              type="button"
+              className="text-button"
+              disabled={disabled}
+              onClick={(event) =>
+                setNextStep({
+                  handle: "response",
+                  label: "Add a follow-up message",
+                  anchor: event.currentTarget,
+                })
+              }
+            >
+              <Icon name="plus" size={16} />
+              Add follow-up message
+            </button>
+          </div>
+        )}
+        {node.quickReplies.length > 0 && !root && (
+          <p className="field-hint">
+            New content is added before the final text so its quick replies stay
+            attached.
+          </p>
+        )}
+        <div className="content-type-picker" aria-label="Add content block">
           {contentTypes
             .filter(
               ([type]) =>
-                !root || supportsInitialPrivateReply(a.platform, type),
+                (!root || supportsInitialPrivateReply(a.platform, type)) &&
+                (a.platform !== "instagram" ||
+                  !["file", "messenger_list"].includes(type)),
             )
             .map(([type, label, description]) => (
               <button
                 key={type}
                 type="button"
+                disabled={
+                  disabled ||
+                  root ||
+                  node.blocks.length >= (type === "delay" ? 19 : 20) ||
+                  (node.quickReplies.length > 0 &&
+                    ["collection", "messenger_list"].includes(type)) ||
+                  node.blocks.some(
+                    (block) =>
+                      block.type === "collection" ||
+                      block.type === "messenger_list",
+                  ) ||
+                  (type === "collection" &&
+                    node.blocks.some(
+                      (block) =>
+                        (block.type === "text" && block.buttons.length > 0) ||
+                        ((block.type === "card" || block.type === "gallery") &&
+                          block.cards.some((card) => card.buttons.length > 0)),
+                    ))
+                }
+                title={
+                  root
+                    ? "Use a follow-up message for additional content"
+                    : undefined
+                }
                 onClick={() => {
                   const block = blankBlock(type);
+                  const position = node.quickReplies.length
+                    ? node.blocks.length - 1
+                    : node.blocks.length;
+                  const additions =
+                    type === "delay" && !node.quickReplies.length
+                      ? [block, blankBlock("text")]
+                      : [block];
                   change({
                     ...node,
-                    blocks: root ? [block] : [...node.blocks, block],
+                    blocks: [
+                      ...node.blocks.slice(0, position),
+                      ...additions,
+                      ...node.blocks.slice(position),
+                    ],
                   });
-                  setAdding(false);
                 }}
               >
-                <strong>{label}</strong>
-                <span>{description}</span>
+                <Icon name={contentIcons[type]} size={26} />
+                <span>
+                  <strong>{label}</strong>
+                  <small>{description}</small>
+                </span>
               </button>
             ))}
         </div>
-      )}
+      </div>
       {target(
         root ? "response" : "next",
         root
@@ -579,6 +929,24 @@ export default function MessageComposer({
         maxLength={60}
         onChange={(e) => onChange({ firstNameFallback: e.target.value })}
       />
+      {nextStep && (
+        <MessageActionDialog
+          title={nextStep.label}
+          anchor={nextStep.anchor}
+          onClose={() => setNextStep(null)}
+          footer={
+            <button
+              type="button"
+              className="button"
+              onClick={() => setNextStep(null)}
+            >
+              Done
+            </button>
+          }
+        >
+          {actionOptions(nextStep.handle)}
+        </MessageActionDialog>
+      )}
     </div>
   );
 }

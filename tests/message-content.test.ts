@@ -22,7 +22,11 @@ import {
   dynamicEndpoint,
   publicIPv4,
 } from "../lib/dynamic-content";
-import { addMessage, reorderMessageButtons } from "../lib/message-editing";
+import {
+  addMessage,
+  duplicateContentBlock,
+  reorderMessageButtons,
+} from "../lib/message-editing";
 import { commentDraft } from "../lib/templates";
 import type { Automation } from "../lib/types";
 const nodes: MessageNode[] = [
@@ -593,6 +597,86 @@ test("reordering buttons preserves identities and outgoing branches", () => {
     reordered.graph?.edges.find((edge) => edge.sourceHandle === "shop")?.target,
     "products",
   );
+});
+
+test("quick replies reject button templates and media as their final block", () => {
+  for (const platform of ["instagram", "facebook"] as const) {
+    const source = structuredClone(flow);
+    source.platform = platform;
+    const node = source.messageNodes![1];
+    assert.equal(contentIssue(source), null);
+    if (node.blocks[0].type !== "text") throw Error("Expected text");
+    node.blocks[0].buttons = [
+      { id: "mixed", title: "More", action: "node", url: "" },
+    ];
+    assert.match(contentIssue(source)!, /text block without buttons/);
+    assert.equal(automationSchema.safeParse(source).success, false);
+    assert.throws(
+      () => contentMessage(node.blocks[0], node, "session", {}),
+      /text block without buttons/,
+    );
+    node.blocks[0] = {
+      id: "photo",
+      type: "image",
+      url: "https://example.com/photo.png",
+      name: "Photo",
+    };
+    assert.match(contentIssue(source)!, /text block without buttons/);
+  }
+});
+
+test("duplicating content regenerates nested identities and preserves branch targets", () => {
+  const source = structuredClone(flow);
+  const node = source.messageNodes![1];
+  node.quickReplies = [];
+  node.blocks = [
+    {
+      id: "offer",
+      type: "gallery",
+      cards: [
+        {
+          id: "offer-card",
+          title: "Offer",
+          subtitle: "Details",
+          imageUrl: "",
+          buttons: [
+            { id: "offer-button", title: "More", action: "node", url: "" },
+          ],
+        },
+      ],
+    },
+  ];
+  source.graph!.edges.push({
+    id: "offer-branch",
+    source: node.id,
+    sourceHandle: "offer-button",
+    target: "help",
+  });
+  source.graph!.edges = source.graph!.edges.filter(
+    (edge) => edge.sourceHandle !== "help",
+  );
+  const patch = duplicateContentBlock(source, node.id, "offer")!;
+  const blocks = patch.messageNodes![1].blocks;
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0], node.blocks[0]);
+  const copy = blocks[1];
+  if (copy.type !== "gallery") throw Error("Expected copied gallery");
+  assert.notEqual(copy.id, "offer");
+  assert.notEqual(copy.cards[0].id, "offer-card");
+  assert.notEqual(copy.cards[0].buttons[0].id, "offer-button");
+  assert.equal(
+    patch.graph!.edges.find(
+      (edge) => edge.sourceHandle === copy.cards[0].buttons[0].id,
+    )?.target,
+    "help",
+  );
+  assert.equal(
+    patch.graph!.edges.find((edge) => edge.id === "offer-branch")?.sourceHandle,
+    "offer-button",
+  );
+  assert.equal(commentGraphIssue({ ...source, ...patch }), null);
+  assert.equal(node.blocks.length, 1);
+  assert.equal(duplicateContentBlock(source, "private-reply", "welcome"), null);
 });
 
 test("node outputs keep independent buttons, subscription and Next Step branches", () => {

@@ -1,6 +1,10 @@
 import type { Automation } from "./types";
 import { commentFlow } from "./flow";
-import { messageNodes, type MessageNode } from "./message-content";
+import {
+  messageNodes,
+  type ContentBlock,
+  type MessageNode,
+} from "./message-content";
 export function connectMessage(
   a: Partial<Automation>,
   source: string,
@@ -204,4 +208,73 @@ export function reorderMessageButtons<T extends { id: string }>(
   const [button] = next.splice(source, 1);
   next.splice(target, 0, button);
   return next;
+}
+
+export function duplicateContentBlock(
+  a: Partial<Automation>,
+  nodeId: string,
+  blockId: string,
+): Partial<Automation> | null {
+  const nodes = messageNodes(a);
+  const node = nodes.find((item) => item.id === nodeId);
+  const index = node?.blocks.findIndex((block) => block.id === blockId) ?? -1;
+  if (
+    !node ||
+    nodeId === "private-reply" ||
+    index < 0 ||
+    node.blocks.length >= 20
+  )
+    return null;
+  const handles = new Map<string, string>();
+  const copyButtons = (items: MessageNode["quickReplies"]) =>
+    items.map((button) => {
+      const id = crypto.randomUUID();
+      handles.set(button.id, id);
+      return { ...button, id };
+    });
+  const original = node.blocks[index];
+  if (original.type === "collection" || original.type === "messenger_list")
+    return null;
+  const copy: ContentBlock = {
+    ...structuredClone(original),
+    id: crypto.randomUUID(),
+  };
+  if (copy.type === "text") copy.buttons = copyButtons(copy.buttons);
+  if (copy.type === "card" || copy.type === "gallery")
+    copy.cards = copy.cards.map((card) => ({
+      ...card,
+      id: crypto.randomUUID(),
+      buttons: copyButtons(card.buttons),
+    }));
+  const flow = commentFlow(a);
+  return {
+    messageNodes: nodes.map((item) =>
+      item.id !== node.id
+        ? item
+        : {
+            ...node,
+            blocks: [
+              ...node.blocks.slice(0, index + 1),
+              copy,
+              ...node.blocks.slice(index + 1),
+            ],
+          },
+    ),
+    graph: {
+      version: 1,
+      positions: a.graph?.positions || {},
+      edges: [
+        ...flow.edges,
+        ...flow.edges
+          .filter(
+            (edge) =>
+              edge.source === node.id && handles.has(edge.sourceHandle || ""),
+          )
+          .map((edge) => {
+            const sourceHandle = handles.get(edge.sourceHandle!)!;
+            return { ...edge, id: `${node.id}:${sourceHandle}`, sourceHandle };
+          }),
+      ],
+    },
+  };
 }

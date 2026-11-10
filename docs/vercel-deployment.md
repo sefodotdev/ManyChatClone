@@ -59,6 +59,12 @@ Leave delivery disabled while validating callbacks, account permissions, importe
 
 ## Current deployment
 
+### Reference message inspector interactions — 10 November 2026
+
+The message inspector now uses muted gray dashed add controls, right-aligned quick-reply pills, popup button/quick-reply action settings, and a vertical additive content palette. Follow-up blocks have hover/focus Delete, Move, and Duplicate controls, retained on mobile. Duplicated block buttons receive fresh IDs and preserve their outgoing targets. Quick replies require a final text block without buttons in the editor, saved-content validation, and message serialization. The initial private reply keeps its one-message limit and directs additional content into a connected follow-up.
+
+Validation passed 111 tests, typecheck, the production build, isolated API smoke, and the complete desktop/mobile editor smoke including popup focus, website/existing-step actions, block duplication/reordering/removal, quick-reply eligibility, branch preservation, and saved reloads. Development Convex `dapper-gecko-449` in verified team `seif-kh0304` was synchronized through the dedicated wrapper. Vercel deployment `dpl_3CCe6wET8QDhRPFis94jpXceLmBD` (`manychat-clone-e5gnmwimk-seif-khaleds-projects-3ddbd0bd.vercel.app`) is **READY** on the stable hostname, retaining the development backend. Delivery settings and existing records were preserved; no automation was published and no Meta messages were sent by verification.
+
 ### Instagram private replies and conversation windows — 10 November 2026
 
 Instagram's initial comment private reply now accepts buttons and quick replies. Each message records its delivery method: **Send as a Private Reply** for the initial comment-addressed message, or **Send within 24-hour window** for recipient-addressed follow-ups. The editor, canvas, local preview, and delivery history show the distinction. Existing definitions retain the same defaults without a data migration; copies of initial nodes become window messages.

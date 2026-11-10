@@ -117,6 +117,10 @@ export function messageSendModeLabel(
     : "Send within 24-hour window";
 }
 export type MessageCard = z.infer<typeof card>;
+export function supportsQuickReplies(node: MessageNode) {
+  const last = node.blocks.at(-1);
+  return last?.type === "text" && last.buttons.length === 0;
+}
 export function messageNodes(a: Partial<Automation>): MessageNode[] {
   return a.messageNodes?.length
     ? [
@@ -258,11 +262,8 @@ export function contentIssue(a: Partial<Automation>): string | null {
       node.blocks.some((b) => ["file", "messenger_list"].includes(b.type))
     )
       return "Instagram does not support files or Messenger List widgets. Use a link button instead.";
-    if (
-      node.quickReplies.length &&
-      !["text", "collection"].includes(node.blocks.at(-1)!.type)
-    )
-      return "Add quick replies to a final text block.";
+    if (node.quickReplies.length && !supportsQuickReplies(node))
+      return "Quick replies can only follow a final text block without buttons.";
     for (const b of node.blocks) {
       if (b.type === "dynamic" && /\{\{/u.test(b.url))
         return "Use a fixed dynamic endpoint URL. Contact fields are passed as query parameters.";
@@ -311,6 +312,10 @@ export function contentMessage(
   values: VariableValues,
   fallback = "there",
 ) {
+  if (node.quickReplies.length && !supportsQuickReplies(node))
+    throw new Error(
+      "Quick replies can only follow a final text block without buttons.",
+    );
   const render = (text: string) => renderVariables(text, values, fallback);
   const button = (b: MessageButton) =>
     b.action === "url"

@@ -1289,15 +1289,13 @@ try {
     .getByRole("textbox", { name: "Button 1 label", exact: true })
     .fill("Products");
   await page
-    .getByRole("combobox", { name: "Next step for Products", exact: true })
-    .selectOption("new");
+    .getByRole("dialog", { name: "Create Button", exact: true })
+    .getByRole("button", { name: /^Messenger/ })
+    .click();
   await renameMessage("Products message");
   await page
     .getByLabel("Message text", { exact: true })
     .fill("Browse our products.");
-  await page
-    .getByRole("button", { name: "Add content block", exact: true })
-    .click();
   await page
     .locator(".content-type-picker")
     .getByRole("button", { name: /^Image/ })
@@ -1313,8 +1311,9 @@ try {
     .getByRole("textbox", { name: "Button 2 label", exact: true })
     .fill("Help");
   await page
-    .getByRole("combobox", { name: "Next step for Help", exact: true })
-    .selectOption("new");
+    .getByRole("dialog", { name: "Create Button", exact: true })
+    .getByRole("button", { name: /^Messenger/ })
+    .click();
   await renameMessage("Help message");
   await page
     .getByLabel("Message text", { exact: true })
@@ -1993,6 +1992,269 @@ try {
   await expect(branchEdge).toHaveCount(0);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(branchEdge).toHaveCount(1);
+  // Reference composer interactions use an isolated draft and never publish.
+  const composerId = randomUUID();
+  const composerFixture = {
+    ...theme,
+    id: composerId,
+    name: "Composer reference interactions",
+    platform: "instagram",
+    channelId: channel.id,
+    messageNodes: [
+      {
+        id: "private-reply",
+        name: "Welcome",
+        blocks: [
+          {
+            id: "intro",
+            type: "text",
+            text: "Welcome",
+            buttons: [
+              { id: "continue", title: "Continue", action: "node", url: "" },
+            ],
+          },
+        ],
+        quickReplies: [],
+      },
+      {
+        id: "composer-message",
+        name: "Compose message",
+        blocks: [
+          {
+            id: "composer-text",
+            type: "text",
+            text: "Keep this text",
+            buttons: [
+              { id: "learn", title: "Learn more", action: "node", url: "" },
+            ],
+          },
+        ],
+        quickReplies: [],
+      },
+      {
+        id: "composer-target",
+        name: "Existing reply",
+        blocks: [
+          { id: "answer", type: "text", text: "Your answer", buttons: [] },
+        ],
+        quickReplies: [],
+      },
+    ],
+    graph: {
+      version: 1,
+      positions: {},
+      edges: [
+        { id: "entry", source: "comment-trigger", target: "private-reply" },
+        {
+          id: "continue-branch",
+          source: "private-reply",
+          sourceHandle: "continue",
+          target: "composer-message",
+        },
+        {
+          id: "learn-branch",
+          source: "composer-message",
+          sourceHandle: "learn",
+          target: "composer-target",
+        },
+      ],
+    },
+  };
+  await backend.seed("automations", [
+    { id: composerId, workspace: themeSource.workspace, data: composerFixture },
+  ]);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`${origin}/automation/${composerId}`);
+  const openComposer = async () => {
+    const node = page.locator(
+      '.react-flow__node[data-id="composer-message"] .node-card',
+    );
+    await node.click();
+    if (page.viewportSize().width <= 760)
+      await page
+        .getByRole("button", { name: "Edit Compose message", exact: true })
+        .click();
+  };
+  await openComposer();
+  const quickAdd = page.getByRole("button", { name: /^Add quick reply/ });
+  await expect(quickAdd).toBeDisabled();
+  await expect(page.locator(".add-message-button").first()).toHaveCSS(
+    "border-bottom-color",
+    "rgb(211, 211, 211)",
+  );
+  await page
+    .getByRole("button", { name: "Edit button Learn more", exact: true })
+    .click();
+  const actionDialog = page.getByRole("dialog", {
+    name: "Edit Button",
+    exact: true,
+  });
+  await expect(actionDialog).toBeVisible();
+  await expect(actionDialog.getByRole("combobox")).toHaveCount(0);
+  await expect(
+    actionDialog.getByRole("textbox", { name: "Button 1 label" }),
+  ).toBeFocused();
+  await actionDialog
+    .getByRole("button", { name: "Open website", exact: false })
+    .click();
+  await actionDialog
+    .getByRole("textbox", { name: "Website URL for Learn more", exact: true })
+    .fill("https://example.com/learn");
+  await actionDialog.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  await page
+    .getByRole("button", { name: "Edit button Learn more", exact: true })
+    .click();
+  await actionDialog
+    .getByRole("button", { name: "Choose a different action", exact: true })
+    .click();
+  await actionDialog.locator("summary").click();
+  await actionDialog
+    .getByRole("button", { name: "Existing reply", exact: true })
+    .click();
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Edit button Learn more", exact: true }),
+  ).toBeFocused();
+  const firstBlock = page.locator(".content-block-editor").first();
+  await firstBlock.hover();
+  await firstBlock
+    .getByRole("button", { name: "Duplicate text block 1", exact: true })
+    .click();
+  await expect(page.locator(".content-block-editor")).toHaveCount(2);
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  const duplicated = (await backend.rows("automations")).find(
+    (row) => row.data.id === composerId,
+  ).data;
+  const copiedBlock = duplicated.messageNodes[1].blocks[1];
+  assert.notEqual(copiedBlock.id, "composer-text");
+  assert.notEqual(copiedBlock.buttons[0].id, "learn");
+  assert.equal(
+    duplicated.graph.edges.find(
+      (edge) => edge.sourceHandle === copiedBlock.buttons[0].id,
+    ).target,
+    "composer-target",
+  );
+  const secondBlock = page.locator(".content-block-editor").nth(1);
+  await secondBlock.hover();
+  await secondBlock
+    .getByRole("button", { name: "Move text block 2", exact: true })
+    .click();
+  await secondBlock
+    .getByRole("button", { name: "Move up", exact: true })
+    .click();
+  await expect(
+    page.locator(".content-block-editor").first().locator("[data-button-id]"),
+  ).toHaveAttribute("data-button-id", copiedBlock.buttons[0].id);
+  await firstBlock.hover();
+  await firstBlock
+    .getByRole("button", { name: "Remove text block 1", exact: true })
+    .click();
+  await expect(page.locator(".content-block-editor")).toHaveCount(1);
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  const removedCopy = (await backend.rows("automations")).find(
+    (row) => row.data.id === composerId,
+  ).data;
+  assert.equal(
+    removedCopy.graph.edges.some(
+      (edge) => edge.sourceHandle === copiedBlock.buttons[0].id,
+    ),
+    false,
+  );
+  assert.equal(
+    removedCopy.graph.edges.find((edge) => edge.sourceHandle === "learn")
+      .target,
+    "composer-target",
+  );
+  await page
+    .locator(".content-type-picker")
+    .getByRole("button", { name: /^Image/ })
+    .click();
+  await expect(page.locator(".content-block-editor")).toHaveCount(2);
+  await expect(
+    page.getByLabel("Message text", { exact: true }),
+  ).toHaveAttribute("data-value", "Keep this text");
+  await page
+    .getByLabel("image URL", { exact: true })
+    .fill("https://example.com/added.png");
+  await expect(quickAdd).toBeDisabled();
+  await page
+    .locator(".content-type-picker")
+    .getByRole("button", { name: /^Text/ })
+    .click();
+  await expect(page.locator(".content-block-editor")).toHaveCount(3);
+  await expect(quickAdd).toBeEnabled();
+  await quickAdd.click();
+  const quickDialog = page.getByRole("dialog", {
+    name: "Create Quick Reply",
+    exact: true,
+  });
+  await quickDialog
+    .getByRole("textbox", { name: "Quick reply 1 label", exact: true })
+    .fill("Help me");
+  await quickDialog.locator("summary").click();
+  await quickDialog
+    .getByRole("button", { name: "Existing reply", exact: true })
+    .click();
+  await quickDialog.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(
+    page
+      .locator(".content-block-editor")
+      .last()
+      .getByRole("button", { name: /^Add Button/ }),
+  ).toBeDisabled();
+  await expect(
+    page.locator(".quick-replies-editor .message-choice-title"),
+  ).toHaveText("Help me");
+  await expect(
+    page.locator(".quick-replies-editor .add-message-button"),
+  ).toHaveCSS("border-radius", "22px");
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(process.env.UI_ARTIFACT_DIR, "reference-composer-desktop.png"),
+    });
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page
+    .getByRole("button", { name: "Fit flow to screen", exact: true })
+    .click();
+  await openComposer();
+  await page
+    .getByRole("button", { name: "Edit quick reply Help me", exact: true })
+    .click();
+  const mobileQuickDialog = page.getByRole("dialog", {
+    name: "Edit Quick Reply",
+    exact: true,
+  });
+  await expect(mobileQuickDialog).toBeVisible();
+  const mobileQuickBounds = await mobileQuickDialog.boundingBox();
+  assert.ok(
+    mobileQuickBounds.x >= 0 &&
+      mobileQuickBounds.x + mobileQuickBounds.width <= 390,
+  );
+  await mobileQuickDialog
+    .getByRole("textbox", { name: "Quick reply 1 label", exact: true })
+    .fill("Get help");
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(
+        process.env.UI_ARTIFACT_DIR,
+        "reference-composer-mobile-popup.png",
+      ),
+    });
+  await mobileQuickDialog
+    .getByRole("button", { name: "Done", exact: true })
+    .click();
+  await expect(page.locator(".node-inspector")).toBeVisible();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  await page.reload();
+  await expect(
+    page.locator(
+      '.react-flow__node[data-id="composer-message"] .canvas-quick-replies',
+    ),
+  ).toHaveText("Get help");
   assert.deepEqual(pageErrors, [], "Browser runtime errors");
   await context.close();
   console.log(
