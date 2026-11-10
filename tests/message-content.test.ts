@@ -316,3 +316,81 @@ test("variable text limits never split a recognized placeholder", async () => {
   );
   assert.equal(limitVariableText("hello", 3), "hel");
 });
+
+test("duplicating a message gives nested content fresh IDs and preserves outgoing branches without adding an incoming edge", async () => {
+  const { duplicateMessage } = await import("../lib/message-editing");
+  const original = structuredClone(flow);
+  const copied = duplicateMessage(original, "private-reply")!;
+  const result = copied.patch.messageNodes!.at(-1)!;
+  assert.equal(result.name, "Welcome (copy)");
+  assert.notEqual(result.id, "private-reply");
+  assert.equal(result.blocks[0].type, "text");
+  if (result.blocks[0].type !== "text")
+    throw Error("Expected copied text block");
+  assert.notEqual(result.blocks[0].id, nodes[0].blocks[0].id);
+  assert.notEqual(result.blocks[0].buttons[0].id, "shop");
+  assert.equal(result.blocks[0].buttons[1].url, "https://example.com");
+  assert.equal(
+    copied.patch.graph!.edges.some((edge) => edge.target === result.id),
+    false,
+  );
+  const branch = copied.patch.graph!.edges.find(
+    (edge) => edge.source === result.id,
+  )!;
+  assert.equal(branch.sourceHandle, result.blocks[0].buttons[0].id);
+  assert.equal(branch.target, "products");
+  result.blocks[0].text = "Changed only on the copy";
+  assert.equal(
+    original.messageNodes![0].blocks[0].type === "text" &&
+      original.messageNodes![0].blocks[0].text,
+    "Hi {{first_name}}",
+  );
+  assert.equal(duplicateMessage(original, "comment-trigger"), null);
+  assert.equal(duplicateMessage(original, "public-response"), null);
+  assert.equal(copied.step, original.messageNodes!.length + 2);
+});
+
+test("message copies refresh gallery and quick-reply identities and remap every output", async () => {
+  const { duplicateMessage } = await import("../lib/message-editing");
+  const original = structuredClone(flow);
+  original.messageNodes![1].blocks = [
+    {
+      id: "gallery",
+      type: "gallery",
+      cards: [
+        {
+          id: "card",
+          title: "Offer",
+          subtitle: "Details",
+          imageUrl: "https://example.com/offer.png",
+          buttons: [
+            { id: "card-button", title: "More", action: "node", url: "" },
+          ],
+        },
+      ],
+    },
+  ];
+  original.graph!.edges.push({
+    id: "card-output",
+    source: "products",
+    sourceHandle: "card-button",
+    target: "help",
+  });
+  const copied = duplicateMessage(original, "products")!;
+  const message = copied.patch.messageNodes!.at(-1)!;
+  const gallery = message.blocks[0];
+  if (gallery.type !== "gallery") throw Error("Expected a copied gallery");
+  assert.notEqual(gallery.id, "gallery");
+  assert.notEqual(gallery.cards[0].id, "card");
+  assert.notEqual(gallery.cards[0].buttons[0].id, "card-button");
+  assert.notEqual(message.quickReplies[0].id, "help");
+  assert.deepEqual(
+    new Set(
+      copied.patch
+        .graph!.edges.filter((edge) => edge.source === message.id)
+        .map((edge) => edge.sourceHandle),
+    ),
+    new Set([gallery.cards[0].buttons[0].id, message.quickReplies[0].id]),
+  );
+  assert.equal(gallery.cards[0].imageUrl, "https://example.com/offer.png");
+});

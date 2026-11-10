@@ -94,9 +94,12 @@ try {
     await page
       .locator(`.react-flow__node[data-id="${nodeIds[title]}"] .node-card`)
       .click();
-    await page
-      .getByRole("button", { name: `Edit ${title}`, exact: true })
-      .click();
+    if (page.viewportSize().width <= 760) {
+      await page
+        .getByRole("button", { name: `Edit ${title}`, exact: true })
+        .click();
+    }
+    await expect(page.locator(".node-inspector")).toBeVisible();
   };
 
   page.setDefaultTimeout(15000);
@@ -146,11 +149,25 @@ try {
   ).toHaveCount(0);
   await expect(page.locator(".node-actions")).toHaveCount(0);
   await page
+    .getByRole("button", { name: "Close node settings", exact: true })
+    .click();
+  await expect(page.locator(".node-inspector")).toHaveCount(0);
+  await page
     .locator('.react-flow__node[data-id="comment-trigger"] .node-card')
     .click();
+  await expect(page.locator(".node-inspector")).toBeVisible();
+  await page
+    .locator('.react-flow__node[data-id="comment-trigger"] .node-card')
+    .hover();
+  await expect(
+    page.getByRole("button", {
+      name: "Duplicate Comment trigger",
+      exact: true,
+    }),
+  ).toBeDisabled();
   await expect(
     page.getByRole("button", { name: "Edit Comment trigger", exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Delete Comment trigger", exact: true }),
   ).toBeDisabled();
@@ -344,8 +361,7 @@ try {
   const publicNode = page.locator(
     '.react-flow__node[data-id="public-response"]',
   );
-  await publicNode.focus();
-  await publicNode.press("Enter");
+  await publicNode.hover();
   await expect(
     page.getByRole("button", { name: "Delete Public response", exact: true }),
   ).toBeVisible();
@@ -1119,6 +1135,89 @@ try {
     modal.getByRole("img", { name: "Products image", exact: true }),
   ).toHaveAttribute("src", "https://example.com/products.png");
   await page.keyboard.press("Escape");
+  // Desktop actions are hover-only for pointer users, even on a selected node.
+  const productNodeId = richDraft.messageNodes[1].id;
+  const productNode = page.locator(
+    `.react-flow__node[data-id="${productNodeId}"]`,
+  );
+  await page
+    .getByRole("button", { name: "Fit flow to screen", exact: true })
+    .click();
+  await productNode.locator(".node-card").hover();
+  const productActions = page.getByRole("group", {
+    name: "Products message actions",
+    exact: true,
+  });
+  await expect(productActions).toBeVisible();
+  await expect(
+    productActions.getByRole("button", {
+      name: "Duplicate Products message",
+      exact: true,
+    }),
+  ).toBeEnabled();
+  await expect(
+    productActions.getByRole("button", {
+      name: "Edit Products message",
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  await productNode.locator(".node-card").click();
+  await expect(page.getByLabel("Message name", { exact: true })).toHaveValue(
+    "Products message",
+  );
+  await page
+    .getByRole("textbox", { name: "Automation name", exact: true })
+    .hover();
+  await expect(productActions).toHaveCount(0);
+  await productNode.locator(".node-card").hover();
+  await productActions
+    .getByRole("button", { name: "Duplicate Products message", exact: true })
+    .click();
+  await expect(page.getByLabel("Message name", { exact: true })).toHaveValue(
+    "Products message (copy)",
+  );
+  await expect(
+    page.getByLabel("Message text", { exact: true }),
+  ).toHaveAttribute("data-value", "Browse our products.");
+  await expect(page.getByLabel("image URL", { exact: true })).toHaveValue(
+    "https://example.com/products.png",
+  );
+  const copySaveResponse = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/automations" &&
+      response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  const savedCopy = await copySaveResponse;
+  assert.equal(savedCopy.status(), 200, await savedCopy.text());
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  const duplicatedDraft = (await backend.rows("automations")).find(
+    (row) => row.data.id === facebookDraft.id,
+  ).data;
+  assert.equal(duplicatedDraft.messageNodes.length, 4);
+  const duplicate = duplicatedDraft.messageNodes.at(-1);
+  assert.notEqual(duplicate.id, productNodeId);
+  assert.notEqual(
+    duplicate.blocks[0].id,
+    richDraft.messageNodes[1].blocks[0].id,
+  );
+  assert.equal(
+    duplicatedDraft.graph.edges.some((edge) => edge.target === duplicate.id),
+    false,
+  );
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Fit flow to screen", exact: true })
+    .click();
+  const copyNode = page.locator(`.react-flow__node[data-id="${duplicate.id}"]`);
+  await copyNode.locator(".node-card").hover();
+  await page
+    .getByRole("button", {
+      name: "Delete Products message (copy)",
+      exact: true,
+    })
+    .click();
+  await expect(copyNode).toHaveCount(0);
   assert.deepEqual(pageErrors, [], "Browser runtime errors");
   await context.close();
   console.log(

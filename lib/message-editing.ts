@@ -77,3 +77,85 @@ export function removeMessage(
     },
   };
 }
+
+export function duplicateMessage(
+  a: Partial<Automation>,
+  sourceId: string,
+): { patch: Partial<Automation>; step: number; id: string } | null {
+  const nodes = messageNodes(a);
+  const source = nodes.find((node) => node.id === sourceId);
+  if (!source || nodes.length >= 50) return null;
+  const duplicate = structuredClone(source);
+  const handles = new Map<string, string>();
+  const copyButtons = (buttons: typeof source.quickReplies) =>
+    buttons.map((button) => {
+      const id = crypto.randomUUID();
+      handles.set(button.id, id);
+      return { ...button, id };
+    });
+  duplicate.id = `message-${crypto.randomUUID()}`;
+  duplicate.name = `${source.name.slice(0, 73)} (copy)`;
+  duplicate.blocks = duplicate.blocks.map((block) => {
+    const id = crypto.randomUUID();
+    if (block.type === "text")
+      return { ...block, id, buttons: copyButtons(block.buttons) };
+    if (block.type === "card" || block.type === "gallery")
+      return {
+        ...block,
+        id,
+        cards: block.cards.map((card) => ({
+          ...card,
+          id: crypto.randomUUID(),
+          buttons: copyButtons(card.buttons),
+        })),
+      };
+    return { ...block, id };
+  });
+  duplicate.quickReplies = copyButtons(duplicate.quickReplies);
+  const flow = commentFlow(a);
+  const originalPosition = flow.nodes.find((node) => node.id === sourceId)!;
+  const position = {
+    x: Math.min(9700, originalPosition.x + 340),
+    y: Math.min(9700, originalPosition.y + 80),
+  };
+  // Try nearby free positions for repeated copies without an unbounded search.
+  for (let attempt = 0; attempt <= flow.nodes.length; attempt++) {
+    if (
+      !flow.nodes.some(
+        (node) =>
+          Math.abs(node.x - position.x) < 280 &&
+          Math.abs(node.y - position.y) < 240,
+      )
+    )
+      break;
+    position.y = position.y > 9420 ? -4500 : position.y + 280;
+  }
+  const positions = Object.fromEntries(
+    flow.nodes.map((node) => [node.id, { x: node.x, y: node.y }]),
+  );
+  const copiedEdges = flow.edges
+    .filter((edge) => edge.source === sourceId)
+    .map((edge) => {
+      const sourceHandle =
+        handles.get(edge.sourceHandle || "") ||
+        (edge.sourceHandle === "response" ? "next" : edge.sourceHandle);
+      return {
+        id: `${duplicate.id}:${sourceHandle}`,
+        source: duplicate.id,
+        sourceHandle,
+        target: edge.target,
+      };
+    });
+  return {
+    id: duplicate.id,
+    step: nodes.length + 2,
+    patch: {
+      messageNodes: [...nodes, duplicate],
+      graph: {
+        version: 1,
+        positions: { ...positions, [duplicate.id]: position },
+        edges: [...flow.edges, ...copiedEdges],
+      },
+    },
+  };
+}

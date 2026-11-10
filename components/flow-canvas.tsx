@@ -27,6 +27,7 @@ import { commentFlow } from "@/lib/flow";
 import { Icon } from "./icons";
 import { PlatformIcon } from "./shared";
 import VariableText from "./variable-text";
+import { useMobileNodeEditor } from "./node-inspector";
 
 type FlowNode = Node<
   {
@@ -40,6 +41,11 @@ type FlowNode = Node<
     connected: boolean;
     keywords: string[];
     variants: number;
+    mobile: boolean;
+    keyboardFocused: boolean;
+    onDuplicate: () => void;
+    canDuplicate: boolean;
+    duplicateHint: string;
     onEdit: () => void;
     onDelete: () => void;
     canDelete: boolean;
@@ -53,6 +59,22 @@ const AutomationNode = memo(function AutomationNode({
   selected,
   dragging,
 }: NodeProps<FlowNode>) {
+  const [hovered, setHovered] = useState(false);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showActions = () => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    setHovered(true);
+  };
+  const hideActions = () => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = setTimeout(() => setHovered(false), 150);
+  };
+  useEffect(
+    () => () => {
+      if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    },
+    [],
+  );
   const updateInternals = useUpdateNodeInternals();
   const handles = data.outputs.map((o) => o.id).join(":");
   const previousHandles = useRef(handles);
@@ -64,26 +86,35 @@ const AutomationNode = memo(function AutomationNode({
   }, [id, handles, updateInternals]);
   return (
     <article
+      onPointerEnter={showActions}
+      onPointerLeave={hideActions}
       className={`automation-node ${data.kind} ${selected ? "is-selected" : ""} ${!data.connected ? "is-disconnected" : ""}`}
     >
       <NodeToolbar
-        isVisible={selected && !dragging}
+        isVisible={
+          !dragging &&
+          (data.mobile ? !!selected : hovered || data.keyboardFocused)
+        }
         position={Position.Top}
         offset={12}
         className="node-actions nodrag nopan"
         role="group"
         aria-label={`${data.title} actions`}
+        data-node-id={id}
+        onPointerEnter={showActions}
+        onPointerLeave={hideActions}
         onClick={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}
       >
         <button
           type="button"
           className="icon-button"
-          aria-label={`Edit ${data.title}`}
-          title={`Edit ${data.title}`}
-          onClick={data.onEdit}
+          aria-label={`${data.mobile ? "Edit" : "Duplicate"} ${data.title}`}
+          title={data.mobile ? `Edit ${data.title}` : data.duplicateHint}
+          disabled={!data.mobile && !data.canDuplicate}
+          onClick={data.mobile ? data.onEdit : data.onDuplicate}
         >
-          <Icon name="edit" size={18} />
+          <Icon name={data.mobile ? "edit" : "copy"} size={18} />
         </button>
         <button
           type="button"
@@ -207,6 +238,7 @@ type Props = {
   onRemovePublic: () => void;
   onAddMessage: (source?: string, handle?: string) => void;
   onRemoveMessage: (id: string) => void;
+  onDuplicateMessage: (id: string) => string | undefined;
 };
 export default function FlowCanvas(props: Props) {
   return (
@@ -226,7 +258,12 @@ function Canvas({
   onRemovePublic,
   onAddMessage,
   onRemoveMessage,
+  onDuplicateMessage,
 }: Props) {
+  const mobile = useMobileNodeEditor();
+  const [keyboardFocusedNode, setKeyboardFocusedNode] = useState<string | null>(
+    null,
+  );
   const [adding, setAdding] = useState(false),
     [selectedEdge, setSelectedEdge] = useState<string | null>(null),
     [selectedNode, setSelectedNode] = useState<string | null>(null),
@@ -284,6 +321,22 @@ function Canvas({
         draggable: !readOnly,
         ariaLabel: n.label,
         data: {
+          mobile,
+          keyboardFocused: keyboardFocusedNode === n.id,
+          canDuplicate:
+            !readOnly && n.kind === "dm" && messageNodes(a).length < 50,
+          duplicateHint: readOnly
+            ? "Published content is read-only"
+            : n.kind !== "dm"
+              ? "Only message nodes can be duplicated"
+              : messageNodes(a).length >= 50
+                ? "A flow can contain up to 50 messages"
+                : "Duplicate message",
+          onDuplicate: () => {
+            if (readOnly) return;
+            const id = onDuplicateMessage(n.id);
+            if (id) setSelectedNode(id);
+          },
           outputs:
             n.kind !== "dm"
               ? []
@@ -369,6 +422,9 @@ function Canvas({
       onRemovePublic,
       onAddMessage,
       onRemoveMessage,
+      onDuplicateMessage,
+      mobile,
+      keyboardFocusedNode,
     ],
   );
   const [nodes, setNodes] = useState<FlowNode[]>(flowNodes);
@@ -504,6 +560,41 @@ function Canvas({
   return (
     <section
       ref={workspace}
+      onFocusCapture={(event) => {
+        const target = event.target as HTMLElement;
+        const node = target.closest<HTMLElement>(".react-flow__node");
+        const toolbar = target.closest<HTMLElement>(".node-actions");
+        setKeyboardFocusedNode(
+          target.matches(":focus-visible")
+            ? node?.dataset.id || toolbar?.dataset.nodeId || null
+            : null,
+        );
+      }}
+      onBlurCapture={(event) => {
+        if (
+          !event.currentTarget.contains(
+            event.relatedTarget as HTMLElement | null,
+          )
+        )
+          setKeyboardFocusedNode(null);
+      }}
+      onKeyDownCapture={(event) => {
+        const target = event.target as HTMLElement;
+        if (
+          !mobile &&
+          event.key === "Enter" &&
+          target.classList.contains("react-flow__node")
+        ) {
+          const node = flowNodes.find((item) => item.id === target.dataset.id);
+          if (node) {
+            event.preventDefault();
+            event.stopPropagation();
+            setSelectedNode(node.id);
+            setSelectedEdge(null);
+            node.data.onEdit();
+          }
+        }
+      }}
       onPointerDownCapture={() => {
         interacting.current = true;
       }}
@@ -579,9 +670,14 @@ function Canvas({
         edges={edges}
         nodeTypes={nodeTypes}
         onNodesChange={changeNodes}
-        onNodeClick={(_, node) => {
+        onNodeClick={(event, node) => {
           setSelectedEdge(null);
           setSelectedNode(node.id);
+          if (
+            !mobile &&
+            !(event.target as Element).closest(".react-flow__handle")
+          )
+            node.data.onEdit();
         }}
         onNodeContextMenu={(event) => event.preventDefault()}
         onPaneClick={() => {

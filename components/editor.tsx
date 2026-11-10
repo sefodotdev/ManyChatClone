@@ -35,7 +35,11 @@ import ChannelAvatar from "./channel-avatar";
 import MessageComposer from "./message-composer";
 import VariableTextarea from "./variable-textarea";
 import { messageNodes, nodeSummary, nodeButtons } from "@/lib/message-content";
-import { addMessage, removeMessage } from "@/lib/message-editing";
+import {
+  addMessage,
+  removeMessage,
+  duplicateMessage,
+} from "@/lib/message-editing";
 import ConversationPreview from "./conversation-preview";
 export const newAutomation = commentDraft;
 export default function Editor({
@@ -648,6 +652,13 @@ export default function Editor({
               const { patch, step } = addMessage(form, source, handle);
               update(patch);
               selectNode(step);
+            }}
+            onDuplicateMessage={(id) => {
+              const copy = duplicateMessage(form, id);
+              if (!copy) return;
+              update(copy.patch);
+              selectNode(copy.step);
+              return copy.id;
             }}
             onRemoveMessage={(id) => {
               update(removeMessage(form, id));
