@@ -1,0 +1,14 @@
+# Automation canvas nodes
+
+Use `CanvasNodeFrame` from `components/canvas-node.tsx` for every new canvas step. `CanvasMessageContent` renders the supported message blocks. The shared `.automation-node` rules and `--canvas-*` tokens in `app/globals.css` define the default theme for both existing and future nodes.
+
+- The white frame is 326px wide with 20px corners, a subtle lower shadow, and a channel logo beside a small channel label and the step name.
+- Content uses pale gray bubbles with 14px corners. Show the complete message, including line breaks and RTL text. Canvas variable labels are orange as in the reference; editable fields retain their blue atomic variable chips and serialized placeholders.
+- Message buttons appear as white rows inside their content bubble. Each branch has a circular connection port at the right. Subscription content uses a pale lavender block with its own Get updates port.
+- Next Step sits at the bottom right with its connector on the frame edge. Do not restore the old divided header, separate blue output rows, plus icons, or connection-status strip.
+- Keep desktop single-click editing, hover Duplicate/Delete, keyboard access, dragging, and mobile select-then-Edit behavior.
+- Connection lines have no visible text labels or selection banner. Use the shared `CanvasConnection` edge renderer: float Delete above the cursor's current position with an 8px gap, keeping the anchor steady while moving onto the button. Keyboard focus uses the edge midpoint; mobile selection uses the tap position. Edge controls keep a usable size when the canvas zooms; published revisions expose no delete control.
+
+`nodeOutputs` is the shared projection of valid button, subscription, and default outputs. Ports retain these IDs through rendering, reordering, saving, and delivery. Clicking a dot or dropping a connector onto empty canvas opens the next-step picker. Cancel changes no records; choosing a message creates or replaces that output's connection. Existing-message choices exclude invalid targets and cycles.
+
+An initial private reply waits for a contact response. Interactive messages without a collection keep their buttons available, with Next Step serving as a fallback after a contact reply. A subscription advances only after a verified subscription event, using its opt-in output or its Next Step fallback. A normal reply does not grant consent. Noninteractive message continuations retain their existing automatic behavior. Preview simulation never records real consent or sends messages.

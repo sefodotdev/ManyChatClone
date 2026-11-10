@@ -1,6 +1,11 @@
 import { z } from "zod";
 import type { Automation } from "./types";
-import { contentIssue, messageNodes, nodeButtons } from "./message-content";
+import {
+  contentIssue,
+  messageNodes,
+  nodeButtons,
+  nodeOutputs,
+} from "./message-content";
 export const commentNodeIds = [
   "comment-trigger",
   "public-response",
@@ -103,21 +108,7 @@ export function commentGraphIssue(a: Partial<Automation>): string | null {
     )
       return "Remove connections to missing or initial messages.";
     const handle = edge.sourceHandle;
-    const button =
-      source &&
-      nodeButtons(source).find((b) => b.id === handle && b.action === "node");
-    const canNext =
-      source.id !== "private-reply" &&
-      !nodeButtons(source).some((b) => b.action === "node");
-    if (
-      !button &&
-      !(handle === "next" && canNext) &&
-      !(
-        handle === "response" &&
-        source.id === "private-reply" &&
-        !nodeButtons(source).some((b) => b.action === "node")
-      )
-    )
+    if (!nodeOutputs(source).some((output) => output.id === handle))
       return "Connect a message from a valid button or next-step output.";
   }
   for (const node of nodes)

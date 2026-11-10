@@ -53,6 +53,7 @@ export default function Studio({
     [mobile, setMobile] = useState(false),
     [help, setHelp] = useState(false),
     [switcher, setSwitcher] = useState(false),
+    [resolvedFlowId, setResolvedFlowId] = useState<string | null>(null),
     [toast, setToast] = useState(""),
     [error, setError] = useState("");
   const workspaceDisclosure = useRef<HTMLDivElement>(null),
@@ -66,6 +67,48 @@ export default function Studio({
     flowId = module === "automation" ? route[1] : undefined,
     settingsTab = module === "settings" ? route[1] || "general" : "",
     onboarding = route[2] === "connect" ? (route[3] as Platform) : undefined;
+  const draft =
+    flowId && flowId !== "new"
+      ? data.automations.find(
+          (automation) => automation.id === flowId && !automation.deletedAt,
+        )
+      : undefined;
+  const loadingFlow =
+    !!data.setup.authenticated &&
+    !!flowId &&
+    flowId !== "new" &&
+    !draft &&
+    resolvedFlowId !== flowId;
+  useEffect(() => {
+    if (!loadingFlow || !flowId) return;
+    let active = true;
+    // History restoration can reuse a server-rendered list from before this draft
+    // existed. Resolve the record through its authorized API before calling it missing.
+    api<{ automation: Automation }>(
+      `/api/automations?id=${encodeURIComponent(flowId)}`,
+    )
+      .then(({ automation }) => {
+        if (active)
+          setData((current) => ({
+            ...current,
+            automations: [
+              automation,
+              ...current.automations.filter(
+                (item) => item.id !== automation.id,
+              ),
+            ],
+          }));
+      })
+      .catch(() => {
+        /* The existing unavailable state handles missing or inaccessible records. */
+      })
+      .finally(() => {
+        if (active) setResolvedFlowId(flowId);
+      });
+    return () => {
+      active = false;
+    };
+  }, [flowId, loadingFlow]);
   useEffect(() => {
     try {
       const stored = localStorage.getItem(
@@ -198,7 +241,11 @@ export default function Studio({
         ? { ...currentHistory.current, present: result }
         : null;
       dirty.current = false;
-      router.replace(`/automation/${result.id}`);
+      // The first autosave must update the address without remounting the editor:
+      // a server navigation could replace edits made while that save was in flight.
+      if (quiet)
+        window.history.replaceState(null, "", `/automation/${result.id}`);
+      else router.replace(`/automation/${result.id}`);
     }
     if (!quiet)
       notify(
@@ -213,10 +260,6 @@ export default function Studio({
     return result;
   }
   if (!data.setup.authenticated) return <WorkspaceLogin setup={data.setup} />;
-  const draft =
-    flowId && flowId !== "new"
-      ? data.automations.find((a) => a.id === flowId && !a.deletedAt)
-      : undefined;
   const template = recipeDraft(q.get("recipe"));
   const editingAutomation = !!flowId && (flowId === "new" || !!draft);
   const heading = flowId
@@ -513,6 +556,10 @@ export default function Studio({
               timezone={settings.timezone}
               onDirty={markDirty}
             />
+          ) : module === "automation" && flowId && loadingFlow ? (
+            <section className="empty-state" aria-live="polite">
+              <p>Loading automation…</p>
+            </section>
           ) : module === "automation" && flowId ? (
             <section className="empty-state">
               <h1>Automation unavailable</h1>

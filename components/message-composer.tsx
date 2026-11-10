@@ -4,7 +4,7 @@ import type { Automation } from "@/lib/types";
 import {
   branchTarget,
   messageNodes,
-  nodeButtons,
+  nodeOutputs,
   type ContentBlock,
   type MessageButton,
   type MessageCard,
@@ -82,19 +82,13 @@ export default function MessageComposer({
     node = nodes.find((n) => n.id === nodeId) || nodes[0];
   const root = node.id === "private-reply";
   function change(next: MessageNode) {
-    const oldButtons = new Set(nodeButtons(node).map((b) => b.id)),
-      newButtons = new Set(
-        nodeButtons(next)
-          .filter((b) => b.action === "node")
-          .map((b) => b.id),
-      );
+    const validOutputs = new Set(nodeOutputs(next).map((output) => output.id));
     const graph = commentFlow(a);
     const edges = graph.edges.filter(
       (e) =>
         e.source !== node.id ||
         !e.sourceHandle ||
-        ((!oldButtons.has(e.sourceHandle) || newButtons.has(e.sourceHandle)) &&
-          !(newButtons.size && ["next", "response"].includes(e.sourceHandle))),
+        validOutputs.has(e.sourceHandle),
     );
     onChange({
       messageNodes: nodes.map((n) => (n.id === node.id ? next : n)),
@@ -351,6 +345,7 @@ export default function MessageComposer({
                 Requires Meta marketing-message approval and server activation.
                 Consent is saved only after Meta confirms the person opted in.
               </p>
+              {target("optin", "After subscription")}
             </>
           )}
           {block.type === "delay" && (
@@ -537,15 +532,14 @@ export default function MessageComposer({
             ))}
         </div>
       )}
-      {!nodeButtons(node).some((b) => b.action === "node") &&
-        target(
-          root ? "response" : "next",
-          root
-            ? "After contact replies"
-            : node.blocks.some((b) => b.type === "collection")
-              ? "After valid answer"
-              : "Next step",
-        )}
+      {target(
+        root ? "response" : "next",
+        root
+          ? "After contact replies"
+          : node.blocks.some((b) => b.type === "collection")
+            ? "After valid answer"
+            : "Next step",
+      )}
       <label className="field-label" htmlFor="fallback">
         First-name fallback
       </label>

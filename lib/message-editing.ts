@@ -36,6 +36,7 @@ export function addMessage(
   a: Partial<Automation>,
   source?: string,
   handle?: string,
+  position?: { x: number; y: number },
 ): { patch: Partial<Automation>; step: number } {
   const nodes = messageNodes(a),
     id = `message-${crypto.randomUUID()}`;
@@ -53,10 +54,33 @@ export function addMessage(
     quickReplies: [],
   };
   const updated = { ...a, messageNodes: [...nodes, node] };
+  const connection =
+    source && handle ? connectMessage(updated, source, handle, id) : {};
+  if (position) {
+    const graph = connection.graph || commentFlow(updated);
+    connection.graph = {
+      version: 1,
+      edges: graph.edges,
+      positions: {
+        ...(connection.graph?.positions ||
+          a.graph?.positions ||
+          Object.fromEntries(
+            commentFlow(a).nodes.map((node) => [
+              node.id,
+              { x: node.x, y: node.y },
+            ]),
+          )),
+        [id]: {
+          x: Math.max(-5000, Math.min(10000, position.x)),
+          y: Math.max(-5000, Math.min(10000, position.y)),
+        },
+      },
+    };
+  }
   return {
     patch: {
       messageNodes: updated.messageNodes,
-      ...(source && handle ? connectMessage(updated, source, handle, id) : {}),
+      ...connection,
     },
     step: nodes.length + 2,
   };

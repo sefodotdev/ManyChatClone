@@ -8,6 +8,7 @@ import {
 import { commentGraphIssue } from "../lib/comment-graph";
 import {
   contentMessage,
+  nodeOutputs,
   collectionValue,
   type MessageNode,
 } from "../lib/message-content";
@@ -424,5 +425,93 @@ test("reordering buttons preserves identities and outgoing branches", () => {
   assert.equal(
     reordered.graph?.edges.find((edge) => edge.sourceHandle === "shop")?.target,
     "products",
+  );
+});
+
+test("node outputs keep independent buttons, subscription and Next Step branches", () => {
+  const message: MessageNode = {
+    ...nodes[1],
+    blocks: [
+      {
+        id: "offer",
+        type: "text",
+        text: "Our offers",
+        buttons: [{ id: "shop", title: "Shop", action: "node", url: "" }],
+      },
+      {
+        id: "subscribe",
+        type: "messenger_list",
+        title: "Subscribe",
+        imageUrl: "https://example.com/image.png",
+        timezone: "UTC",
+      },
+    ],
+    quickReplies: [],
+  };
+  assert.deepEqual(
+    nodeOutputs(message).map((output) => output.id),
+    ["shop", "optin", "next"],
+  );
+  const draft = {
+    ...flow,
+    messageNodes: [nodes[0], message, nodes[2]],
+    graph: {
+      ...flow.graph!,
+      edges: [
+        { id: "root", source: "comment-trigger", target: "private-reply" },
+        {
+          id: "shop-root",
+          source: "private-reply",
+          sourceHandle: "shop",
+          target: "products",
+        },
+        ...["shop", "optin", "next"].map((handle) => ({
+          id: handle,
+          source: "products",
+          sourceHandle: handle,
+          target: "help",
+        })),
+      ],
+    },
+  };
+  assert.equal(automationSchema.safeParse(draft).success, true);
+  assert.equal(commentGraphIssue(draft), null);
+  assert.equal(
+    commentGraphIssue({
+      ...draft,
+      graph: {
+        ...draft.graph,
+        edges: [
+          ...draft.graph.edges,
+          {
+            id: "bad",
+            source: "help",
+            sourceHandle: "optin",
+            target: "products",
+          },
+        ],
+      },
+    }),
+    "Connect a message from a valid button or next-step output.",
+  );
+});
+
+test("creating a node at a connector drop preserves existing branches and clamps its position", () => {
+  const result = addMessage(flow, "products", "next", { x: 12000, y: -6000 });
+  const added = result.patch.messageNodes!.at(-1)!;
+  assert.deepEqual(result.patch.graph!.positions[added.id], {
+    x: 10000,
+    y: -5000,
+  });
+  assert.ok(
+    result.patch.graph!.edges.some(
+      (edge) => edge.sourceHandle === "help" && edge.target === "help",
+    ),
+  );
+  assert.equal(
+    result.patch.graph!.edges.find(
+      (edge) => edge.source === "products" && edge.sourceHandle === "next",
+    )?.target,
+    added.id,
   );
 });

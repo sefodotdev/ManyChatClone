@@ -161,8 +161,13 @@ export default function Editor({
       (draft) => !!draft.value.trim() || draft.editing !== null,
     );
   const recoveryKeywords = useRef<Record<string, KeywordDraft>>({});
+  const previousStorageKey = useRef(draftStorageKey);
   useEffect(() => {
     try {
+      if (previousStorageKey.current !== draftStorageKey) {
+        sessionStorage.removeItem(previousStorageKey.current);
+        previousStorageKey.current = draftStorageKey;
+      }
       const stored = sessionStorage.getItem(draftStorageKey);
       if (stored) {
         const parsed = JSON.parse(stored);
@@ -891,8 +896,13 @@ export default function Editor({
             onSelect={selectNode}
             onDeselect={deselectNode}
             onGraphChange={changeGraph}
-            onAddMessage={(source, handle) => {
-              const { patch, step } = addMessage(form, source, handle);
+            onAddMessage={(source, handle, position) => {
+              const { patch, step } = addMessage(
+                form,
+                source,
+                handle,
+                position,
+              );
               update(patch);
               selectNode(step);
             }}

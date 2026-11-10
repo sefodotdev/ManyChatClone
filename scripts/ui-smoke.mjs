@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { testBackend } from "./test-backend.mjs";
 import { chromium, expect } from "@playwright/test";
@@ -102,6 +102,14 @@ try {
     await expect(page.locator(".node-inspector")).toBeVisible();
   };
 
+  const connectionPoint = async (edge, fraction = 0.5) =>
+    edge.locator(".react-flow__edge-path").evaluate((path, fraction) => {
+      const point = path.getPointAtLength(path.getTotalLength() * fraction);
+      const screen = new DOMPoint(point.x, point.y).matrixTransform(
+        path.getScreenCTM(),
+      );
+      return { x: screen.x, y: screen.y };
+    }, fraction);
   const toolbarAction = async (name, role = "menuitem") => {
     await page
       .getByRole("button", { name: "More automation actions", exact: true })
@@ -153,6 +161,31 @@ try {
   await modal.getByRole("textbox", { name: "Folder name" }).fill("Launch");
   await modal.getByRole("button", { name: "Save folder" }).click();
   await expect(modal).not.toBeVisible();
+  let releaseFirstDraft;
+  const firstDraftGate = new Promise((resolve) => {
+    releaseFirstDraft = resolve;
+  });
+  let heldFirstDraft = false;
+  const holdFirstDraft = async (route) => {
+    if (
+      route.request().method() === "POST" &&
+      !route.request().postDataJSON().id &&
+      route.request().postDataJSON().intent === "save" &&
+      !heldFirstDraft
+    ) {
+      heldFirstDraft = true;
+      await firstDraftGate;
+    }
+    await route.fallback();
+  };
+  await page.route("**/api/automations", holdFirstDraft);
+  const firstDraftRequest = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/automations" &&
+      !request.postDataJSON().id &&
+      request.postDataJSON().intent === "save",
+  );
   await page
     .getByRole("button", { name: "New automation", exact: true })
     .click();
@@ -221,6 +254,7 @@ try {
   await modal.getByRole("button", { name: "Close dialog" }).click();
   assert.equal((await backend.rows("jobs")).length, 0);
   assert.equal((await backend.rows("contacts")).length, 0);
+  await firstDraftRequest;
   await page.getByRole("button", { name: "Add step", exact: true }).click();
   await page
     .locator(".node-palette")
@@ -230,6 +264,23 @@ try {
   await page
     .getByRole("textbox", { name: "Reply variant 1", exact: true })
     .fill("First public variant");
+  releaseFirstDraft();
+  await expect(page).toHaveURL(/\/automation\/[0-9a-f-]{36}$/);
+  await expect(
+    page.getByRole("textbox", { name: "Reply variant 1", exact: true }),
+  ).toHaveAttribute("data-value", "First public variant");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          Object.keys(sessionStorage).filter(
+            (key) => key.startsWith("comment-studio:") && key.endsWith(":new"),
+          ).length,
+      ),
+    )
+    .toBe(0);
+  await page.unroute("**/api/automations", holdFirstDraft);
+
   await page
     .getByRole("button", { name: "Add reply variant", exact: true })
     .click();
@@ -261,6 +312,7 @@ try {
   await page.mouse.move(nodeBox.x + 110, nodeBox.y + 52, { steps: 10 });
   await page.mouse.up();
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/automation\/[0-9a-f-]{36}$/);
   const flowUrl = page.url();
   const moved = JSON.parse(
@@ -293,7 +345,73 @@ try {
   const privateEdge = page.locator(
     '.react-flow__edge[data-id="comment-trigger:private-reply"]',
   );
+  await expect(page.locator(".react-flow__edge-text")).toHaveCount(0);
+  await expect(page.locator(".connection-tools")).toHaveCount(0);
+  const privateDelete = page.locator(
+    '.connection-delete-toolbar[data-edge-id="comment-trigger:private-reply"]',
+  );
+  await page
+    .getByRole("textbox", { name: "Automation name", exact: true })
+    .hover();
+  await expect(privateDelete).toHaveCount(0);
+  const privatePoint = await connectionPoint(privateEdge, 0.75);
+  await page.mouse.move(privatePoint.x, privatePoint.y);
+  await expect(
+    privateDelete.getByRole("button", { name: /^Delete connection/ }),
+  ).toBeVisible();
+  const floatingDelete = privateDelete.getByRole("button", {
+    name: /^Delete connection/,
+  });
+  const floatingBounds = await floatingDelete.boundingBox();
+  assert.ok(
+    Math.abs(floatingBounds.x + floatingBounds.width / 2 - privatePoint.x) <= 2,
+  );
+  assert.ok(
+    Math.abs(floatingBounds.y + floatingBounds.height + 24 - privatePoint.y) <=
+      2,
+  );
+  const movedPoint = await connectionPoint(privateEdge, 0.5);
+  await page.mouse.move(movedPoint.x, movedPoint.y);
+  await expect
+    .poll(async () => {
+      const bounds = await floatingDelete.boundingBox();
+      return Math.abs(bounds.x + bounds.width / 2 - privatePoint.x);
+    })
+    .toBeLessThanOrEqual(2);
+  // Passing onto the button preserves the same hover anchor, including on return.
+  await floatingDelete.hover();
+  const buttonHoverBounds = await floatingDelete.boundingBox();
+  assert.ok(Math.abs(buttonHoverBounds.x - floatingBounds.x) <= 2);
+  await page.mouse.move(movedPoint.x, movedPoint.y);
+  const returnedBounds = await floatingDelete.boundingBox();
+  assert.ok(Math.abs(returnedBounds.x - floatingBounds.x) <= 2);
+  await page
+    .getByRole("textbox", { name: "Automation name", exact: true })
+    .hover();
+  await expect(privateDelete).toHaveCount(0);
+  await page.mouse.move(movedPoint.x, movedPoint.y);
+  await expect(floatingDelete).toBeVisible();
+  const reenteredBounds = await floatingDelete.boundingBox();
+  assert.ok(
+    Math.abs(reenteredBounds.x + reenteredBounds.width / 2 - movedPoint.x) <= 2,
+  );
+  assert.ok(
+    Math.abs(reenteredBounds.y + reenteredBounds.height + 24 - movedPoint.y) <=
+      2,
+  );
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(process.env.UI_ARTIFACT_DIR, "connection-delete-desktop.png"),
+    });
+  await page
+    .getByRole("textbox", { name: "Automation name", exact: true })
+    .hover();
+  await expect(privateDelete).toHaveCount(0);
+  await page.keyboard.press("Tab");
   await privateEdge.focus();
+  await expect(
+    privateDelete.getByRole("button", { name: /^Delete connection/ }),
+  ).toBeVisible();
   await privateEdge.press("Enter");
   await privateEdge.press("Delete");
   await expect(
@@ -515,6 +633,11 @@ try {
   await expect(page.locator(".automation-node.dm .node-message")).toHaveText(
     before.published.dm,
   );
+  const readOnlyPoint = await connectionPoint(
+    page.locator('.react-flow__edge[data-id="comment-trigger:private-reply"]'),
+  );
+  await page.mouse.move(readOnlyPoint.x, readOnlyPoint.y);
+  await expect(page.locator(".connection-delete-toolbar")).toHaveCount(0);
   await toolbarAction("Edit draft");
   const priorZoom = Number(
     (await page.locator(".canvas-zoom>span").innerText()).replace("%", ""),
@@ -1049,7 +1172,7 @@ try {
   await expect(canvasVariable).toHaveText("First Name");
   await expect(canvasVariable).toHaveCSS(
     "background-color",
-    "rgb(8, 104, 215)",
+    "rgb(255, 138, 0)",
   );
   await expect(canvasVariable).toHaveCSS("color", "rgb(255, 255, 255)");
   await privateText.press("End");
@@ -1553,6 +1676,323 @@ try {
   ).data;
   assert.equal(trashed.status, "paused");
   assert.ok(trashed.deletedAt);
+  // Reference-theme fixture: no provider requests or live activation.
+  const themeId = randomUUID();
+  const themeText =
+    "🌐{{first_name}} إزيك يا\nدلوقتي تقدر تنضم لعيلة عطور وتكون من أول\nالناس اللي يوصلهم:\n\n💥 العروض الحصرية\n🌟 المنتجات الجديدة قبل أي حد\n🎁 مفاجآت وخصومات مخصوص ليك\n\nكل اللي عليك إنك تضغط على Get Updates\nاللي تحت وتبقى واحد مننا في عالم عطور ✨";
+  const themeSource = (await backend.rows("automations")).find(
+    (row) => row.data.id === originalId,
+  );
+  const theme = {
+    ...themeSource.data,
+    id: themeId,
+    name: "Reference node theme",
+    status: "draft",
+    published: undefined,
+    publishedAt: undefined,
+    publishedRevisionId: undefined,
+    messageNodes: [
+      {
+        id: "private-reply",
+        name: "Welcome",
+        blocks: [{ id: "welcome", type: "text", text: "Welcome", buttons: [] }],
+        quickReplies: [],
+      },
+      {
+        id: "reference-message",
+        name: "Send Message",
+        blocks: [
+          {
+            id: "reference-text",
+            type: "text",
+            text: themeText,
+            buttons: [
+              {
+                id: "reference-button",
+                title: "New Button #1",
+                action: "node",
+                url: "",
+              },
+            ],
+          },
+          {
+            id: "reference-subscription",
+            type: "messenger_list",
+            title: "Subscribe to our updates",
+            imageUrl: "https://example.com/widget.png",
+            timezone: "UTC",
+          },
+        ],
+        quickReplies: [],
+      },
+      {
+        id: "reference-followup",
+        name: "Follow-up",
+        blocks: [
+          { id: "follow-up", type: "text", text: "Thank you", buttons: [] },
+        ],
+        quickReplies: [],
+      },
+    ],
+    graph: {
+      version: 1,
+      positions: {
+        "comment-trigger": { x: 30, y: 160 },
+        "private-reply": { x: 410, y: 160 },
+        "reference-message": { x: 810, y: 60 },
+        "reference-followup": { x: 1220, y: 200 },
+      },
+      edges: [
+        { id: "entry", source: "comment-trigger", target: "private-reply" },
+        {
+          id: "welcome-next",
+          source: "private-reply",
+          sourceHandle: "response",
+          target: "reference-message",
+        },
+        ...["reference-button", "optin", "next"].map((handle) => ({
+          id: `reference:${handle}`,
+          source: "reference-message",
+          sourceHandle: handle,
+          target: "reference-followup",
+        })),
+      ],
+    },
+  };
+  await backend.seed("automations", [
+    { id: themeId, workspace: themeSource.workspace, data: theme },
+  ]);
+  await page.goto(`${origin}/automation/${themeId}`);
+  await page
+    .getByRole("button", { name: "Close node settings", exact: true })
+    .click();
+  const referenceNode = page.locator(
+    '.react-flow__node[data-id="reference-message"]',
+  );
+  await expect(referenceNode.locator(".node-heading small")).toHaveText(
+    "Facebook",
+  );
+  await expect(referenceNode.locator(".node-heading strong")).toHaveText(
+    "Send Message",
+  );
+  await expect(referenceNode.locator(".automation-node")).toHaveCSS(
+    "width",
+    "326px",
+  );
+  await expect(referenceNode.locator(".automation-node")).toHaveCSS(
+    "border-radius",
+    "20px",
+  );
+  await expect(referenceNode.locator(".canvas-text-block")).toHaveCSS(
+    "background-color",
+    "rgb(245, 245, 245)",
+  );
+  await expect(referenceNode.locator(".node-message")).toContainText(
+    "Get Updates",
+  );
+  await expect(referenceNode.locator(".variable-chip")).toHaveCSS(
+    "background-color",
+    "rgb(255, 138, 0)",
+  );
+  await expect(referenceNode.locator(".canvas-subscription")).toContainText(
+    "Subscribe to our updates",
+  );
+  await expect(referenceNode.locator(".node-state-dot")).toHaveCount(0);
+  await expect(referenceNode.locator(".react-flow__handle.source")).toHaveCount(
+    3,
+  );
+  const endDot = referenceNode.locator(
+    '.react-flow__handle[data-handleid="next"]',
+  );
+  await endDot.click();
+  const nextPicker = page.getByRole("dialog", {
+    name: "Choose next step",
+    exact: true,
+  });
+  await expect(nextPicker).toBeVisible();
+  await nextPicker.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.deepEqual(
+    (await backend.rows("automations")).find((row) => row.data.id === themeId)
+      .data.graph,
+    theme.graph,
+  );
+  await endDot.focus();
+  await page.keyboard.press("Enter");
+  await expect(nextPicker).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(endDot).toBeFocused();
+  await expect(nextPicker).toHaveCount(0);
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(
+        process.env.UI_ARTIFACT_DIR,
+        "reference-canvas-nodes-desktop.png",
+      ),
+    });
+  await endDot.click();
+  await nextPicker
+    .getByRole("combobox", { name: "Connect existing message", exact: true })
+    .selectOption("reference-followup");
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  const sourceDot = await referenceNode
+    .locator('.react-flow__handle[data-handleid="reference-button"]')
+    .boundingBox();
+  const flowBounds = await page.locator(".react-flow").boundingBox();
+  const drop = {
+    x: flowBounds.x + 100,
+    y: flowBounds.y + flowBounds.height - 160,
+  };
+  const expectedPosition = await page
+    .locator(".react-flow__viewport")
+    .evaluate((element, point) => {
+      const matrix = new DOMMatrix(getComputedStyle(element).transform);
+      const bounds = document
+        .querySelector(".react-flow")
+        .getBoundingClientRect();
+      return {
+        x: Math.round((point.x - bounds.x - matrix.e) / matrix.a / 16) * 16,
+        y: Math.round((point.y - bounds.y - matrix.f) / matrix.d / 16) * 16,
+      };
+    }, drop);
+  await page.mouse.move(
+    sourceDot.x + sourceDot.width / 2,
+    sourceDot.y + sourceDot.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(drop.x, drop.y, { steps: 20 });
+  await page.mouse.up();
+  await expect(nextPicker).toBeVisible();
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(
+        process.env.UI_ARTIFACT_DIR,
+        "reference-next-step-selector.png",
+      ),
+    });
+  await nextPicker
+    .getByRole("button", { name: "Messenger", exact: true })
+    .click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(5);
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  const connectedTheme = (await backend.rows("automations")).find(
+    (row) => row.data.id === themeId,
+  ).data;
+  const addedNode = connectedTheme.messageNodes.at(-1);
+  assert.equal(
+    connectedTheme.graph.edges.find(
+      (edge) =>
+        edge.source === "reference-message" &&
+        edge.sourceHandle === "reference-button",
+    ).target,
+    addedNode.id,
+  );
+  assert.deepEqual(
+    connectedTheme.graph.positions[addedNode.id],
+    expectedPosition,
+  );
+  assert.equal(
+    connectedTheme.graph.edges.find((edge) => edge.sourceHandle === "optin")
+      .target,
+    "reference-followup",
+  );
+  await expect(
+    page.locator(
+      `.react-flow__node[data-id="${addedNode.id}"] .automation-node`,
+    ),
+  ).toHaveCSS("border-radius", "20px");
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page
+    .getByRole("button", { name: "Fit flow to screen", exact: true })
+    .click();
+  await referenceNode
+    .locator('.react-flow__handle[data-handleid="optin"]')
+    .click();
+  await expect(nextPicker).toBeVisible();
+  const pickerBounds = await nextPicker.boundingBox();
+  assert.ok(pickerBounds.x >= 0 && pickerBounds.x + pickerBounds.width <= 390);
+  await nextPicker.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.locator(".node-inspector")).toHaveCount(0);
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(
+        process.env.UI_ARTIFACT_DIR,
+        "reference-canvas-nodes-mobile.png",
+      ),
+    });
+  await page.reload();
+  await expect(
+    page.locator(`.react-flow__node[data-id="${addedNode.id}"]`),
+  ).toHaveCount(1);
+  // The inline delete action removes only the chosen connection and supports Undo.
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page
+    .getByRole("button", { name: "Fit flow to screen", exact: true })
+    .click();
+  const branchEdgeId = connectedTheme.graph.edges.find(
+    (edge) =>
+      edge.source === "reference-message" &&
+      edge.sourceHandle === "reference-button",
+  ).id;
+  const branchEdge = page.locator(
+    `.react-flow__edge[data-id="${branchEdgeId}"]`,
+  );
+  const branchDelete = page.locator(
+    `.connection-delete-toolbar[data-edge-id="${branchEdgeId}"]`,
+  );
+  const branchPoint = await connectionPoint(branchEdge);
+  await page.mouse.move(branchPoint.x, branchPoint.y);
+  await branchDelete
+    .getByRole("button", { name: /^Delete connection/ })
+    .click();
+  await expect(branchEdge).toHaveCount(0);
+  await expect(page.locator(".react-flow__node")).toHaveCount(5);
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  const removedConnection = (await backend.rows("automations")).find(
+    (row) => row.data.id === themeId,
+  ).data;
+  assert.equal(
+    removedConnection.graph.edges.some((edge) => edge.id === branchEdgeId),
+    false,
+  );
+  assert.equal(
+    removedConnection.graph.edges.filter(
+      (edge) => edge.sourceHandle === "optin",
+    ).length,
+    1,
+  );
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(branchEdge).toHaveCount(1);
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page
+    .getByRole("button", { name: "Fit flow to screen", exact: true })
+    .click();
+  const mobileEdgePoint = await connectionPoint(branchEdge);
+  await page.mouse.click(mobileEdgePoint.x, mobileEdgePoint.y);
+  const mobileDelete = branchDelete.getByRole("button", {
+    name: /^Delete connection/,
+  });
+  await expect(mobileDelete).toBeVisible();
+  const deleteBounds = await mobileDelete.boundingBox();
+  assert.ok(deleteBounds.width >= 44 && deleteBounds.height >= 44);
+  assert.ok(
+    Math.abs(deleteBounds.x + deleteBounds.width / 2 - mobileEdgePoint.x) <= 2,
+  );
+  assert.ok(
+    Math.abs(deleteBounds.y + deleteBounds.height + 24 - mobileEdgePoint.y) <=
+      2,
+  );
+
+  await expect(page.locator(".connection-tools")).toHaveCount(0);
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(process.env.UI_ARTIFACT_DIR, "connection-delete-mobile.png"),
+    });
+  await mobileDelete.click();
+  await expect(branchEdge).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(branchEdge).toHaveCount(1);
   assert.deepEqual(pageErrors, [], "Browser runtime errors");
   await context.close();
   console.log(

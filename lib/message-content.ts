@@ -134,6 +134,25 @@ export function nodeButtons(node: MessageNode): MessageButton[] {
     ...node.quickReplies,
   ];
 }
+export function nodeOutputs(node: MessageNode) {
+  return [
+    ...nodeButtons(node)
+      .filter((button) => button.action === "node")
+      .map((button) => ({
+        id: button.id,
+        title: button.title,
+        kind: "button" as const,
+      })),
+    ...(node.blocks.some((block) => block.type === "messenger_list")
+      ? [{ id: "optin", title: "Get updates", kind: "subscription" as const }]
+      : []),
+    {
+      id: node.id === "private-reply" ? "response" : "next",
+      title: "Next Step",
+      kind: "next" as const,
+    },
+  ];
+}
 export function nodeSummary(node: MessageNode) {
   return node.blocks
     .map((b) =>
@@ -192,7 +211,10 @@ export function contentIssue(a: Partial<Automation>): string | null {
         !["collection", "messenger_list"].includes(node.blocks.at(-1)!.type))
     )
       return "Place one data collection block at the end of a message.";
-    if (collections.length && nodeButtons(node).length)
+    if (
+      collections.some((block) => block.type === "collection") &&
+      nodeButtons(node).length
+    )
       return "Data collection waits for a typed answer; put buttons in a separate message.";
     if (node.blocks.at(-1)?.type === "delay")
       return "Add content after the delay.";

@@ -5,6 +5,7 @@ import {
   branchTarget,
   collectionValue,
   messageNodes,
+  nodeButtons,
   type MessageButton,
 } from "@/lib/message-content";
 import {
@@ -108,6 +109,24 @@ export default function ConversationPreview({
                     <small>
                       Consent is recorded only from a verified Meta opt-in.
                     </small>
+                    {enabled && (
+                      <button
+                        className="button secondary small"
+                        onClick={() => {
+                          setValues({
+                            ...values,
+                            subscription_status: "subscribed",
+                            subscribed: "Simulated subscription",
+                          });
+                          follow(
+                            id,
+                            branchTarget(a, id, "optin") ? "optin" : "next",
+                          );
+                        }}
+                      >
+                        Simulate subscription
+                      </button>
+                    )}
                   </div>
                 )}
                 {b.type === "delay" && (
@@ -193,7 +212,9 @@ export default function ConversationPreview({
                 id,
                 id === "private-reply" ? "response" : "next",
               ) &&
-              !node.blocks.some((b) => b.type === "collection") && (
+              !node.blocks.some(
+                (b) => b.type === "collection" || b.type === "messenger_list",
+              ) && (
                 <button
                   type="button"
                   className="button secondary small"
@@ -201,7 +222,8 @@ export default function ConversationPreview({
                     follow(id, id === "private-reply" ? "response" : "next")
                   }
                 >
-                  {id === "private-reply"
+                  {id === "private-reply" ||
+                  nodeButtons(node).some((button) => button.action === "node")
                     ? "Simulate contact reply"
                     : "Continue to next step"}
                 </button>

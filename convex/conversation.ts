@@ -137,8 +137,18 @@ export async function deliveredNode(
   await s.patch(session, {
     data: { ...d, ready: true, waiting: job.data.collection || null },
   });
-  // Initial private replies always wait for a user response. Collection also waits.
-  if (job.data.nodeId === "private-reply" || job.data.collection) return;
+  // Interactive messages keep their buttons available. Their Next Step is a
+  // fallback after a contact reply; collection continues after a validated answer.
+  const delivered = messageNodes(d.flow).find(
+    (node) => node.id === job.data.nodeId,
+  );
+  if (
+    job.data.nodeId === "private-reply" ||
+    job.data.collection ||
+    (delivered &&
+      nodeButtons(delivered).some((button) => button.action === "node"))
+  )
+    return;
   const target = branchTarget(d.flow, job.data.nodeId, "next");
   if (target)
     await enqueueNode(
@@ -234,7 +244,9 @@ export async function ingestInteraction(
       subscription_status: "subscribed",
       subscribed: d.variables.subscribed || new Date(e.timestamp).toISOString(),
     };
-    target = branchTarget(d.flow, node.id, "next");
+    target =
+      branchTarget(d.flow, node.id, "optin") ||
+      branchTarget(d.flow, node.id, "next");
   } else if (parts) {
     if (
       parts[2] !== node.id ||
@@ -242,6 +254,10 @@ export async function ingestInteraction(
     )
       return;
     target = branchTarget(d.flow, node.id, parts[3]);
+  } else if (d.waiting?.type === "messenger_list") {
+    // A normal message is not consent. Only verified opt-in may continue the
+    // subscription's output or its Next Step fallback.
+    return;
   } else if (d.waiting?.type === "collection") {
     const collection = d.waiting as Extract<
       ContentBlock,
@@ -286,9 +302,14 @@ export async function ingestInteraction(
       node.id,
       node.id === "private-reply" ? "response" : "next",
     );
-  } else if (node.id === "private-reply")
+  } else if (node.id === "private-reply") {
     target = branchTarget(d.flow, node.id, "response");
-  else return;
+    if (!target && nodeButtons(node).some((button) => button.action === "node"))
+      return;
+  } else if (nodeButtons(node).some((button) => button.action === "node")) {
+    target = branchTarget(d.flow, node.id, "next");
+    if (!target) return;
+  } else return;
   const contact = d.contactId
     ? await s.get("contacts", d.contactId, c.workspace)
     : null;

@@ -1219,7 +1219,7 @@ describe("webhook, OAuth and reversible import", () => {
 });
 
 describe("interactive message delivery", () => {
-  async function interactive() {
+  async function interactive(withFallback = false) {
     const { w, draft } = await seed();
     const body = {
       ...draft,
@@ -1311,6 +1311,13 @@ describe("interactive message delivery", () => {
         ],
       },
     };
+    if (withFallback)
+      body.graph.edges.push({
+        id: "fallback",
+        source: "thanks",
+        sourceHandle: "next",
+        target: "media",
+      });
     const published = await save({ ...body, intent: "publish" });
     await t.mutation(internal.delivery.ingest, {
       events: [{ ...event(), firstName: "Jules" }],
@@ -1388,6 +1395,7 @@ describe("interactive message delivery", () => {
     edited.messageNodes[3].blocks[1].url = "https://example.com/edited.png";
     await save({ ...edited, intent: "save" });
     await sent(thanks[0].id);
+    await incoming("small-talk", "Hello again");
     const payload =
       thanks[0].data.message.attachment.payload.buttons[0].payload;
     await incoming("forged", "More", payload, "attacker");
@@ -1409,6 +1417,66 @@ describe("interactive message delivery", () => {
     const final = (await jobs()).find((j) => j.id === media[1].id)!;
     expect(final.due).toBeGreaterThanOrEqual(Date.now() + 2900);
     expect(final.due).toBeLessThanOrEqual(Date.now() + 3100);
+  });
+  it("captures a terminal collection answer without requiring a next node", async () => {
+    const { published } = await interactive();
+    await save({
+      ...published,
+      messageNodes: published.messageNodes.slice(0, 2),
+      graph: { ...published.graph, edges: published.graph.edges.slice(0, 2) },
+      intent: "publish",
+    });
+    await t.mutation(internal.delivery.ingest, {
+      events: [{ ...event(), id: "terminal-comment" }],
+    });
+    const initial = (await jobs()).find(
+      (job) =>
+        job.data.commentId === "terminal-comment" && job.data.action === "dm",
+    )!;
+    await sent(initial.id, "terminal-recipient");
+    await incoming("terminal-reply", "Hi", undefined, "terminal-recipient");
+    const question = (await jobs()).find(
+      (job) =>
+        job.data.sessionId === initial.data.sessionId &&
+        job.data.nodeId === "question",
+    )!;
+    await sent(question.id);
+    await incoming(
+      "terminal-answer",
+      "terminal@example.com",
+      undefined,
+      "terminal-recipient",
+    );
+    expect(
+      (await get("contacts")).items.some(
+        (contact: any) => contact.fields.email === "terminal@example.com",
+      ),
+    ).toBe(true);
+    expect(
+      (await jobs()).filter(
+        (job) => job.data.sessionId === initial.data.sessionId,
+      ),
+    ).toHaveLength(2);
+  });
+  it("keeps buttons available while Next Step waits for a contact reply", async () => {
+    const { first } = await interactive(true);
+    await sent(first.id, "recipient");
+    await incoming("reply", "Hi");
+    const question = (await jobs()).find(
+      (job) => job.data.nodeId === "question",
+    )!;
+    await sent(question.id);
+    await incoming("email", "jules@example.com");
+    const thanks = (await jobs()).find((job) => job.data.nodeId === "thanks")!;
+    await sent(thanks.id);
+    expect(
+      (await jobs()).filter((job) => job.data.nodeId === "media"),
+    ).toHaveLength(0);
+    await incoming("fallback-reply", "Tell me more");
+    await incoming("fallback-reply", "Tell me more");
+    expect(
+      (await jobs()).filter((job) => job.data.nodeId === "media"),
+    ).toHaveLength(2);
   });
   it("stops continuations when paused, outside the response window, or after uncertain content", async () => {
     const { first, published } = await interactive();
@@ -1542,5 +1610,113 @@ describe("interactive message delivery", () => {
     await expect(save({ ...widget, intent: "publish" })).resolves.toMatchObject(
       { status: "active" },
     );
+    widget.messageNodes.push({
+      id: "subscribed",
+      name: "Subscribed",
+      blocks: [
+        {
+          id: "confirmed",
+          type: "text",
+          text: "Thanks for subscribing",
+          buttons: [],
+        },
+      ],
+      quickReplies: [],
+    });
+    widget.graph.edges.push({
+      id: "subscribed",
+      source: "media",
+      sourceHandle: "optin",
+      target: "subscribed",
+    });
+    widget.messageNodes.push({
+      id: "subscription-fallback",
+      name: "Fallback",
+      blocks: [
+        {
+          id: "fallback-text",
+          type: "text",
+          text: "Default continuation",
+          buttons: [],
+        },
+      ],
+      quickReplies: [],
+    });
+    widget.messageNodes[3].blocks.unshift({
+      id: "subscription-intro",
+      type: "text",
+      text: "Choose an offer or subscribe",
+      buttons: [
+        { id: "widget-other", title: "Other offer", action: "node", url: "" },
+      ],
+    });
+    widget.graph.edges.push(
+      {
+        id: "subscription-next",
+        source: "media",
+        sourceHandle: "next",
+        target: "subscription-fallback",
+      },
+      {
+        id: "subscription-other",
+        source: "media",
+        sourceHandle: "widget-other",
+        target: "subscription-fallback",
+      },
+    );
+    const subscribedFlow = await save({ ...widget, intent: "publish" });
+    await t.run(async (ctx) => {
+      const s = new Store(ctx),
+        session = await s.get("message_sessions", first.data.sessionId, w.id);
+      await s.patch(session!, {
+        channelId: "facebook:123",
+        data: {
+          ...session!.data,
+          flow: subscribedFlow,
+          currentNodeId: "media",
+          ready: true,
+          waiting: widget.messageNodes[3].blocks.at(-1),
+        },
+      });
+    });
+    await t.mutation(internal.delivery.interact, {
+      events: [
+        {
+          id: "widget-plain-reply",
+          accountId: "123",
+          platform: "facebook",
+          senderId: "recipient",
+          text: "Hello",
+          timestamp: Date.now(),
+        },
+      ],
+    });
+    expect(
+      (await jobs()).filter((job) =>
+        ["subscription-fallback", "subscribed"].includes(job.data.nodeId),
+      ),
+    ).toHaveLength(0);
+    await t.mutation(internal.delivery.interact, {
+      events: [
+        {
+          id: "widget-confirmed",
+          accountId: "123",
+          platform: "facebook",
+          senderId: "recipient",
+          text: "",
+          timestamp: Date.now(),
+          optinStatus: "subscribed",
+          payload: `mc:${first.data.sessionId}:media:optin`,
+        },
+      ],
+    });
+    expect(
+      (await jobs()).filter((job) => job.data.nodeId === "subscribed"),
+    ).toHaveLength(1);
+    expect(
+      (await jobs()).filter(
+        (job) => job.data.nodeId === "subscription-fallback",
+      ),
+    ).toHaveLength(0);
   });
 });

@@ -3087,24 +3087,6 @@ td > .platform-icon {
   background: #e9edf3;
   margin: 0 5px;
 }
-.connection-tools {
-  position: absolute;
-  top: 72px;
-  left: 22px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  background: white;
-  border: 1px solid #dfe4eb;
-  border-radius: 8px;
-  box-shadow: 0 3px 12px #26354b12;
-  font-size: 11px;
-  z-index: 5;
-}
-.connection-tools .text-button {
-  font-size: 11px;
-}
 .flow-warning {
   position: absolute;
   bottom: 78px;
@@ -4677,4 +4659,84 @@ td > .platform-icon {
 .compact-editor .editor-save-indicator:focus-visible { outline: 2px solid #0877ef; outline-offset: 4px; }
 @media (min-width: 761px) and (max-width: 1200px) {
   .compact-editor .editor-save-indicator > span { display: none; }
+}
+
+/* Shared automation-node theme. New canvas steps use CanvasNodeFrame and these tokens. */
+.flow-workspace {
+  --canvas-node-width: 326px;
+  --canvas-node-radius: 20px;
+  --canvas-bubble-radius: 14px;
+  --canvas-bubble: #f5f5f5;
+  --canvas-subscription: #f4efff;
+  --canvas-port: #8595ab;
+}
+.automation-node { width: var(--canvas-node-width, 326px); border: 1px solid #e7eaf0; border-radius: var(--canvas-node-radius, 20px); background: #fefefe; box-shadow: 0 2px 3px #26344a16; }
+.automation-node:hover { border-color: #ccd2da; box-shadow: 0 2px 4px #26344a1a; }
+.automation-node.is-selected { border-color: #19c767; box-shadow: 0 2px 3px #26344a16; }
+.automation-node.is-disconnected { border-style: solid; }
+.automation-node .node-card { border-radius: var(--canvas-node-radius, 20px); overflow: visible; }
+.automation-node .node-type { padding: 14px 16px 16px; gap: 8px; border: 0; border-radius: var(--canvas-node-radius, 20px) var(--canvas-node-radius, 20px) 0 0; background: transparent; }
+.node-channel-icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex: 0 0 30px; border-radius: 50%; color: #fff; }
+.node-channel-icon.facebook { background: #00b2ff; }
+.node-channel-icon.instagram { background: #df2678; }
+.node-heading { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.node-heading > small { font-size: 11px; line-height: 13px; color: #707070; }
+.automation-node .node-heading > strong { font-size: 14px; line-height: 18px; font-weight: 400; color: #243044; overflow-wrap: anywhere; }
+.automation-node .node-body { display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 0 16px 16px; }
+.canvas-content-block { padding: 12px; background: var(--canvas-bubble, #f5f5f5); border-radius: var(--canvas-bubble-radius, 14px); min-width: 0; }
+.automation-node .node-message { display: block; overflow: visible; -webkit-line-clamp: unset; -webkit-box-orient: initial; color: #343434; font-size: 14px; line-height: 21px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.automation-node .variable-chip { background: #ff8a00; color: #fff; border-radius: 2px; padding: 0 3px; font-size: 12px; line-height: 15px; font-weight: 400; vertical-align: baseline; }
+.automation-node .node-detail { font-size: 12px; line-height: 18px; color: #707070; }
+.canvas-trigger-block { display: flex; flex-direction: column; gap: 12px; }
+.canvas-trigger-block .node-event { font-size: 14px; font-weight: 400; line-height: 21px; }
+.canvas-trigger-block .node-event > svg { flex-shrink: 0; }
+.canvas-message-buttons { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.automation-node .node-output { position: relative; display: flex; align-items: center; justify-content: center; min-height: 36px; padding: 8px 30px 8px 12px; border: 0; border-radius: 6px; background: #fff; color: #171717; font-size: 14px; line-height: 20px; }
+.canvas-message-button > span:first-child { flex: 1; text-align: center; overflow-wrap: anywhere; }
+.canvas-link-icon { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); color: #747980; }
+.flow-workspace .canvas-node-port { width: 14px; height: 14px; right: 8px; top: 50%; transform: translateY(-50%); border: 2px solid #8d9094; background: #fff; box-shadow: none; cursor: crosshair; }
+.flow-workspace .canvas-node-port::before { content: ""; position: absolute; width: 32px; height: 32px; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 50%; }
+.flow-workspace .canvas-node-port.is-connected { background: var(--canvas-port); border-color: var(--canvas-port); }
+.flow-workspace .canvas-node-port:focus-visible { outline: 2px solid #0877ef; outline-offset: 4px; }
+.automation-node > .react-flow__handle.target { top: 28px; border: 0; background: transparent; box-shadow: none; }
+.automation-node > .react-flow__handle.target:hover, .automation-node > .react-flow__handle.target.connectingto { background: #8595ab; box-shadow: 0 0 0 2px #fff; }
+.automation-node .node-footer { position: relative; justify-content: flex-end; gap: 6px; padding: 0 16px 12px; min-height: 32px; border: 0; border-radius: 0 0 var(--canvas-node-radius, 20px) var(--canvas-node-radius, 20px); background: transparent; color: #727272; font-size: 14px; line-height: 20px; }
+.flow-workspace .node-footer .react-flow__handle { width: 14px; height: 14px; right: 0; top: 10px; transform: translate(50%, -50%); border: 2px solid var(--canvas-port); background: #fff; box-shadow: none; }
+.flow-workspace .node-footer .react-flow__handle.is-connected,
+.flow-workspace .trigger .node-footer .react-flow__handle { background: var(--canvas-port); }
+.canvas-subscription { background: var(--canvas-subscription, #f4efff); }
+.canvas-block-title { font-size: 14px; line-height: 20px; color: #171717; overflow-wrap: anywhere; }
+.canvas-subscription > p { margin: 2px 0 8px; font-size: 14px; line-height: 20px; color: #737078; }
+.canvas-block-caption { display: block; margin-top: 4px; font-size: 12px; line-height: 18px; color: #707070; overflow-wrap: anywhere; }
+.canvas-media-image { display: block; width: 100%; max-height: 200px; height: auto; border-radius: 6px; object-fit: cover; pointer-events: none; }
+.canvas-media-placeholder { display: flex; min-height: 112px; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #737078; font-size: 12px; }
+.canvas-media-block { padding: 8px; }
+.canvas-gallery { display: flex; flex-direction: column; gap: 10px; }
+.canvas-card-block .canvas-block-title { margin-top: 8px; }
+.canvas-block-label { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: #343434; }
+.canvas-block-label > svg { flex-shrink: 0; color: #737078; }
+.canvas-collection-field { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding: 8px; border: 1px dashed #c5cbd3; border-radius: 6px; color: #707070; font-size: 12px; text-transform: capitalize; }
+.canvas-quick-replies { padding: 4px 0; }
+.canvas-quick-replies .canvas-message-buttons { margin: 0; }
+.canvas-quick-replies .node-output { border: 1px solid #e3e7eb; border-radius: 18px; }
+.canvas-next-selector { position: absolute; z-index: 15; width: 244px; max-width: calc(100% - 24px); max-height: calc(100% - 24px); overflow: auto; padding: 0; border: 1px solid #d5d9df; border-radius: 6px; background: #fff; box-shadow: 0 12px 30px #26344a14; }
+.canvas-next-selector > button { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 46px; padding: 12px 18px; border: 0; background: #fff; color: #0877ef; font: inherit; font-size: 14px; text-align: start; cursor: pointer; }
+.canvas-next-selector > button:hover, .canvas-next-selector > button:focus-visible { background: #f0f5fc; }
+.canvas-next-selector > label { display: block; padding: 12px 18px; border-block: 1px dashed #d9dde3; color: #626a76; font-size: 12px; }
+.canvas-next-selector select { width: 100%; min-width: 0; margin-top: 8px; font-size: 13px; }
+.canvas-next-selector > .canvas-selector-cancel { color: #707070; }
+.canvas-pending-edge { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 8; pointer-events: none; overflow: visible; }
+.canvas-pending-edge path { fill: none; stroke: #8595ab; stroke-width: 1.5px; }
+@media (pointer: coarse) {
+  .flow-workspace .canvas-node-port::before { width: 44px; height: 44px; }
+  .canvas-next-selector > button { min-height: 44px; }
+}
+
+/* Connection actions float above the pointer and do not scale down with the canvas. */
+.connection-delete-toolbar { display: flex; pointer-events: all; padding-bottom: 24px; }
+.connection-delete-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid #e0e4eb; border-radius: 6px; background: #fff; color: #c53025; box-shadow: 0 2px 6px #26344a14; cursor: pointer; }
+.connection-delete-button:hover { background: #fff1ef; border-color: #e4b7b1; }
+.connection-delete-button:focus-visible { outline: 2px solid #0877ef; outline-offset: 3px; }
+@media (pointer: coarse), (max-width: 760px) {
+  .connection-delete-button { width: 44px; height: 44px; }
 }

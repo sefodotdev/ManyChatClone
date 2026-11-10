@@ -22,7 +22,15 @@ import {
 import type { Automation, Channel } from "@/lib/types";
 import type { CommentGraph, CommentNodeId } from "@/lib/comment-graph";
 import { commentGraphIssue } from "@/lib/comment-graph";
-import { messageNodes, nodeButtons } from "@/lib/message-content";
+import {
+  messageNodes,
+  nodeOutputs,
+  type MessageNode,
+} from "@/lib/message-content";
+import { CanvasNodeFrame, CanvasMessageContent } from "./canvas-node";
+import CanvasConnection, {
+  type CanvasConnectionEdge,
+} from "./canvas-connection";
 import { commentFlow } from "@/lib/flow";
 import { Icon } from "./icons";
 import { PlatformIcon } from "./shared";
@@ -31,7 +39,14 @@ import { useMobileNodeEditor } from "./node-inspector";
 
 type FlowNode = Node<
   {
-    outputs: { id: string; title: string }[];
+    outputs: {
+      id: string;
+      title: string;
+      kind: "button" | "subscription" | "next";
+    }[];
+    message?: MessageNode;
+    connectedOutputs: string[];
+    readOnly: boolean;
     onAddFrom: (handle: string) => void;
     kind: "trigger" | "reply" | "dm";
     title: string;
@@ -84,6 +99,45 @@ const AutomationNode = memo(function AutomationNode({
     previousHandles.current = handles;
     updateInternals(id);
   }, [id, handles, updateInternals]);
+  const pointerStart = useRef({ x: 0, y: 0 });
+  function port(handle: string, title: string, footer = false) {
+    return (
+      <Handle
+        id={handle}
+        type="source"
+        position={Position.Right}
+        className={`canvas-node-port nodrag nopan ${footer ? "canvas-footer-port" : ""} ${data.connectedOutputs.includes(handle) ? "is-connected" : ""}`}
+        role="button"
+        tabIndex={data.readOnly ? -1 : 0}
+        aria-label={`Add message from ${title}`}
+        aria-haspopup="dialog"
+        aria-disabled={data.readOnly}
+        onFocus={(event) => event.stopPropagation()}
+        title={`Click to choose the next step, or drag to connect${footer && data.message && data.outputs.some((output) => output.kind === "button") ? ". Next Step waits for a contact reply when buttons are present." : ""}`}
+        onPointerDown={(event) => {
+          pointerStart.current = { x: event.clientX, y: event.clientY };
+        }}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (
+            !data.readOnly &&
+            Math.hypot(
+              event.clientX - pointerStart.current.x,
+              event.clientY - pointerStart.current.y,
+            ) < 6
+          )
+            data.onAddFrom(handle);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!data.readOnly) data.onAddFrom(handle);
+          }
+        }}
+      />
+    );
+  }
   return (
     <article
       onPointerEnter={showActions}
@@ -134,99 +188,66 @@ const AutomationNode = memo(function AutomationNode({
           aria-label={`Connect ${data.title}`}
         />
       )}
-      <div className="node-card">
-        <span className="node-type">
-          <span className="node-kind-icon">
-            <Icon
-              name={
-                data.kind === "trigger"
-                  ? "automation"
-                  : data.kind === "reply"
-                    ? "comment"
-                    : "send"
-              }
-              size={17}
-            />
-          </span>
-          <strong>{data.title}</strong>
-        </span>
-        <span className="node-body">
-          {data.kind === "trigger" ? (
+      <CanvasNodeFrame
+        platform={data.platform}
+        title={data.title}
+        footer={
+          data.kind === "trigger" ? (
             <>
-              <span className="node-event">
-                <PlatformIcon platform={data.platform} size={17} />
-                Someone comments on your post
-              </span>
-              <span className="node-keywords">
-                {data.keywords.length ? (
-                  data.keywords.slice(0, 3).map((k) => <span key={k}>{k}</span>)
-                ) : (
-                  <span>Any comment</span>
-                )}
-              </span>
+              <span>Then</span>
+              <Handle
+                type="source"
+                position={Position.Right}
+                className="canvas-footer-port"
+                aria-label="Comment trigger output"
+              />
             </>
-          ) : (
-            <span className="node-message" dir="auto">
-              <VariableText text={data.text} />
+          ) : data.kind === "dm" ? (
+            <>
+              <span title={data.detail}>Next Step</span>
+              {port(
+                id === "private-reply" ? "response" : "next",
+                id === "private-reply" ? "After contact replies" : "Next step",
+                true,
+              )}
+            </>
+          ) : data.variants > 1 ? (
+            <span>{data.variants} reply variants</span>
+          ) : undefined
+        }
+      >
+        {data.kind === "trigger" ? (
+          <div className="canvas-content-block canvas-trigger-block">
+            <span className="node-event">
+              <Icon name="comment" size={16} />
+              Someone comments on your post
             </span>
-          )}
-          <span className="node-detail">{data.detail}</span>
-        </span>
-        {data.outputs.length > 0 && (
-          <div className="node-output-list">
-            {data.outputs.map((output) => (
-              <div key={output.id} className="node-output">
-                <span>{output.title}</span>
-                <button
-                  type="button"
-                  className="nodrag nopan"
-                  aria-label={`Add message from ${output.title}`}
-                  disabled={
-                    !data.canDelete &&
-                    data.deleteHint === "Published content is read-only"
-                  }
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    data.onAddFrom(output.id);
-                  }}
-                >
-                  <Icon name="plus" size={13} />
-                </button>
-                <Handle
-                  id={output.id}
-                  type="source"
-                  position={Position.Right}
-                  aria-label={`${output.title} output`}
-                />
-              </div>
-            ))}
+            <span className="node-keywords">
+              {data.keywords.length ? (
+                data.keywords.map((keyword) => (
+                  <span key={keyword}>{keyword}</span>
+                ))
+              ) : (
+                <span>Any comment</span>
+              )}
+            </span>
+            <span className="node-detail">{data.detail}</span>
+          </div>
+        ) : data.message ? (
+          <CanvasMessageContent message={data.message} port={port} />
+        ) : (
+          <div className="canvas-content-block canvas-text-block">
+            <div className="node-message" dir="auto">
+              <VariableText text={data.text} />
+            </div>
           </div>
         )}
-        <span className="node-footer">
-          <span
-            className={`node-state-dot ${data.connected ? "" : "warning"}`}
-          />
-          {data.kind === "trigger"
-            ? "Starts this automation"
-            : data.connected
-              ? "Connected to flow"
-              : "Connect to trigger"}
-          {data.variants > 1 && (
-            <span className="node-variant-count">{data.variants} variants</span>
-          )}
-        </span>
-      </div>
-      {data.kind === "trigger" && (
-        <Handle
-          type="source"
-          position={Position.Right}
-          aria-label="Comment trigger output"
-        />
-      )}
+      </CanvasNodeFrame>
     </article>
   );
 });
 const nodeTypes = { automation: AutomationNode };
+const edgeTypes = { connection: CanvasConnection };
 type Props = {
   a: Partial<Automation>;
   channels: Channel[];
@@ -236,7 +257,11 @@ type Props = {
   onGraphChange: (graph: CommentGraph) => void;
   onAddPublic: () => void;
   onRemovePublic: () => void;
-  onAddMessage: (source?: string, handle?: string) => void;
+  onAddMessage: (
+    source?: string,
+    handle?: string,
+    position?: { x: number; y: number },
+  ) => void;
   onRemoveMessage: (id: string) => void;
   onDuplicateMessage: (id: string) => string | undefined;
 };
@@ -264,19 +289,23 @@ function Canvas({
   const [keyboardFocusedNode, setKeyboardFocusedNode] = useState<string | null>(
     null,
   );
+  const [keyboardFocusedEdge, setKeyboardFocusedEdge] = useState<string | null>(
+    null,
+  );
   const [adding, setAdding] = useState(false),
     [selectedEdge, setSelectedEdge] = useState<string | null>(null),
     [selectedNode, setSelectedNode] = useState<string | null>(null),
     [notice, setNotice] = useState("");
   const workspace = useRef<HTMLElement>(null),
-    interacting = useRef(false);
-  const { fitView, zoomIn, zoomOut } = useReactFlow(),
+    interacting = useRef(false),
+    selectorOpen = useRef(false);
+  const { fitView, zoomIn, zoomOut, screenToFlowPosition } = useReactFlow(),
     { zoom } = useViewport();
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>,
       previous: { width: number; height: number } | null = null;
     const release = () => {
-      interacting.current = false;
+      if (!selectorOpen.current) interacting.current = false;
     };
     const refit = () => {
       if (interacting.current) {
@@ -309,6 +338,62 @@ function Canvas({
     };
   }, [fitView]);
   const graph = useMemo(() => commentFlow(a), [a]);
+  const [selector, setSelector] = useState<{
+    source: string;
+    handle: string;
+    x: number;
+    y: number;
+    fromX: number;
+    fromY: number;
+    position: { x: number; y: number };
+  } | null>(null);
+  const selectorMenu = useRef<HTMLDivElement>(null);
+  function openSelector(
+    source: string,
+    handle: string,
+    drop?: { x: number; y: number },
+  ) {
+    if (readOnly || !workspace.current) return;
+    const bounds = workspace.current.getBoundingClientRect();
+    const port = workspace.current.querySelector<HTMLElement>(
+      `.react-flow__handle.source[data-nodeid="${source}"][data-handleid="${handle}"]`,
+    );
+    if (!port) return;
+    const rect = port.getBoundingClientRect();
+    const point = drop || { x: rect.right + 128, y: rect.top - 12 };
+    selectorOpen.current = true;
+    interacting.current = true;
+    setSelector({
+      source,
+      handle,
+      x: Math.max(
+        12,
+        Math.min(
+          bounds.width - Math.min(244, bounds.width - 24) - 12,
+          point.x - bounds.left,
+        ),
+      ),
+      y: Math.max(12, Math.min(bounds.height - 220, point.y - bounds.top)),
+      fromX: rect.x + rect.width / 2 - bounds.left,
+      fromY: rect.y + rect.height / 2 - bounds.top,
+      position: screenToFlowPosition(point, { snapToGrid: true }),
+    });
+  }
+  useEffect(() => {
+    if (!selector) return;
+    selectorMenu.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    const close = (event: PointerEvent) => {
+      if (!selectorMenu.current?.contains(event.target as globalThis.Node))
+        setSelector(null);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => {
+      selectorOpen.current = false;
+      interacting.current = false;
+      document.removeEventListener("pointerdown", close);
+    };
+  }, [selector]);
+
   const channel = channels.find((c) => c.id === a.channelId);
   const flowNodes = useMemo<FlowNode[]>(
     () =>
@@ -338,32 +423,20 @@ function Canvas({
             if (id) setSelectedNode(id);
           },
           outputs:
-            n.kind !== "dm"
-              ? []
-              : (() => {
-                  const message = messageNodes(a).find((m) => m.id === n.id);
-                  const buttons = message
-                    ? nodeButtons(message).filter((b) => b.action === "node")
-                    : [];
-                  return buttons.length
-                    ? buttons.map((b) => ({ id: b.id, title: b.title }))
-                    : [
-                        {
-                          id: n.id === "private-reply" ? "response" : "next",
-                          title:
-                            n.id === "private-reply"
-                              ? "After contact replies"
-                              : message?.blocks.some(
-                                    (b) => b.type === "collection",
-                                  )
-                                ? "After valid answer"
-                                : "Next step",
-                        },
-                      ];
-                })(),
-          onAddFrom: (handle) => {
-            if (!readOnly) onAddMessage(n.id, handle);
-          },
+            n.kind === "dm"
+              ? nodeOutputs(
+                  messageNodes(a).find((message) => message.id === n.id)!,
+                )
+              : [],
+          message:
+            n.kind === "dm"
+              ? messageNodes(a).find((message) => message.id === n.id)
+              : undefined,
+          connectedOutputs: graph.edges
+            .filter((edge) => edge.source === n.id)
+            .map((edge) => edge.sourceHandle || ""),
+          readOnly,
+          onAddFrom: (handle) => openSelector(n.id, handle),
           kind: n.kind,
           title:
             n.kind === "trigger"
@@ -430,25 +503,22 @@ function Canvas({
   );
   const [nodes, setNodes] = useState<FlowNode[]>(flowNodes);
   useEffect(() => setNodes(flowNodes), [flowNodes]);
-  const edges: Edge[] = graph.edges.map((e) => ({
+  const edges: CanvasConnectionEdge[] = graph.edges.map((e) => ({
     ...e,
-    type: "smoothstep",
-    label:
-      e.source === "comment-trigger"
-        ? e.target === "public-response"
-          ? "Public reply"
-          : "Private reply"
-        : undefined,
+    type: "connection",
+    data: {
+      readOnly,
+      mobile,
+      keyboardFocused: keyboardFocusedEdge === e.id,
+      description: `connection from ${graph.nodes.find((node) => node.id === e.source)?.label || e.source} to ${graph.nodes.find((node) => node.id === e.target)?.label || e.target}`,
+      onDelete: () => removeConnections([e.id]),
+    },
     selected: e.id === selectedEdge,
     markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
     style: {
       stroke: e.id === selectedEdge ? "#006be2" : "#7b8ba1",
       strokeWidth: 1.5,
     },
-    labelStyle: { fill: "#788494", fontSize: 10 },
-    labelBgStyle: { fill: "#f5f6f8" },
-    labelBgPadding: [7, 4],
-    labelBgBorderRadius: 4,
     deletable: !readOnly,
   }));
   function documentWith(patch: Partial<CommentGraph>): CommentGraph {
@@ -524,6 +594,7 @@ function Canvas({
       }),
     );
     setSelectedEdge(null);
+    setKeyboardFocusedEdge(null);
     setNotice("Connection removed. Reconnect the response before publishing.");
   }
   function changeNodes(changes: NodeChange<FlowNode>[]) {
@@ -565,6 +636,15 @@ function Canvas({
         const target = event.target as HTMLElement;
         const node = target.closest<HTMLElement>(".react-flow__node");
         const toolbar = target.closest<HTMLElement>(".node-actions");
+        const edge = target.closest<SVGElement>(".react-flow__edge");
+        const connectionTools = target.closest<HTMLElement>(
+          ".connection-delete-toolbar",
+        );
+        setKeyboardFocusedEdge(
+          target.matches(":focus-visible")
+            ? edge?.dataset.id || connectionTools?.dataset.edgeId || null
+            : null,
+        );
         setKeyboardFocusedNode(
           target.matches(":focus-visible")
             ? node?.dataset.id || toolbar?.dataset.nodeId || null
@@ -576,8 +656,10 @@ function Canvas({
           !event.currentTarget.contains(
             event.relatedTarget as HTMLElement | null,
           )
-        )
+        ) {
           setKeyboardFocusedNode(null);
+          setKeyboardFocusedEdge(null);
+        }
       }}
       onKeyDownCapture={(event) => {
         const target = event.target as HTMLElement;
@@ -666,10 +748,11 @@ function Canvas({
           </div>
         )}
       </div>
-      <ReactFlow<FlowNode>
+      <ReactFlow<FlowNode, CanvasConnectionEdge>
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={changeNodes}
         onNodeClick={(event, node) => {
           setSelectedEdge(null);
@@ -688,6 +771,34 @@ function Canvas({
           setAdding(false);
         }}
         onConnect={connect}
+        onMoveStart={(event) => {
+          if (event) setSelector(null);
+        }}
+        onConnectStart={() => setSelector(null)}
+        onConnectEnd={(event, state) => {
+          if (
+            readOnly ||
+            state.isValid ||
+            state.fromHandle?.type !== "source" ||
+            !state.fromNode ||
+            state.toNode ||
+            !state.fromHandle.id
+          )
+            return;
+          const point =
+            "changedTouches" in event ? event.changedTouches[0] : event;
+          if (!point || event.type.includes("cancel")) return;
+          const under = document.elementFromPoint(point.clientX, point.clientY);
+          if (
+            under?.closest(".react-flow__node") ||
+            !workspace.current?.contains(under)
+          )
+            return;
+          openSelector(state.fromNode.id, state.fromHandle.id, {
+            x: point.clientX,
+            y: point.clientY,
+          });
+        }}
         isValidConnection={validConnection}
         onEdgesChange={(changes) => {
           for (const change of changes)
@@ -745,18 +856,6 @@ function Canvas({
           size={1}
         />
       </ReactFlow>
-      {selectedEdge && !readOnly && (
-        <div className="connection-tools">
-          <Icon name="link" size={16} />
-          <span>Selected connection</span>
-          <button
-            className="text-button danger-text"
-            onClick={() => removeConnections([selectedEdge])}
-          >
-            Remove connection
-          </button>
-        </div>
-      )}
       <div className="canvas-bottom-bar">
         <span className="canvas-help">
           <Icon name="click" size={15} />
@@ -819,6 +918,89 @@ function Canvas({
           </button>
         </div>
       </div>
+      {selector && (
+        <>
+          <svg className="canvas-pending-edge" aria-hidden="true">
+            <path
+              d={`M ${selector.fromX} ${selector.fromY} C ${selector.fromX + 80} ${selector.fromY}, ${selector.x - 80} ${selector.y + 24}, ${selector.x} ${selector.y + 24}`}
+            />
+          </svg>
+          <div
+            ref={selectorMenu}
+            className="canvas-next-selector"
+            role="dialog"
+            aria-label="Choose next step"
+            style={{ left: selector.x, top: selector.y }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                workspace.current
+                  ?.querySelector<HTMLElement>(
+                    `.react-flow__handle.source[data-nodeid="${selector.source}"][data-handleid="${selector.handle}"]`,
+                  )
+                  ?.focus();
+                setSelector(null);
+              }
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                onAddMessage(
+                  selector.source,
+                  selector.handle,
+                  selector.position,
+                );
+                setSelector(null);
+              }}
+            >
+              <Icon name="plus" size={16} />
+              {a.platform === "facebook" ? "Messenger" : "Instagram message"}
+            </button>
+            <label>
+              Connect an existing message
+              <select
+                aria-label="Connect existing message"
+                defaultValue=""
+                onChange={(event) => {
+                  if (!event.target.value) return;
+                  connect({
+                    source: selector.source,
+                    sourceHandle: selector.handle,
+                    target: event.target.value,
+                    targetHandle: null,
+                  });
+                  setSelector(null);
+                }}
+              >
+                <option value="">Choose a message</option>
+                {graph.nodes
+                  .filter((node) =>
+                    validConnection({
+                      source: selector.source,
+                      sourceHandle: selector.handle,
+                      target: node.id,
+                      targetHandle: null,
+                    }),
+                  )
+                  .map((node) => (
+                    <option key={node.id} value={node.id}>
+                      {node.label}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="canvas-selector-cancel"
+              onClick={() => setSelector(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </>
+      )}
       {issue && (
         <div className="flow-warning" role="status">
           <Icon name="warning" size={16} />
