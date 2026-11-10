@@ -6,6 +6,7 @@ import {
   collectionValue,
   contentMessage,
   messageNodes,
+  messageSendMode,
   nodeButtons,
   nodeSummary,
   type ContentBlock,
@@ -25,6 +26,11 @@ export async function enqueueNode(
     flow = d.flow;
   const node = messageNodes(flow).find((n) => n.id === nodeId);
   if (!node) return;
+  const sendMode = messageSendMode(node);
+  if ((sendMode === "private_reply") !== initial)
+    throw new Error(
+      "Message delivery method does not match its place in the conversation.",
+    );
   let previous = "",
     delay = 0;
   const blocks = node.blocks.filter((b) => b.type !== "delay");
@@ -60,6 +66,7 @@ export async function enqueueNode(
       data: {
         ...d.base,
         action: "dm",
+        sendMode,
         nodeId,
         ...(block.type === "dynamic"
           ? {
@@ -215,8 +222,7 @@ export async function ingestInteraction(
     !session ||
     session.channelId !== c.id ||
     session.recipientId !== e.senderId ||
-    session.expires < Date.now() ||
-    !session.data.ready
+    session.expires < Date.now()
   )
     return;
   const d = session.data,
@@ -230,6 +236,25 @@ export async function ingestInteraction(
     return;
   const node = messageNodes(d.flow).find((n) => n.id === d.currentNodeId);
   if (!node) return;
+  // Every genuine reply refreshes the window, even if it fails a collection
+  // validator or has no fallback branch. URL buttons have no reply payload.
+  if (!e.optinStatus) {
+    if (
+      parts &&
+      (parts[2] !== node.id ||
+        !nodeButtons(node).some(
+          (button) => button.id === parts[3] && button.action === "node",
+        ))
+    )
+      return;
+    d.lastInteraction = Math.max(d.lastInteraction || 0, e.timestamp);
+    await s.patch(session, {
+      data: d,
+      updated: Date.now(),
+      expires: Date.now() + 7 * 86400000,
+    });
+  }
+  if (!d.ready) return;
   let target: string | undefined,
     captured: Record<string, string> = {};
   if (e.optinStatus) {
@@ -272,6 +297,7 @@ export async function ingestInteraction(
         data: {
           ...d.base,
           action: "dm",
+          sendMode: "within_window",
           nodeId: node.id,
           recipientId: e.senderId,
           eventTime: e.timestamp,
@@ -336,7 +362,7 @@ export async function ingestInteraction(
   const nextData = {
     ...d,
     variables,
-    lastInteraction: e.timestamp,
+    lastInteraction: Math.max(d.lastInteraction || 0, e.timestamp),
     ready: false,
     waiting: null,
   };

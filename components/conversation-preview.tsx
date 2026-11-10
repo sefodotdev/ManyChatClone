@@ -5,6 +5,7 @@ import {
   branchTarget,
   collectionValue,
   messageNodes,
+  messageSendModeLabel,
   nodeButtons,
   type MessageButton,
 } from "@/lib/message-content";
@@ -88,6 +89,7 @@ export default function ConversationPreview({
         return (
           <div key={`${id}-${index}`} className="preview-message-group">
             <small>{node.name}</small>
+            <small>{messageSendModeLabel(node)}</small>
             {node.blocks.map((b) => (
               <div key={b.id} className="preview-content-block">
                 {b.type === "text" && (

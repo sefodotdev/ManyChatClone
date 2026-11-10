@@ -43,6 +43,7 @@ export function addMessage(
   const node: MessageNode = {
     id,
     name: `Send Message ${nodes.length + 1}`,
+    sendMode: "within_window",
     blocks: [
       {
         id: `text-${crypto.randomUUID()}`,
@@ -118,6 +119,7 @@ export function duplicateMessage(
       return { ...button, id };
     });
   duplicate.id = `message-${crypto.randomUUID()}`;
+  duplicate.sendMode = "within_window";
   duplicate.name = `${source.name.slice(0, 73)} (copy)`;
   duplicate.blocks = duplicate.blocks.map((block) => {
     const id = crypto.randomUUID();

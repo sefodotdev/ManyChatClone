@@ -2,6 +2,7 @@ import type { Automation, Channel, FlowMetrics, Contact } from "../lib/types";
 import { Store, fail, now, type Row } from "./store";
 import { operationQuery, OperationError } from "../lib/operation-filters";
 import { deliveryMode } from "../lib/delivery-mode";
+import { deliverySendMode } from "../lib/capabilities";
 
 export function deliveryRow(r: Row) {
   const j = r.data;
@@ -13,6 +14,7 @@ export function deliveryRow(r: Row) {
     username: j.username,
     comment: j.comment,
     action: j.action,
+    ...(j.action === "dm" ? { sendMode: deliverySendMode(j) } : {}),
     status: r.status,
     error: r.error,
     text: j.text,

@@ -8,6 +8,8 @@ import {
 import { commentGraphIssue } from "../lib/comment-graph";
 import {
   contentMessage,
+  contentIssue,
+  messageSendMode,
   nodeOutputs,
   collectionValue,
   type MessageNode,
@@ -150,13 +152,175 @@ test("publishing rejects dangling outputs, unreachable messages, cycles and inva
     },
   };
   assert.match(commentGraphIssue(cycle)!, /cycle/);
-  assert.match(
-    commentGraphIssue({ ...flow, platform: "instagram" })!,
-    /plain text/,
-  );
+  assert.equal(commentGraphIssue({ ...flow, platform: "instagram" }), null);
   const bad = structuredClone(flow);
   bad.messageNodes![0].blocks.push({ id: "wait", type: "delay", seconds: 3 });
   assert.match(commentGraphIssue(bad)!, /one message/);
+});
+test("Instagram initial private replies retain buttons and quick replies in one comment-addressed DM", () => {
+  const instagram = { ...flow, platform: "instagram" as const };
+  assert.equal(automationSchema.safeParse(instagram).success, true);
+  assert.equal(commentGraphIssue(instagram), null);
+  const root = nodes[0];
+  const message = contentMessage(root.blocks[0], root, "session", {});
+  const request = deliveryRequest({
+    platform: "instagram",
+    accountId: "ig-account",
+    commentId: "comment",
+    action: "dm",
+    text: "",
+    message,
+  });
+  assert.deepEqual(request, {
+    path: "ig-account/messages",
+    body: { recipient: { comment_id: "comment" }, message },
+  });
+  const quickRoot: MessageNode = {
+    ...root,
+    blocks: [
+      { id: "intro", type: "text", text: "Want the guide?", buttons: [] },
+    ],
+    quickReplies: [
+      { id: "shop", title: "Send guide", action: "node", url: "" },
+    ],
+  };
+  assert.equal(
+    commentGraphIssue({
+      ...instagram,
+      messageNodes: [quickRoot, ...nodes.slice(1)],
+    }),
+    null,
+  );
+  assert.deepEqual(
+    contentMessage(quickRoot.blocks[0], quickRoot, "session", {}),
+    {
+      text: "Want the guide?",
+      quick_replies: [
+        {
+          content_type: "text",
+          title: "Send guide",
+          payload: "mc:session:private-reply:shop",
+        },
+      ],
+    },
+  );
+});
+test("comment flows keep private replies distinct from window messages, including legacy nodes", () => {
+  assert.equal(messageSendMode(nodes[0]), "private_reply");
+  assert.equal(messageSendMode(nodes[1]), "within_window");
+  const invalidRoot = structuredClone(flow);
+  invalidRoot.messageNodes![0].sendMode = "within_window";
+  assert.match(
+    contentIssue(invalidRoot)!,
+    /first message.*Send as a Private Reply/,
+  );
+  assert.equal(automationSchema.safeParse(invalidRoot).success, false);
+  const invalidFollowup = structuredClone(flow);
+  invalidFollowup.messageNodes![1].sendMode = "private_reply";
+  assert.match(
+    contentIssue(invalidFollowup)!,
+    /Follow-up messages must use Send within 24-hour window/,
+  );
+  const job = {
+    platform: "instagram" as const,
+    accountId: "ig",
+    commentId: "comment",
+    action: "dm" as const,
+    text: "Hello",
+  };
+  assert.throws(
+    () => deliveryRequest({ ...job, sendMode: "within_window" }),
+    /verified recipient/,
+  );
+  assert.throws(
+    () =>
+      deliveryRequest({
+        ...job,
+        sendMode: "private_reply",
+        recipientId: "person",
+      }),
+    /addressed to a comment/,
+  );
+  const windowRequest = deliveryRequest({
+    ...job,
+    sendMode: "within_window",
+    recipientId: "person",
+  });
+  assert.ok("recipient" in windowRequest.body);
+  assert.deepEqual(windowRequest.body.recipient, { id: "person" });
+});
+test("Instagram initial image replies are supported while collection and multi-message content remain blocked", () => {
+  const root: MessageNode = {
+    id: "private-reply",
+    name: "Image",
+    quickReplies: [],
+    blocks: [
+      {
+        id: "image",
+        type: "image",
+        url: "https://example.com/image.png",
+        name: "Guide",
+      },
+    ],
+  };
+  const draft: Partial<Automation> = {
+    platform: "instagram",
+    messageNodes: [root],
+  };
+  assert.equal(contentIssue(draft), null);
+  const card: MessageNode = {
+    ...root,
+    blocks: [
+      {
+        id: "card",
+        type: "card",
+        cards: [
+          {
+            id: "guide",
+            title: "Guide",
+            subtitle: "",
+            imageUrl: "https://example.com/image.png",
+            buttons: [
+              {
+                id: "site",
+                title: "Open guide",
+                action: "url",
+                url: "https://example.com",
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  assert.equal(contentIssue({ ...draft, messageNodes: [card] }), null);
+  assert.match(
+    contentIssue({
+      ...draft,
+      messageNodes: [{ ...root, blocks: [...root.blocks, ...card.blocks] }],
+    })!,
+    /one message/,
+  );
+  assert.match(
+    contentIssue({
+      ...draft,
+      messageNodes: [
+        {
+          ...root,
+          blocks: [
+            {
+              id: "email",
+              type: "collection",
+              prompt: "Email?",
+              field: "email",
+              retry: "Try again",
+            },
+          ],
+        },
+      ],
+    })!,
+    /initial private reply supports/,
+  );
 });
 test("variables render verified names, collected values and explicit fallbacks", () => {
   assert.equal(
@@ -255,6 +419,7 @@ test("new messages preserve the graph and connect a specific button", () => {
   assert.equal(created.patch.messageNodes!.length, 4);
   assert.equal(created.patch.graph!.edges.at(-1)!.sourceHandle, "next");
   assert.equal(created.step, 5);
+  assert.equal(created.patch.messageNodes!.at(-1)!.sendMode, "within_window");
 });
 test("dynamic content refuses internal endpoints, redirects by contract and executable branches", () => {
   for (const ip of [
@@ -321,10 +486,12 @@ test("variable text limits never split a recognized placeholder", async () => {
 test("duplicating a message gives nested content fresh IDs and preserves outgoing branches without adding an incoming edge", async () => {
   const { duplicateMessage } = await import("../lib/message-editing");
   const original = structuredClone(flow);
+  original.messageNodes![0].sendMode = "private_reply";
   const copied = duplicateMessage(original, "private-reply")!;
   const result = copied.patch.messageNodes!.at(-1)!;
   assert.equal(result.name, "Welcome (copy)");
   assert.notEqual(result.id, "private-reply");
+  assert.equal(result.sendMode, "within_window");
   assert.equal(result.blocks[0].type, "text");
   if (result.blocks[0].type !== "text")
     throw Error("Expected copied text block");

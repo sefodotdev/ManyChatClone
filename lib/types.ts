@@ -50,6 +50,7 @@ export type Activity = {
   username: string;
   comment: string;
   action: "reply" | "dm";
+  sendMode?: import("./message-content").MessageSendMode;
   status: string;
   error: string;
   text?: string;

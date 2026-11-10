@@ -1,4 +1,11 @@
 import type { Platform } from "./types";
+import type { MessageSendMode } from "./message-content";
+export function deliverySendMode(job: {
+  sendMode?: MessageSendMode;
+  recipientId?: string;
+}): MessageSendMode {
+  return job.sendMode || (job.recipientId ? "within_window" : "private_reply");
+}
 export const channelCapabilities = {
   instagram: {
     label: "Instagram",
@@ -25,6 +32,7 @@ export function deliveryRequest(job: {
   action: "reply" | "dm";
   text: string;
   recipientId?: string;
+  sendMode?: MessageSendMode;
   message?: Record<string, unknown>;
 }) {
   const adapter = channelCapabilities[job.platform];
@@ -33,12 +41,20 @@ export function deliveryRequest(job: {
       path: `${job.commentId}/${adapter.publicReplyEdge}`,
       body: { message: job.text },
     };
+  const sendMode = deliverySendMode(job);
+  if (sendMode === "within_window" && !job.recipientId)
+    throw new Error("Window messages require a verified recipient.");
+  if (sendMode === "private_reply" && (!job.commentId || job.recipientId))
+    throw new Error(
+      "Private replies must be addressed to a comment, not a recipient.",
+    );
   return {
     path: `${job.accountId}/messages`,
     body: {
-      recipient: job.recipientId
-        ? { id: job.recipientId }
-        : { comment_id: job.commentId },
+      recipient:
+        sendMode === "within_window"
+          ? { id: job.recipientId }
+          : { comment_id: job.commentId },
       ...(job.platform === "facebook" && job.recipientId
         ? { messaging_type: "RESPONSE" }
         : {}),

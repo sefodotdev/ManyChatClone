@@ -4,7 +4,9 @@ import type { Automation } from "@/lib/types";
 import {
   branchTarget,
   messageNodes,
+  messageSendMode,
   nodeOutputs,
+  supportsInitialPrivateReply,
   type ContentBlock,
   type MessageButton,
   type MessageCard,
@@ -179,6 +181,33 @@ export default function MessageComposer({
 
   return (
     <div className="message-composer">
+      <label className="field-label" htmlFor={`send-mode-${node.id}`}>
+        Delivery method
+      </label>
+      <select
+        id={`send-mode-${node.id}`}
+        value={messageSendMode(node)}
+        disabled={disabled}
+        onChange={(event) =>
+          change({
+            ...node,
+            sendMode: event.target.value as MessageNode["sendMode"],
+          })
+        }
+        aria-describedby={`send-mode-hint-${node.id}`}
+      >
+        <option value="private_reply" disabled={!root}>
+          Send as a Private Reply
+        </option>
+        <option value="within_window" disabled={root}>
+          Send within 24-hour window
+        </option>
+      </select>
+      <p className="field-hint" id={`send-mode-hint-${node.id}`}>
+        {root
+          ? "Required for a comment trigger: one private message within 7 days of the comment. Sending it does not open the 24-hour window."
+          : "Delivered only within 24 hours of the contact’s latest verified reply, postback button click, or quick reply. A comment or website-button click does not open this window."}
+      </p>
       {root && (
         <p className="field-hint">
           One initial message is sent as a private reply. Further steps wait for
@@ -187,8 +216,9 @@ export default function MessageComposer({
       )}
       {a.platform === "instagram" && root && (
         <p className="info-note">
-          Instagram’s first comment reply uses plain text. Connect “After
-          contact replies” for buttons and media.
+          Sent as a private reply to the comment. You can include buttons or
+          quick replies. Opening a website button does not allow follow-up
+          messages; the contact must reply or tap a conversation button.
         </p>
       )}
       {node.blocks.map((block, index) => (
@@ -511,7 +541,7 @@ export default function MessageComposer({
           {contentTypes
             .filter(
               ([type]) =>
-                !root || !["delay", "messenger_list", "dynamic"].includes(type),
+                !root || supportsInitialPrivateReply(a.platform, type),
             )
             .map(([type, label, description]) => (
               <button

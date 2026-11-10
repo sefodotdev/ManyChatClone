@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Activity, Channel } from "@/lib/types";
 import type { DeliveryDetail, OperationsHistory } from "@/lib/backend-types";
+import { messageSendModeLabel } from "@/lib/message-content";
 import {
   dayBoundary,
   formatDate,
@@ -16,6 +17,14 @@ import { Icon } from "./icons";
 import Modal from "./modal";
 type OperationsData = OperationsHistory;
 type Detail = DeliveryDetail;
+function deliveryLabel(row: Activity) {
+  return row.action === "reply"
+    ? "Public reply"
+    : messageSendModeLabel({
+        id: row.nodeId || "private-reply",
+        sendMode: row.sendMode,
+      });
+}
 export default function Operations({
   timezone,
   logsOnly = false,
@@ -355,7 +364,7 @@ export default function Operations({
                           <td>
                             <input
                               type="checkbox"
-                              aria-label={`Select pending ${row.action === "dm" ? "private reply" : "public reply"} for ${row.automationName}`}
+                              aria-label={`Select pending ${deliveryLabel(row)} for ${row.automationName}`}
                               disabled={row.status !== "pending"}
                               checked={selected.includes(row.id)}
                               onChange={(e) =>
@@ -382,11 +391,7 @@ export default function Operations({
                               Account {row.accountId || "not recorded"}
                             </small>
                           </td>
-                          <td>
-                            {row.action === "reply"
-                              ? "Public reply"
-                              : "Private DM"}
-                          </td>
+                          <td>{deliveryLabel(row)}</td>
                           <td>
                             <span className={`status ${row.status}`}>
                               {outcomeLabel(row.status)}
@@ -433,11 +438,7 @@ export default function Operations({
         <Modal
           wide
           title="Delivery details"
-          subtitle={
-            detail.delivery.action === "reply"
-              ? "Public response"
-              : "Initial private reply"
-          }
+          subtitle={deliveryLabel(detail.delivery)}
           onClose={() => {
             if (!busy) {
               detailRequest.current++;

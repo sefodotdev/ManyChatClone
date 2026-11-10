@@ -1,5 +1,6 @@
 import { commentGraphIssue } from "../lib/comment-graph";
 import { automationSchema } from "../lib/automation";
+import { messageSendMode } from "../lib/message-content";
 import type { Automation, Channel } from "../lib/types";
 import { Store, fail, uuid, now } from "./store";
 export function liveAutomation(a: Automation): Automation {
@@ -71,6 +72,14 @@ export async function save(s: Store, ws: string, input: any) {
     const now = new Date().toISOString();
     let result: Automation = {
       ...a,
+      ...(a.messageNodes
+        ? {
+            messageNodes: a.messageNodes.map((node) => ({
+              ...node,
+              sendMode: messageSendMode(node),
+            })),
+          }
+        : {}),
       id: a.id || uuid(),
       status: old?.status || "draft",
       createdAt: old?.createdAt || now,

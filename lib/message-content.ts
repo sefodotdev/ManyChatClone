@@ -93,12 +93,29 @@ export const contentBlockSchema = z.discriminatedUnion("type", [
 export const messageNodeSchema = z.object({
   id: stableId,
   name: z.string().trim().min(1).max(80),
+  sendMode: z.enum(["private_reply", "within_window"]).optional(),
   blocks: z.array(contentBlockSchema).min(1).max(20),
   quickReplies: z.array(messageButtonSchema).max(13).default([]),
 });
 export type MessageButton = z.infer<typeof messageButtonSchema>;
 export type ContentBlock = z.infer<typeof contentBlockSchema>;
 export type MessageNode = z.infer<typeof messageNodeSchema>;
+export type MessageSendMode = NonNullable<MessageNode["sendMode"]>;
+export function messageSendMode(
+  node: Pick<MessageNode, "id" | "sendMode">,
+): MessageSendMode {
+  return (
+    node.sendMode ||
+    (node.id === "private-reply" ? "private_reply" : "within_window")
+  );
+}
+export function messageSendModeLabel(
+  node: Pick<MessageNode, "id" | "sendMode">,
+) {
+  return messageSendMode(node) === "private_reply"
+    ? "Send as a Private Reply"
+    : "Send within 24-hour window";
+}
 export type MessageCard = z.infer<typeof card>;
 export function messageNodes(a: Partial<Automation>): MessageNode[] {
   return a.messageNodes?.length
@@ -110,6 +127,7 @@ export function messageNodes(a: Partial<Automation>): MessageNode[] {
         {
           id: "private-reply",
           name: "Initial private reply",
+          sendMode: "private_reply",
           blocks: [
             {
               id: "initial-text",
@@ -172,6 +190,14 @@ export function nodeSummary(node: MessageNode) {
     )
     .join("\n");
 }
+export function supportsInitialPrivateReply(
+  platform: Automation["platform"] | undefined,
+  type: ContentBlock["type"],
+) {
+  return platform === "instagram"
+    ? ["text", "image", "card"].includes(type)
+    : !["delay", "messenger_list", "dynamic"].includes(type);
+}
 export function contentIssue(a: Partial<Automation>): string | null {
   if (!a.messageNodes?.length) return null;
   const nodes = a.messageNodes;
@@ -182,17 +208,26 @@ export function contentIssue(a: Partial<Automation>): string | null {
     return "Each message must have a unique ID.";
   const root = nodes.find((n) => n.id === "private-reply");
   if (!root) return "Add the initial private reply.";
+  if (messageSendMode(root) !== "private_reply")
+    return "The first message after a comment trigger must use Send as a Private Reply. A comment does not open the 24-hour messaging window.";
+  if (
+    nodes.some(
+      (n) => n.id !== "private-reply" && messageSendMode(n) !== "within_window",
+    )
+  )
+    return "Follow-up messages must use Send within 24-hour window and wait for the contact to interact. Only the initial message can be a private reply.";
   if (
     root.blocks.length !== 1 ||
     ["delay", "messenger_list", "dynamic"].includes(root.blocks[0].type)
   )
     return "The initial private reply can contain one message. Add further content to a button's next message.";
-  // Instagram's documented comment private reply supports plain text only.
+  // A comment private reply uses the same button/quick-reply payloads as DMs,
+  // but is addressed to the comment and limited to one content block.
   if (
     a.platform === "instagram" &&
-    (root.blocks[0].type !== "text" || nodeButtons(root).length)
+    !supportsInitialPrivateReply(a.platform, root.blocks[0].type)
   )
-    return "Instagram comment private replies support plain text. Buttons and media can be used after the person replies to the initial message.";
+    return "Instagram's initial private reply supports one text or image message, including buttons or quick replies. Put other content after the contact interacts.";
   for (const node of nodes) {
     const ids = [
       ...node.blocks.map((b) => b.id),

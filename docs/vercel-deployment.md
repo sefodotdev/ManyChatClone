@@ -10,7 +10,7 @@ Next.js runs on Vercel, Convex runs the backend/database/background jobs, and Cl
 | --- | --- | --- |
 | Isolated tests/smoke | Disposable official local Convex backend | Disabled; no live credentials |
 | Local development/Vercel preview | `dapper-gecko-449` or a dedicated branch preview deployment | Disabled |
-| Current stable Vercel hostname | Development `dapper-gecko-449` | Disabled |
+| Current stable Vercel hostname | Development `dapper-gecko-449` | Live development testing, with explicit opt-in |
 | Reserved Convex production | `brainy-goldfish-703`, empty and unused | Disabled |
 
 The existing Clerk app is retained, including its user IDs. Its `convex` JWT template uses audience `convex`. Configure `CLERK_JWT_ISSUER_DOMAIN` on each Convex deployment to that Clerk instance's HTTPS frontend issuer. Never accept a user/workspace ID from a browser as authorization. Production Clerk keys, domain configuration and enabled email/Facebook methods remain Clerk instance responsibilities; the current installation uses its existing development Clerk instance rather than silently creating new identities.
@@ -58,6 +58,14 @@ Update Facebook Login for Business's valid OAuth redirect, app domain/website an
 Leave delivery disabled while validating callbacks, account permissions, imported counts and operator review. Do not turn imported jobs back into pending, do not replay old webhooks, and do not send messages as part of deployment verification. Configure a custom domain if the generated Vercel origin will later change; switching domains requires coordinated APP_URL, Clerk and Meta settings updates.
 
 ## Current deployment
+
+### Instagram private replies and conversation windows — 10 November 2026
+
+Instagram's initial comment private reply now accepts buttons and quick replies. Each message records its delivery method: **Send as a Private Reply** for the initial comment-addressed message, or **Send within 24-hour window** for recipient-addressed follow-ups. The editor, canvas, local preview, and delivery history show the distinction. Existing definitions retain the same defaults without a data migration; copies of initial nodes become window messages.
+
+Private replies retain the single-message limit and seven-day comment deadline. Window messages require a verified recipient and contact interaction, checked again before dispatch; they cannot fall back to comment private replies. Sending the initial DM or opening a website button does not open that window. Verified replies also refresh the window while content is being delivered or when an answer fails collection validation, without advancing the flow prematurely.
+
+Validation passed 109 tests, typecheck, the production build, and the isolated API smoke. Development Convex `dapper-gecko-449` in team `seif-kh0304` was synchronized through the dedicated wrapper; `APP_ENVIRONMENT=development`, `DELIVERY_MODE=live`, and `ALLOW_DEVELOPMENT_DELIVERY=true` were preserved. Vercel deployment `dpl_4sJWs7gSTtgkDKQDKXhsiAUt9ttV` (`manychat-clone-giupybma4-seif-khaleds-projects-3ddbd0bd.vercel.app`) is **READY** on the stable hostname, retaining that development backend. Hosted checks cover sign-in, protected APIs, webhook verification, and invalid-signature rejection. Verification sends no real Meta messages and does not publish the owner's automation or replay prior jobs; publish the edited automation and use a fresh eligible comment to verify provider acceptance.
 
 ### Variable chip presentation — 10 November 2026
 

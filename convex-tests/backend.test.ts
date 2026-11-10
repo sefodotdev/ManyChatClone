@@ -1219,7 +1219,10 @@ describe("webhook, OAuth and reversible import", () => {
 });
 
 describe("interactive message delivery", () => {
-  async function interactive(withFallback = false) {
+  async function interactive(
+    withFallback = false,
+    initialAction: "text" | "button" | "quick" = "text",
+  ) {
     const { w, draft } = await seed();
     const body = {
       ...draft,
@@ -1236,10 +1239,29 @@ describe("interactive message delivery", () => {
               id: "intro",
               type: "text",
               text: "Hi {{first_name}}",
-              buttons: [],
+              buttons:
+                initialAction === "button"
+                  ? [
+                      {
+                        id: "continue",
+                        title: "Continue",
+                        action: "node",
+                        url: "",
+                      },
+                      {
+                        id: "website",
+                        title: "Website",
+                        action: "url",
+                        url: "https://example.com",
+                      },
+                    ]
+                  : [],
             },
           ],
-          quickReplies: [],
+          quickReplies:
+            initialAction === "quick"
+              ? [{ id: "continue", title: "Continue", action: "node", url: "" }]
+              : [],
         },
         {
           id: "question",
@@ -1293,7 +1315,7 @@ describe("interactive message delivery", () => {
           {
             id: "response",
             source: "private-reply",
-            sourceHandle: "response",
+            sourceHandle: initialAction === "text" ? "response" : "continue",
             target: "question",
           },
           {
@@ -1359,6 +1381,214 @@ describe("interactive message delivery", () => {
         },
       ],
     });
+  it.each(["button", "quick"] as const)(
+    "publishes an Instagram initial private reply with a %s and waits for its verified interaction",
+    async (kind) => {
+      const { first, w } = await interactive(false, kind);
+      expect(first.data.commentId).toBe("comment-1");
+      expect(first.data.sendMode).toBe("private_reply");
+      expect(first.data.recipientId).toBeUndefined();
+      const payload =
+        kind === "button"
+          ? first.data.message.attachment.payload.buttons[0].payload
+          : first.data.message.quick_replies[0].payload;
+      expect(payload).toBe(`mc:${first.data.sessionId}:private-reply:continue`);
+      if (kind === "button")
+        expect(first.data.message.attachment.payload.buttons[1]).toEqual({
+          type: "web_url",
+          title: "Website",
+          url: "https://example.com",
+        });
+      else expect(first.data.message.text).toBe("Hi Jules");
+      await sent(first.id, "recipient");
+      expect(await jobs()).toHaveLength(1);
+      const session = await t.run((ctx) =>
+        new Store(ctx).get("message_sessions", first.data.sessionId, w.id),
+      );
+      expect(session!.data.lastInteraction).toBe(0);
+      await incoming("foreign-click", "Continue", payload, "attacker");
+      await incoming(
+        "website-click",
+        "Website",
+        `mc:${first.data.sessionId}:private-reply:website`,
+      );
+      expect(await jobs()).toHaveLength(1);
+      await incoming("continue-click", "Continue", payload);
+      await incoming("continue-click", "Continue", payload);
+      const all = await jobs();
+      expect(all).toHaveLength(2);
+      const followup = all.find((job) => job.data.nodeId === "question")!;
+      expect(followup.data.recipientId).toBe("recipient");
+      expect(followup.data.sendMode).toBe("within_window");
+      expect(followup.data.eventTime).toBe(Date.now());
+      expect(followup.data.message).toEqual({ text: "Your email?" });
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+  it("dispatches private replies to comments and window messages to the verified recipient", async () => {
+    const { first, published } = await interactive(false, "button");
+    expect(published.messageNodes[0].sendMode).toBe("private_reply");
+    expect(published.messageNodes[1].sendMode).toBe("within_window");
+    vi.stubEnv("DELIVERY_MODE", "live");
+    vi.stubEnv("APP_ENVIRONMENT", "development");
+    vi.stubEnv("ALLOW_DEVELOPMENT_DELIVERY", "true");
+    const requests: any[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url, options) => {
+        requests.push(JSON.parse(options.body));
+        return Response.json({
+          message_id: `message-${requests.length}`,
+          recipient_id: "recipient",
+        });
+      }),
+    );
+    await t.mutation(internal.delivery.pump, {});
+    await t.action(internal.send.deliver, { id: first.id, attempt: 1 });
+    expect(requests).toHaveLength(1);
+    expect(requests[0].recipient).toEqual({ comment_id: "comment-1" });
+    expect(requests[0].message.attachment.payload.template_type).toBe("button");
+    await incoming(
+      "open-window",
+      "Continue",
+      first.data.message.attachment.payload.buttons[0].payload,
+    );
+    vi.setSystemTime(Date.now() + 1100);
+    await t.mutation(internal.delivery.pump, {});
+    const followup = (await jobs()).find(
+      (job) => job.data.nodeId === "question",
+    )!;
+    await t.action(internal.send.deliver, {
+      id: followup.id,
+      attempt: followup.attempts,
+    });
+    expect(requests).toHaveLength(2);
+    expect(requests[1].recipient).toEqual({ id: "recipient" });
+    expect(requests[1].message).toEqual({ text: "Your email?" });
+    expect((await get("operations", { id: first.id })).delivery.sendMode).toBe(
+      "private_reply",
+    );
+    expect(
+      (await get("operations", { id: followup.id })).delivery.sendMode,
+    ).toBe("within_window");
+  });
+  it.each([2, 7])(
+    "applies the seven-day private-reply deadline independently of the 24-hour window (%i days)",
+    async (days) => {
+      const { first } = await interactive(false, "button");
+      vi.stubEnv("DELIVERY_MODE", "live");
+      vi.stubEnv("APP_ENVIRONMENT", "development");
+      vi.stubEnv("ALLOW_DEVELOPMENT_DELIVERY", "true");
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          Response.json({
+            message_id: "private-id",
+            recipient_id: "recipient",
+          }),
+        ),
+      );
+      vi.setSystemTime(Date.now() + days * 86400000);
+      await t.mutation(internal.delivery.pump, {});
+      const claimed = (await jobs()).find((job) => job.id === first.id)!;
+      await t.action(internal.send.deliver, {
+        id: first.id,
+        attempt: claimed.attempts,
+      });
+      const delivered = (await jobs()).find((job) => job.id === first.id)!;
+      expect(delivered.status).toBe(days < 7 ? "sent" : "failed");
+      expect(fetch).toHaveBeenCalledTimes(days < 7 ? 1 : 0);
+      if (days >= 7) expect(delivered.error).toMatch(/seven-day.*expired/);
+    },
+  );
+  it.each(["expired", "unverified", "missing-recipient", "private-followup"])(
+    "blocks a %s window message immediately before dispatch without falling back to a private reply",
+    async (failure) => {
+      const { first, w } = await interactive(false, "button");
+      await sent(first.id, "recipient");
+      await incoming(
+        "open-window",
+        "Continue",
+        first.data.message.attachment.payload.buttons[0].payload,
+      );
+      const followup = (await jobs()).find(
+        (job) => job.data.nodeId === "question",
+      )!;
+      await t.run(async (ctx) => {
+        const s = new Store(ctx),
+          row = await s.get("jobs", followup.id);
+        const data = { ...row!.data };
+        if (failure === "missing-recipient") delete data.recipientId;
+        if (failure === "private-followup") {
+          data.sendMode = "private_reply";
+          delete data.recipientId;
+        }
+        await s.patch(row!, { data, status: "processing", attempts: 1 });
+        if (failure === "unverified") {
+          const session = await s.get(
+            "message_sessions",
+            first.data.sessionId,
+            w.id,
+          );
+          await s.patch(session!, {
+            data: { ...session!.data, lastInteraction: 0 },
+          });
+        }
+      });
+      if (failure === "expired") vi.setSystemTime(Date.now() + 24 * 3600000);
+      await t.action(internal.send.deliver, { id: followup.id, attempt: 1 });
+      const blocked = (await jobs()).find((job) => job.id === followup.id)!;
+      expect(blocked.status).toBe("failed");
+      expect(blocked.error).toMatch(
+        failure === "expired"
+          ? /24-hour.*expired/
+          : failure === "private-followup"
+            ? /Private Reply requires/
+            : /verified contact interaction and recipient/,
+      );
+      expect(fetch).not.toHaveBeenCalled();
+      expect(await jobs()).toHaveLength(2);
+    },
+  );
+  it("refreshes the window on a reply during delivery and an invalid collection answer", async () => {
+    const { first, w } = await interactive();
+    await sent(first.id, "recipient");
+    await incoming("first-reply", "Hello");
+    const question = (await jobs()).find(
+      (job) => job.data.nodeId === "question",
+    )!;
+    vi.setSystemTime(Date.now() + 23 * 3600000);
+    await incoming("during-delivery", "Still here");
+    let session = await t.run((ctx) =>
+      new Store(ctx).get("message_sessions", first.data.sessionId, w.id),
+    );
+    expect(session!.data.lastInteraction).toBe(Date.now());
+    expect(await jobs()).toHaveLength(2);
+    await sent(question.id);
+    vi.setSystemTime(Date.now() + 23 * 3600000);
+    await incoming("invalid-answer", "not an email");
+    session = await t.run((ctx) =>
+      new Store(ctx).get("message_sessions", first.data.sessionId, w.id),
+    );
+    expect(session!.data.lastInteraction).toBe(Date.now());
+    const retry = (await jobs()).find((job) => job.id.endsWith(":retry"))!;
+    expect(retry.data.sendMode).toBe("within_window");
+    expect(retry.data.recipientId).toBe("recipient");
+    vi.stubEnv("DELIVERY_MODE", "live");
+    vi.stubEnv("APP_ENVIRONMENT", "production");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ message_id: "retry-id" })),
+    );
+    vi.setSystemTime(Date.now() + 1100);
+    await t.mutation(internal.delivery.pump, {});
+    const claimed = (await jobs()).find((job) => job.id === retry.id)!;
+    await t.action(internal.send.deliver, {
+      id: retry.id,
+      attempt: claimed.attempts,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
   it("waits for a confirmed recipient, captures an answer and follows only the selected published branch", async () => {
     const { first, published } = await interactive();
     expect(first.data.message).toEqual({ text: "Hi Jules" });

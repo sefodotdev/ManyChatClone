@@ -101,4 +101,12 @@ test("canvas content retains full message text and stable ports across supported
   ])
     assert.ok(html.includes(label), label);
   assert.ok(html.includes('data-variable-token="{{first_name}}"'));
+  assert.ok(html.includes("Send within 24-hour window"));
+  const initial = renderToStaticMarkup(
+    createElement(CanvasMessageContent, {
+      message: { ...node, id: "private-reply" },
+      port: () => null,
+    }),
+  );
+  assert.ok(initial.includes("Send as a Private Reply"));
 });

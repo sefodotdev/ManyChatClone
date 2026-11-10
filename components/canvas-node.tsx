@@ -2,6 +2,7 @@
 import { useState, type ReactNode } from "react";
 import type { Platform } from "@/lib/types";
 import type { MessageNode, MessageButton } from "@/lib/message-content";
+import { messageSendModeLabel } from "@/lib/message-content";
 import { Icon } from "./icons";
 import VariableText from "./variable-text";
 
@@ -85,6 +86,7 @@ export function CanvasMessageContent({
   }
   return (
     <>
+      <span className="node-detail">{messageSendModeLabel(message)}</span>
       {message.blocks.map((block) => {
         if (block.type === "text")
           return (

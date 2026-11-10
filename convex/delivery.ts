@@ -9,6 +9,7 @@ import { Store, now, uuid, type Row } from "./store";
 import { evaluateCommentFlow } from "../lib/flow";
 import type { CommentEvent } from "../lib/automation";
 import { liveAutomation } from "./automations";
+import { deliverySendMode } from "../lib/capabilities";
 
 const MAX_IN_FLIGHT = 4;
 const LEASE_MS = 120000;
@@ -346,15 +347,55 @@ export const prepare = internalMutation({
       );
       return null;
     }
+    const sendMode = deliverySendMode(r.data);
+    let windowStart = r.data.eventTime;
+    if (r.data.action === "dm" && sendMode === "within_window") {
+      const session = r.data.sessionId
+        ? await s.get("message_sessions", r.data.sessionId, r.workspace)
+        : null;
+      if (
+        !r.data.recipientId ||
+        !session ||
+        session.channelId !== r.channelId ||
+        session.recipientId !== r.data.recipientId ||
+        !session.data.lastInteraction
+      ) {
+        await settle(
+          s,
+          r,
+          "failed",
+          "Send within 24-hour window requires a verified contact interaction and recipient.",
+        );
+        return null;
+      }
+      windowStart = session.data.lastInteraction;
+    }
     if (
-      Date.now() - r.data.eventTime >
-      (r.data.recipientId ? 24 * 3600000 : 7 * 86400000)
+      r.data.action === "dm" &&
+      sendMode === "private_reply" &&
+      (!r.data.commentId ||
+        r.data.recipientId ||
+        (r.data.nodeId && r.data.nodeId !== "private-reply"))
     ) {
       await settle(
         s,
         r,
         "failed",
-        r.data.recipientId
+        "Send as a Private Reply requires a comment recipient.",
+      );
+      return null;
+    }
+    if (
+      !Number.isFinite(windowStart) ||
+      windowStart > Date.now() + 300000 ||
+      Date.now() - windowStart >=
+        (sendMode === "within_window" ? 24 * 3600000 : 7 * 86400000)
+    ) {
+      await settle(
+        s,
+        r,
+        "failed",
+        sendMode === "within_window"
           ? "The 24-hour conversation window has expired."
           : "The seven-day private reply window has expired.",
       );
