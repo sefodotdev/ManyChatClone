@@ -28,3 +28,6 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Render inserted variables as labeled blue atomic chips in editable message fields and the canvas, retaining raw placeholders for runtime. <!-- ai-preference: AP-20261110-120004 -->
 - Open node settings on a single desktop click; retain node selection followed by an explicit Edit action on mobile, and preserve dragging. <!-- ai-preference: AP-20261110-120005 -->
 - On the desktop automation canvas, show Duplicate and Delete on node hover while retaining keyboard access; preserve mobile Edit and Delete on selection. <!-- ai-preference: AP-20261110-161304 -->
+- In the automation node inspector, edit the node name in its header using a pencil icon. Place button rows between the message and Add Button, with nine-dot reorder handles; preserve branch identities. <!-- ai-preference: AP-20261110-170000 -->
+- Consolidate the automation editor header into a compact toolbar, placing secondary actions in an accessible overflow menu while preserving all actions and mobile usability. <!-- ai-preference: AP-20261110-180000 -->
+- Automatically save automation draft edits by default, show accurate Saving, Saved, and error indicators, and keep publishing a separate explicit action. <!-- ai-preference: AP-20261110-190000 -->

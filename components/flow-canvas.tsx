@@ -370,7 +370,8 @@ function Canvas({
               ? "Comment trigger"
               : n.kind === "reply"
                 ? "Public response"
-                : n.id === "private-reply"
+                : n.id === "private-reply" &&
+                    n.label === "Initial private reply"
                   ? "Private reply"
                   : n.label,
           platform: a.platform || "instagram",

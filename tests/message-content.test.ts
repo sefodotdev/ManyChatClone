@@ -19,7 +19,7 @@ import {
   dynamicEndpoint,
   publicIPv4,
 } from "../lib/dynamic-content";
-import { addMessage } from "../lib/message-editing";
+import { addMessage, reorderMessageButtons } from "../lib/message-editing";
 import { commentDraft } from "../lib/templates";
 import type { Automation } from "../lib/types";
 const nodes: MessageNode[] = [
@@ -393,4 +393,36 @@ test("message copies refresh gallery and quick-reply identities and remap every 
     new Set([gallery.cards[0].buttons[0].id, message.quickReplies[0].id]),
   );
   assert.equal(gallery.cards[0].imageUrl, "https://example.com/offer.png");
+});
+
+test("reordering buttons preserves identities and outgoing branches", () => {
+  const buttons =
+    nodes[0].blocks[0].type === "text" ? nodes[0].blocks[0].buttons : [];
+  const moved = reorderMessageButtons(buttons, "site", 0);
+  assert.deepEqual(
+    moved.map((button) => button.id),
+    ["site", "shop"],
+  );
+  assert.equal(moved[0], buttons[1]);
+  assert.equal(moved[1], buttons[0]);
+  assert.deepEqual(
+    buttons.map((button) => button.id),
+    ["shop", "site"],
+  );
+  for (const index of [-1, 2, 0.5, NaN])
+    assert.equal(reorderMessageButtons(buttons, "site", index), buttons);
+  assert.equal(reorderMessageButtons(buttons, "unknown", 0), buttons);
+  assert.equal(reorderMessageButtons(buttons, "shop", 0), buttons);
+  const reordered = {
+    ...flow,
+    messageNodes: [
+      { ...nodes[0], blocks: [{ ...nodes[0].blocks[0], buttons: moved }] },
+      ...nodes.slice(1),
+    ],
+  };
+  assert.equal(commentGraphIssue(reordered), null);
+  assert.equal(
+    reordered.graph?.edges.find((edge) => edge.sourceHandle === "shop")?.target,
+    "products",
+  );
 });

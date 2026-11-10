@@ -36,7 +36,7 @@ export function commentFlow(a: Partial<Automation>) {
     {
       id: "private-reply",
       kind: "dm" as const,
-      label: "Initial private reply",
+      label: messageNodes(a)[0].name,
       summary: nodeSummary(messageNodes(a)[0]) || "Add a message",
       step: 2,
       x: 510,

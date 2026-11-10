@@ -102,6 +102,26 @@ try {
     await expect(page.locator(".node-inspector")).toBeVisible();
   };
 
+  const toolbarAction = async (name, role = "menuitem") => {
+    await page
+      .getByRole("button", { name: "More automation actions", exact: true })
+      .click();
+    await page.getByRole(role, { name, exact: true }).click();
+  };
+  const renameMessage = async (name) => {
+    await page
+      .getByRole("button", { name: "Rename message", exact: true })
+      .click();
+    const field = page.getByRole("textbox", {
+      name: "Message name",
+      exact: true,
+    });
+    await field.fill(name);
+    await field.press("Enter");
+    await expect(page.locator(".inspector-node-title")).toHaveText(name);
+    await expect(field).toHaveCount(0);
+  };
+
   page.setDefaultTimeout(15000);
   page.setDefaultNavigationTimeout(15000);
   page.on("dialog", (dialog) => dialog.accept());
@@ -252,9 +272,7 @@ try {
   );
   assert.notEqual(moved.graph.positions["public-response"].x, 510);
   // Basic/Flow switch edits the same document; undo and redo retain history after saving.
-  await page
-    .getByRole("button", { name: "Basic builder", exact: true })
-    .click();
+  await toolbarAction("Basic builder", "menuitemradio");
   await page.getByRole("button", { name: /Initial private reply/ }).click();
   await page
     .getByRole("textbox", { name: "Private reply text", exact: true })
@@ -267,7 +285,7 @@ try {
   await expect(
     page.getByRole("textbox", { name: "Private reply text", exact: true }),
   ).toHaveAttribute("data-value", "A basic-view edit");
-  await page.getByRole("button", { name: "Flow builder", exact: true }).click();
+  await toolbarAction("Flow builder", "menuitemradio");
   await expect(page.locator(".automation-node.dm .node-message")).toHaveText(
     "A basic-view edit",
   );
@@ -382,7 +400,7 @@ try {
     .getByRole("button", { name: "Publish revision", exact: true })
     .click();
   await expect(
-    page.getByRole("button", { name: "Publish changes", exact: true }),
+    page.getByRole("button", { name: "Update", exact: true }),
   ).toBeVisible();
   const before = JSON.parse(
     JSON.stringify((await backend.rows("automations"))[0].data),
@@ -402,16 +420,102 @@ try {
   );
   assert.equal(after.published.dm, before.published.dm);
   assert.notEqual(after.dm, after.published.dm);
+  // The compact header stays a single row with long titles and every saved state.
+  const toolbar = page.locator(".editor-header");
+  await expect(page.locator(".topbar")).toHaveCount(0);
+  await expect(page.locator(".builder-view-toolbar")).toHaveCount(0);
+  const originalToolbarName = await page
+    .getByLabel("Automation name", { exact: true })
+    .inputValue();
   await page
-    .getByRole("button", { name: "View published", exact: true })
+    .getByLabel("Automation name", { exact: true })
+    .fill(
+      "A deliberately long automation title to check the compact toolbar across desktop and tablet widths",
+    );
+  for (const width of [1920, 1440, 1024, 820, 761]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const bounds = await toolbar.boundingBox();
+    assert.equal(bounds.y, 0);
+    assert.equal(bounds.height, 64);
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+      `Toolbar overflows at ${width}`,
+    );
+    for (const name of ["Preview", "Save draft", "More automation actions"]) {
+      const action = await toolbar
+        .getByRole("button", { name, exact: true })
+        .boundingBox();
+      assert.ok(
+        action.x >= 0 && action.x + action.width <= width,
+        `${name} at ${width}`,
+      );
+      assert.ok(action.y >= 0 && action.y + action.height <= 64);
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page
+    .getByLabel("Automation name", { exact: true })
+    .fill(originalToolbarName);
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  const more = page.getByRole("button", {
+    name: "More automation actions",
+    exact: true,
+  });
+  await more.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    page.getByRole("menuitem", { name: "Duplicate", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(
+    page.getByRole("menuitem", { name: "Revert to published", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await more.click();
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(
+        process.env.UI_ARTIFACT_DIR,
+        "compact-toolbar-menu-desktop.png",
+      ),
+    });
+  await page
+    .getByRole("textbox", { name: "Automation name", exact: true })
     .click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await toolbarAction("Show version history");
+  await expect(
+    page.getByRole("heading", { name: "Published revisions", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  await toolbarAction("Revert to published");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.locator(".automation-node.dm .node-message")).toHaveText(
+    after.dm,
+  );
+  await toolbarAction("Revert to published");
+  await page.getByRole("button", { name: "Revert draft", exact: true }).click();
+  await expect(page.locator(".automation-node.dm .node-message")).toHaveText(
+    before.published.dm,
+  );
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.locator(".automation-node.dm .node-message")).toHaveText(
+    after.dm,
+  );
+
+  await toolbarAction("View published");
   await expect(
     page.getByRole("heading", { name: "Published revision", exact: true }),
   ).toBeVisible();
   await expect(page.locator(".automation-node.dm .node-message")).toHaveText(
     before.published.dm,
   );
-  await page.getByRole("button", { name: "Edit draft", exact: true }).click();
+  await toolbarAction("Edit draft");
   const priorZoom = Number(
     (await page.locator(".canvas-zoom>span").innerText()).replace("%", ""),
   );
@@ -554,7 +658,7 @@ try {
       .getByRole("button", { name: "Save draft", exact: true })
       .boundingBox();
     const publish = await toolbar
-      .getByRole("button", { name: /^Publish/ })
+      .getByRole("button", { name: /^(Publish|Update)/ })
       .boundingBox();
     assert.equal(preview.y, undo.y);
     assert.equal(undo.y, redo.y);
@@ -1064,9 +1168,7 @@ try {
   await page
     .getByRole("combobox", { name: "Next step for Products", exact: true })
     .selectOption("new");
-  await page
-    .getByLabel("Message name", { exact: true })
-    .fill("Products message");
+  await renameMessage("Products message");
   await page
     .getByLabel("Message text", { exact: true })
     .fill("Browse our products.");
@@ -1090,12 +1192,84 @@ try {
   await page
     .getByRole("combobox", { name: "Next step for Help", exact: true })
     .selectOption("new");
-  await page.getByLabel("Message name", { exact: true }).fill("Help message");
+  await renameMessage("Help message");
   await page
     .getByLabel("Message text", { exact: true })
     .fill("How can we help?");
   await page.getByRole("button", { name: "Done", exact: true }).click();
+  await editNode("Private reply");
+  const messagePreview = page.locator(
+    ".message-content-preview.has-message-text",
+  );
+  const buttonRows = messagePreview.locator(".message-choice-row");
+  const buttonTitles = messagePreview.locator(".message-choice-title");
+  await expect(buttonTitles).toHaveText(["Products", "Help"]);
+  assert.deepEqual(
+    await messagePreview.evaluate((element) =>
+      Array.from(element.children).map((child) => child.className),
+    ),
+    [
+      "variable-field message-text-bubble",
+      "message-button-rows",
+      "add-message-button",
+    ],
+  );
+  // Click-to-move, pointer dragging, and keyboard reordering all preserve IDs.
+  await buttonRows.nth(1).hover();
+  await page.getByRole("button", { name: "Reorder Help", exact: true }).click();
+  await page.getByRole("button", { name: "Move Help up", exact: true }).click();
+  await expect(buttonTitles).toHaveText(["Help", "Products"]);
+  await buttonRows.nth(1).hover();
+  const grip = await page
+    .getByRole("button", { name: "Reorder Products", exact: true })
+    .boundingBox();
+  const firstRow = await buttonRows.nth(0).boundingBox();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2, firstRow.y + 4, { steps: 8 });
+  await page.mouse.up();
+  await expect(buttonTitles).toHaveText(["Products", "Help"]);
+  await page
+    .getByRole("button", { name: "Reorder Products", exact: true })
+    .focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(buttonTitles).toHaveText(["Help", "Products"]);
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(process.env.UI_ARTIFACT_DIR, "message-buttons-desktop.png"),
+    });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    page.getByRole("button", { name: "Reorder Products", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Reorder Products", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Move Products up", exact: true })
+    .click();
+  await expect(buttonTitles).toHaveText(["Products", "Help"]);
+  await page
+    .getByRole("button", { name: "Reorder Products", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Move Products down", exact: true })
+    .click();
+  await expect(buttonTitles).toHaveText(["Help", "Products"]);
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(process.env.UI_ARTIFACT_DIR, "message-buttons-mobile.png"),
+    });
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const richSaveResponse = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/automations" &&
+      response.request().method() === "POST",
+  );
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  const savedRich = await richSaveResponse;
+  assert.equal(savedRich.status(), 200, await savedRich.text());
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   const richDraft = (await backend.rows("automations")).find(
     (row) => row.data.id === facebookDraft.id,
@@ -1111,8 +1285,22 @@ try {
     '.react-flow__node[data-id="private-reply"] .node-output',
   );
   await expect(rootOutputs).toHaveCount(2);
-  await expect(rootOutputs.nth(0)).toContainText("Products");
-  await expect(rootOutputs.nth(1)).toContainText("Help");
+  await expect(rootOutputs.nth(0)).toContainText("Help");
+  await expect(rootOutputs.nth(1)).toContainText("Products");
+  assert.deepEqual(
+    richDraft.messageNodes[0].blocks[0].buttons.map((button) => button.title),
+    ["Help", "Products"],
+  );
+  for (const button of richDraft.messageNodes[0].blocks[0].buttons) {
+    const edge = richDraft.graph.edges.find(
+      (edge) =>
+        edge.source === "private-reply" && edge.sourceHandle === button.id,
+    );
+    assert.equal(
+      richDraft.messageNodes.find((node) => node.id === edge.target).name,
+      `${button.title} message`,
+    );
+  }
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   await modal
     .getByLabel("Simulated verified first name (optional)", { exact: true })
@@ -1162,7 +1350,7 @@ try {
     }),
   ).toHaveCount(0);
   await productNode.locator(".node-card").click();
-  await expect(page.getByLabel("Message name", { exact: true })).toHaveValue(
+  await expect(page.locator(".inspector-node-title")).toHaveText(
     "Products message",
   );
   await page
@@ -1173,7 +1361,7 @@ try {
   await productActions
     .getByRole("button", { name: "Duplicate Products message", exact: true })
     .click();
-  await expect(page.getByLabel("Message name", { exact: true })).toHaveValue(
+  await expect(page.locator(".inspector-node-title")).toHaveText(
     "Products message (copy)",
   );
   await expect(
@@ -1218,6 +1406,153 @@ try {
     })
     .click();
   await expect(copyNode).toHaveCount(0);
+  await editNode("Private reply");
+  await renameMessage("Welcome message");
+  await expect(
+    page.locator(
+      '.react-flow__node[data-id="private-reply"] .node-type strong',
+    ),
+  ).toContainText("Welcome message");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page
+    .getByRole("button", { name: "Rename message", exact: true })
+    .click();
+  await page.getByLabel("Message name", { exact: true }).fill("Cancelled name");
+  await page.getByLabel("Message name", { exact: true }).press("Escape");
+  await expect(page.locator(".inspector-node-title")).toHaveText(
+    "Welcome message",
+  );
+  await expect(page.locator(".node-inspector")).toBeVisible();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const nameSave = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/automations" &&
+      response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  assert.equal((await nameSave).status(), 200);
+  await page.reload();
+  await page
+    .locator('.react-flow__node[data-id="private-reply"] .node-card')
+    .click();
+  await expect(page.locator(".inspector-node-title")).toHaveText(
+    "Welcome message",
+  );
+  await expect(
+    page.locator(
+      ".message-content-preview.has-message-text .message-choice-title",
+    ),
+  ).toHaveText(["Help", "Products"]);
+  // Autosave keeps later edits made while an earlier request is still in flight.
+  let releaseAutosave;
+  const heldAutosave = new Promise((resolve) => {
+    releaseAutosave = resolve;
+  });
+  const delaySave = async (route) => {
+    if (
+      route.request().method() === "POST" &&
+      route.request().postDataJSON().dm === "Autosave first {{first_name}}"
+    ) {
+      await heldAutosave;
+    }
+    await route.fallback();
+  };
+  await page.route("**/api/automations", delaySave);
+  const firstAutoRequest = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/automations" &&
+      request.postDataJSON().dm === "Autosave first {{first_name}}",
+  );
+  await page
+    .getByLabel("Private reply text", { exact: true })
+    .fill("Autosave first {{first_name}}");
+  await firstAutoRequest;
+  await expect(page.locator(".save-state")).toHaveText("Saving…");
+  await page
+    .getByLabel("Private reply text", { exact: true })
+    .fill("Autosave latest {{first_name}} ");
+  releaseAutosave();
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  const autoSaved = (await backend.rows("automations")).find(
+    (row) => row.data.id === facebookDraft.id,
+  ).data;
+  assert.equal(autoSaved.dm, "Autosave latest {{first_name}}");
+  await expect(
+    page.getByLabel("Private reply text", { exact: true }),
+  ).toHaveAttribute("data-value", "Autosave latest {{first_name}} ");
+  await page.getByLabel("Private reply text", { exact: true }).press("End");
+  await page
+    .getByLabel("Private reply text", { exact: true })
+    .pressSequentially("next");
+  await expect(
+    page.getByLabel("Private reply text", { exact: true }),
+  ).toHaveAttribute("data-value", "Autosave latest {{first_name}} next");
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+
+  await page.unroute("**/api/automations", delaySave);
+  // Failed saves retain editable local content and expose a manual retry.
+  const failSave = async (route) => {
+    if (route.request().method() === "POST")
+      return route.fulfill({
+        status: 503,
+        json: { error: "Temporary save failure" },
+      });
+    await route.fallback();
+  };
+  await page.route("**/api/automations", failSave);
+  await page
+    .getByLabel("Private reply text", { exact: true })
+    .fill("Retry retained draft {{first_name}}");
+  await expect(page.locator(".save-state")).toHaveText("Couldn't save");
+  await expect(
+    page.getByLabel("Private reply text", { exact: true }),
+  ).toHaveAttribute("data-value", "Retry retained draft {{first_name}}");
+  await page.unroute("**/api/automations", failSave);
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  await page.reload();
+  await page
+    .locator('.react-flow__node[data-id="private-reply"] .node-card')
+    .click();
+  await expect(
+    page.getByLabel("Private reply text", { exact: true }),
+  ).toHaveAttribute("data-value", "Retry retained draft {{first_name}}");
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  const originalId = facebookDraft.id;
+  await toolbarAction("Duplicate");
+  await expect(page).not.toHaveURL(new RegExp(`/automation/${originalId}$`));
+  const copiedAutomation = (await backend.rows("automations")).find(
+    (row) => row.data.id === new URL(page.url()).pathname.split("/").at(-1),
+  ).data;
+  assert.notEqual(copiedAutomation.id, originalId);
+  assert.equal(copiedAutomation.status, "draft");
+  assert.equal(copiedAutomation.published, undefined);
+  assert.deepEqual(
+    copiedAutomation.messageNodes,
+    (await backend.rows("automations")).find(
+      (row) => row.data.id === originalId,
+    ).data.messageNodes,
+  );
+  await toolbarAction("Delete");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.equal(
+    (await backend.rows("automations")).find(
+      (row) => row.data.id === copiedAutomation.id,
+    ).data.deletedAt,
+    undefined,
+  );
+  await toolbarAction("Delete");
+  await page
+    .getByRole("button", { name: "Delete automation", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/automation$/);
+  const trashed = (await backend.rows("automations")).find(
+    (row) => row.data.id === copiedAutomation.id,
+  ).data;
+  assert.equal(trashed.status, "paused");
+  assert.ok(trashed.deletedAt);
   assert.deepEqual(pageErrors, [], "Browser runtime errors");
   await context.close();
   console.log(

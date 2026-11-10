@@ -182,6 +182,7 @@ export default function Studio({
     a: Partial<Automation>,
     intent: string,
     revisionId?: string,
+    quiet = false,
   ) {
     const result = await api<Automation>("/api/automations", {
       method: "POST",
@@ -191,7 +192,7 @@ export default function Studio({
       ...d,
       automations: [result, ...d.automations.filter((x) => x.id !== result.id)],
     }));
-    if (flowId === "new") {
+    if (flowId === "new" && window.location.pathname === "/automation/new") {
       newlySavedFlow.current = result.id;
       savedHistory.current = currentHistory.current
         ? { ...currentHistory.current, present: result }
@@ -199,15 +200,16 @@ export default function Studio({
       dirty.current = false;
       router.replace(`/automation/${result.id}`);
     }
-    notify(
-      intent === "publish"
-        ? "Published revision is live."
-        : intent === "pause"
-          ? "Automation paused."
-          : intent === "revision"
-            ? "Revision restored as a draft."
-            : "Saved.",
-    );
+    if (!quiet)
+      notify(
+        intent === "publish"
+          ? "Published revision is live."
+          : intent === "pause"
+            ? "Automation paused."
+            : intent === "revision"
+              ? "Revision restored as a draft."
+              : "Saved.",
+      );
     return result;
   }
   if (!data.setup.authenticated) return <WorkspaceLogin setup={data.setup} />;
@@ -216,6 +218,7 @@ export default function Studio({
       ? data.automations.find((a) => a.id === flowId && !a.deletedAt)
       : undefined;
   const template = recipeDraft(q.get("recipe"));
+  const editingAutomation = !!flowId && (flowId === "new" || !!draft);
   const heading = flowId
     ? "Automation editor"
     : module === "home"
@@ -228,7 +231,9 @@ export default function Studio({
             ? "Settings"
             : "Delivery activity";
   return (
-    <div className={`app-shell ${collapsed ? "is-collapsed" : ""}`}>
+    <div
+      className={`app-shell ${collapsed ? "is-collapsed" : ""} ${editingAutomation ? "is-editing-automation" : ""}`}
+    >
       <a href="#main-content" className="skip-link">
         Skip to content
       </a>
@@ -398,31 +403,33 @@ export default function Studio({
         </div>
       </aside>
       <div className="main-shell">
-        <header className="topbar">
-          <div className="breadcrumb">
-            <button
-              className="icon-button mobile-menu"
-              aria-label="Toggle navigation"
-              aria-expanded={mobile}
-              onClick={() => setMobile(!mobile)}
-            >
-              <Icon name="list" />
-            </button>
-            <Link href="/">{settings.name}</Link>
-            <Icon name="right" size={13} />
-            <strong>{heading}</strong>
-          </div>
-          <div className="topbar-actions">
-            <span className="edition-label">Development workspace</span>
-            <Link
-              href="/settings/access"
-              title="Workspace access"
-              className="avatar-small"
-            >
-              {settings.name[0]?.toUpperCase() || "W"}
-            </Link>
-          </div>
-        </header>
+        {!editingAutomation && (
+          <header className="topbar">
+            <div className="breadcrumb">
+              <button
+                className="icon-button mobile-menu"
+                aria-label="Toggle navigation"
+                aria-expanded={mobile}
+                onClick={() => setMobile(!mobile)}
+              >
+                <Icon name="list" />
+              </button>
+              <Link href="/">{settings.name}</Link>
+              <Icon name="right" size={13} />
+              <strong>{heading}</strong>
+            </div>
+            <div className="topbar-actions">
+              <span className="edition-label">Development workspace</span>
+              <Link
+                href="/settings/access"
+                title="Workspace access"
+                className="avatar-small"
+              >
+                {settings.name[0]?.toUpperCase() || "W"}
+              </Link>
+            </div>
+          </header>
+        )}
         <main id="main-content" tabIndex={-1} className="main-content">
           {error && (
             <div className="error-banner" role="alert">
@@ -461,7 +468,7 @@ export default function Studio({
           )}
           {module === "automation" && flowId && (flowId === "new" || draft) ? (
             <Editor
-              key={flowId}
+              key={flowId === newlySavedFlow.current ? "new" : flowId}
               initialHistory={
                 flowId === newlySavedFlow.current ? savedHistory.current : null
               }
@@ -470,6 +477,38 @@ export default function Studio({
               channels={data.channels}
               onSave={save}
               onBack={() => go("/automation")}
+              onToggleNavigation={() => setMobile(!mobile)}
+              navigationOpen={mobile}
+              onManage={async (id, action) => {
+                const result = await api<Automation>(
+                  action === "delete"
+                    ? `/api/automations?id=${id}`
+                    : "/api/automations",
+                  {
+                    method: action === "delete" ? "DELETE" : "PATCH",
+                    ...(action === "duplicate"
+                      ? { body: JSON.stringify({ id, action }) }
+                      : {}),
+                  },
+                );
+                dirty.current = false;
+                try {
+                  sessionStorage.removeItem(
+                    `comment-studio:${data.setup.workspaceSlug}:${id}`,
+                  );
+                } catch {}
+                await refresh();
+                go(
+                  action === "duplicate"
+                    ? `/automation/${result.id}`
+                    : "/automation",
+                );
+                notify(
+                  action === "duplicate"
+                    ? "Automation duplicated as a draft."
+                    : "Automation moved to Trash.",
+                );
+              }}
               draftStorageKey={`comment-studio:${data.setup.workspaceSlug}:${flowId}`}
               timezone={settings.timezone}
               onDirty={markDirty}

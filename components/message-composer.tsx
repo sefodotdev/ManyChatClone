@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Automation } from "@/lib/types";
 import {
   branchTarget,
@@ -14,6 +14,7 @@ import { addMessage, connectMessage } from "@/lib/message-editing";
 import { commentFlow } from "@/lib/flow";
 import VariableTextarea from "./variable-textarea";
 import { Icon } from "./icons";
+import MessageButtons from "./message-buttons";
 const uid = () => crypto.randomUUID();
 const contentTypes = [
   ["text", "Text", "Text and buttons"],
@@ -160,107 +161,30 @@ export default function MessageComposer({
     items: MessageButton[],
     set: (items: MessageButton[]) => void,
     quick = false,
+    children?: ReactNode,
   ) {
     return (
-      <div className="message-buttons-editor">
-        {items.map((b, i) => (
-          <div className="message-button-editor" key={b.id}>
-            <div className="row-actions">
-              <input
-                aria-label={`${quick ? "Quick reply" : "Button"} ${i + 1} label`}
-                value={b.title}
-                maxLength={20}
-                onChange={(e) =>
-                  set(
-                    items.map((item) =>
-                      item.id === b.id ? { ...b, title: e.target.value } : item,
-                    ),
-                  )
-                }
-              />
-              <button
-                type="button"
-                className="icon-button danger-text"
-                aria-label={`Remove ${b.title}`}
-                onClick={() => set(items.filter((item) => item.id !== b.id))}
-              >
-                <Icon name="trash" size={15} />
-              </button>
-            </div>
-            {!quick && (
-              <select
-                aria-label={`Action for ${b.title}`}
-                value={b.action}
-                onChange={(e) =>
-                  set(
-                    items.map((item) =>
-                      item.id === b.id
-                        ? { ...b, action: e.target.value as "node" | "url" }
-                        : item,
-                    ),
-                  )
-                }
-              >
-                <option value="node">Send another message</option>
-                <option value="url">Open website</option>
-              </select>
-            )}
-            {b.action === "url" ? (
-              <input
-                aria-label={`Website URL for ${b.title}`}
-                type="url"
-                placeholder="https://example.com"
-                value={b.url}
-                onChange={(e) =>
-                  set(
-                    items.map((item) =>
-                      item.id === b.id ? { ...b, url: e.target.value } : item,
-                    ),
-                  )
-                }
-              />
-            ) : (
-              target(b.id, `Next step for ${b.title}`)
-            )}
-          </div>
-        ))}
-        <button
-          type="button"
-          className="add-content-button"
-          disabled={items.length >= (quick ? 13 : 3)}
-          onClick={() =>
-            set([
-              ...items,
-              {
-                id: uid(),
-                title: quick ? "Quick reply" : "New button",
-                action: "node",
-                url: "",
-              },
-            ])
-          }
-        >
-          <Icon name="plus" size={15} />{" "}
-          {quick ? "Add quick reply" : "Add Button"}
-          <small>
-            {items.length}/{quick ? 13 : 3}
-          </small>
-        </button>
-      </div>
+      <MessageButtons
+        items={items}
+        onChange={set}
+        quick={quick}
+        disabled={disabled}
+        connected={(button) =>
+          button.action === "url"
+            ? !!button.url
+            : !!branchTarget(a, node.id, button.id)
+        }
+        renderTarget={(button) =>
+          target(button.id, `Next step for ${button.title}`)
+        }
+      >
+        {children}
+      </MessageButtons>
     );
   }
+
   return (
     <div className="message-composer">
-      {!root && (
-        <label className="field-label">
-          Message name
-          <input
-            value={node.name}
-            maxLength={80}
-            onChange={(e) => change({ ...node, name: e.target.value })}
-          />
-        </label>
-      )}
       {root && (
         <p className="field-hint">
           One initial message is sent as a private reply. Further steps wait for
@@ -274,7 +198,10 @@ export default function MessageComposer({
         </p>
       )}
       {node.blocks.map((block, index) => (
-        <section className="content-block-editor" key={block.id}>
+        <section
+          className={`content-block-editor ${block.type === "text" ? "text-message-block" : ""}`}
+          key={block.id}
+        >
           <div className="content-block-heading">
             <strong>
               {contentTypes.find(([type]) => type === block.type)?.[1]}
@@ -315,21 +242,22 @@ export default function MessageComposer({
               )}
             </div>
           </div>
-          {block.type === "text" && (
-            <>
+          {block.type === "text" &&
+            buttons(
+              block.buttons,
+              (items) => blockChange(index, { ...block, buttons: items }),
+              false,
               <VariableTextarea
+                bubble
                 disabled={disabled}
                 id={`text-${block.id}`}
                 label={root ? "Private reply text" : "Message text"}
                 value={block.text}
                 maxLength={block.buttons.length ? 640 : 1000}
                 onChange={(text) => blockChange(index, { ...block, text })}
-              />
-              {buttons(block.buttons, (items) =>
-                blockChange(index, { ...block, buttons: items }),
-              )}
-            </>
-          )}
+              />,
+            )}
+
           {(block.type === "image" ||
             block.type === "file" ||
             block.type === "audio" ||

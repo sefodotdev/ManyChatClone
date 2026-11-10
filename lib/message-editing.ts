@@ -159,3 +159,23 @@ export function duplicateMessage(
     },
   };
 }
+
+export function reorderMessageButtons<T extends { id: string }>(
+  items: T[],
+  id: string,
+  target: number,
+): T[] {
+  const source = items.findIndex((item) => item.id === id);
+  if (
+    !Number.isInteger(target) ||
+    source < 0 ||
+    target < 0 ||
+    target >= items.length ||
+    source === target
+  )
+    return items;
+  const next = [...items];
+  const [button] = next.splice(source, 1);
+  next.splice(target, 0, button);
+  return next;
+}

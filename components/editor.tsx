@@ -16,6 +16,8 @@ import { api, PlatformIcon } from "./shared";
 import { Icon } from "./icons";
 import Modal from "./modal";
 import FlowCanvas from "./flow-canvas";
+import InlineNodeName from "./inline-node-name";
+import EditorOverflow from "./editor-overflow";
 import NodeInspector, { useMobileNodeEditor } from "./node-inspector";
 import {
   draftContent,
@@ -52,6 +54,9 @@ export default function Editor({
   timezone,
   initialHistory,
   onHistoryChange,
+  onToggleNavigation,
+  navigationOpen,
+  onManage,
 }: {
   initial: Partial<Automation>;
   channels: Channel[];
@@ -59,8 +64,12 @@ export default function Editor({
     a: Partial<Automation>,
     intent: Intent,
     revisionId?: string,
+    quiet?: boolean,
   ) => Promise<Automation>;
   onBack: () => void;
+  onToggleNavigation: () => void;
+  navigationOpen: boolean;
+  onManage: (id: string, action: "duplicate" | "delete") => Promise<void>;
   onDirty: (dirty: boolean) => void;
   draftStorageKey: string;
   timezone: string;
@@ -68,6 +77,10 @@ export default function Editor({
   onHistoryChange?: (history: DraftHistory) => void;
 }) {
   const mobile = useMobileNodeEditor();
+  const automationTitle = useRef<HTMLInputElement>(null);
+  const [confirmation, setConfirmation] = useState<"delete" | "revert" | null>(
+    null,
+  );
   const workspaceChannel = channels.length === 1 ? channels[0] : undefined;
   const initialDocument = bindWorkspaceChannel(
     { ...newAutomation, ...initial },
@@ -89,6 +102,16 @@ export default function Editor({
     onHistoryChange?.(documentHistory);
   }, [documentHistory, onHistoryChange]);
   const savedContent = useRef(JSON.stringify(draftContent(initialDocument)));
+  const latestForm = useRef(form),
+    hasEdited = useRef(false),
+    autoRequest = useRef<Promise<Automation> | null>(null),
+    failedAutosave = useRef(""),
+    savedId = useRef(initial.id);
+  const [autosaving, setAutosaving] = useState(false),
+    [autosaveError, setAutosaveError] = useState("");
+  useEffect(() => {
+    latestForm.current = form;
+  }, [form]);
   const setForm = (
     value:
       Partial<Automation> | ((a: Partial<Automation>) => Partial<Automation>),
@@ -128,6 +151,10 @@ export default function Editor({
     [published, setPublished] = useState(false),
     [revisionPreview, setRevisionPreview] = useState<Revision | null>(null);
   const inspectorVisible = inspectorOpen && (!mobile || inspectorRequested);
+  const inspectorMessage =
+    step >= 2
+      ? messageNodes(published ? form.published || form : form)[step - 2]
+      : undefined;
   const dirty =
     documentDirty ||
     Object.values(keywordDrafts).some(
@@ -246,6 +273,7 @@ export default function Editor({
     };
   }, [initial.id, initial.publishedRevisionId]);
   const update = useCallback((patch: Partial<Automation>) => {
+    hasEdited.current = true;
     dispatch({ type: "edit", patch });
     setDirty(true);
     setResult(null);
@@ -255,6 +283,7 @@ export default function Editor({
     (type: "undo" | "redo") => {
       if (saving || published) return;
       const next = draftHistoryReducer(documentHistory, { type });
+      hasEdited.current = true;
       dispatch({ type });
       setDirty(
         JSON.stringify(draftContent(next.present)) !== savedContent.current,
@@ -325,7 +354,15 @@ export default function Editor({
             .map((i) => `${i.path.join(".")}: ${i.message}`)
             .join("\n"),
         );
-      const saved = await onSave(form, intent, revisionId);
+      await autoRequest.current;
+      const saved = await onSave(
+        { ...form, id: form.id || savedId.current },
+        intent,
+        revisionId,
+      );
+      savedId.current = saved.id;
+      failedAutosave.current = "";
+      setAutosaveError("");
       try {
         sessionStorage.removeItem(draftStorageKey);
       } catch {}
@@ -367,58 +404,225 @@ export default function Editor({
   function setVariants(items: string[]) {
     update({ replyVariants: items, publicReply: items[0] || "" });
   }
+  const unfinishedKeywords = Object.values(keywordDrafts).some(
+    (draft) => !!draft.value.trim() || draft.editing !== null,
+  );
+  const autosaveValid =
+    automationSchema.safeParse(form).success &&
+    !(specific && !form.postId) &&
+    !unfinishedKeywords;
+  useEffect(() => {
+    if (
+      !storageReady ||
+      recovery ||
+      saving ||
+      autosaving ||
+      published ||
+      !documentDirty ||
+      !hasEdited.current ||
+      !autosaveValid
+    )
+      return;
+    const fingerprint = JSON.stringify(draftContent(form));
+    if (fingerprint === failedAutosave.current) return;
+    const timer = setTimeout(() => {
+      const snapshot = form;
+      setAutosaving(true);
+      setAutosaveError("");
+      const request = onSave(
+        { ...snapshot, id: snapshot.id || savedId.current },
+        "save",
+        undefined,
+        true,
+      );
+      autoRequest.current = request;
+      void request
+        .then((saved) => {
+          savedId.current = saved.id;
+          savedContent.current = JSON.stringify(
+            draftContent({ ...saved, ...draftContent(snapshot) }),
+          );
+          const unchanged =
+            JSON.stringify(draftContent(latestForm.current)) === fingerprint;
+          // Retain editable whitespace as well as newer edits. A server-normalized
+          // response must not remove the space a person just typed between words.
+          setForm((current) => ({ ...saved, ...draftContent(current) }));
+          if (unchanged) {
+            setDirty(false);
+            try {
+              sessionStorage.removeItem(draftStorageKey);
+            } catch {}
+          } else {
+            // The next pass saves the edits made while this request was in flight.
+            setDirty(true);
+          }
+          failedAutosave.current = "";
+        })
+        .catch((error: unknown) => {
+          failedAutosave.current = fingerprint;
+          setAutosaveError(
+            (error as Error).message || "Changes could not be saved.",
+          );
+        })
+        .finally(() => {
+          autoRequest.current = null;
+          setAutosaving(false);
+        });
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [
+    form,
+    documentDirty,
+    autosaveValid,
+    storageReady,
+    recovery,
+    saving,
+    autosaving,
+    published,
+    draftStorageKey,
+    onSave,
+  ]);
+
+  async function manage(action: "duplicate" | "delete") {
+    if (!form.id) return;
+    if (action === "duplicate" && dirty && !(await save("save"))) return;
+    setSaving(true);
+    setError("");
+    try {
+      await onManage(form.id, action);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+      setConfirmation(null);
+    }
+  }
+  function revertToPublished() {
+    if (!form.published) return;
+    hasEdited.current = true;
+    const next = { ...form };
+    for (const key of Object.keys(draftContent(next)))
+      delete (next as Record<string, unknown>)[key];
+    Object.assign(next, draftContent(form.published));
+    setForm(next);
+    setDirty(JSON.stringify(draftContent(next)) !== savedContent.current);
+    setKeywordDrafts({});
+    setSpecific(!!next.postId);
+    setPublished(false);
+    setConfirmation(null);
+    setError("");
+    setResult(null);
+    setStep(0);
+  }
+  const saveLabel =
+    saving || autosaving
+      ? "Saving…"
+      : autosaveError
+        ? "Couldn't save"
+        : dirty
+          ? "Unsaved changes"
+          : "Saved";
+  const writeBusy = saving || autosaving;
   return (
-    <div className="editor node-editor">
-      <header className="editor-header">
+    <div className="editor node-editor compact-editor">
+      <header className="editor-header" aria-label="Automation toolbar">
         <div className="editor-identity">
+          <button
+            type="button"
+            className="icon-button editor-navigation-toggle"
+            aria-label="Toggle navigation"
+            aria-expanded={navigationOpen}
+            onClick={onToggleNavigation}
+          >
+            <Icon name="list" />
+          </button>
           <button
             className="back-link"
             onClick={onBack}
             aria-label="My automations"
           >
-            <Icon name="back" size={16} />
-            My automations
+            <Icon name="back" size={18} />
+            <span>Automations</span>
           </button>
-          <input
-            className="automation-title"
-            aria-label="Automation name"
-            maxLength={100}
-            value={form.name || ""}
-            disabled={controlsLocked}
-            onChange={(e) => update({ name: e.target.value })}
+          <Icon
+            name="right"
+            size={14}
+            className="editor-breadcrumb-separator"
           />
-          <span className={`status ${form.status}`}>
+          <div className="editor-name">
+            <input
+              ref={automationTitle}
+              className="automation-title"
+              aria-label="Automation name"
+              maxLength={100}
+              size={Math.max(6, (form.name || "").length)}
+              value={form.name || ""}
+              disabled={controlsLocked}
+              onChange={(e) => update({ name: e.target.value })}
+            />
+            <button
+              type="button"
+              className="icon-button editor-rename"
+              aria-label="Rename automation"
+              title="Rename automation"
+              disabled={controlsLocked}
+              onClick={() => {
+                automationTitle.current?.focus();
+                automationTitle.current?.select();
+              }}
+            >
+              <Icon name="edit" size={16} />
+            </button>
+          </div>
+          <span
+            className={`status ${form.status}`}
+            title={outcomeLabel(form.status || "draft")}
+          >
             <span />
             {outcomeLabel(form.status || "draft")}
           </span>
-          <small className="muted">
-            {form.publishedAt
-              ? `Published ${formatDate(form.publishedAt, timezone)} (${timezone})`
-              : "No published revision"}
-          </small>
         </div>
         <div className="editor-header-actions">
           <div className="editor-tools" role="group" aria-label="Editor tools">
-            <button
-              className="button secondary small"
-              onClick={() => {
-                setPreviewSource(published ? "published" : "draft");
-                setResult(null);
-                setPreviewOpen(true);
-              }}
+            <span
+              className={`save-state ${dirty ? "is-dirty" : ""}`}
+              role="status"
+              title={
+                autosaveError ||
+                (dirty && !autosaveValid
+                  ? "Complete the current fields to save automatically."
+                  : saveLabel)
+              }
             >
-              <Icon name="play" size={15} />
-              Preview
-            </button>
-            {metrics && (
-              <button
-                className="icon-button"
-                aria-label="View automation results"
-                onClick={() => setResultsOpen(true)}
-              >
-                <Icon name="activity" size={18} />
-              </button>
-            )}
+              {mobile ? (
+                <>
+                  <Icon
+                    name={dirty || writeBusy ? "clock" : "check"}
+                    size={17}
+                  />
+                  <span>{saveLabel}</span>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="editor-save-indicator"
+                  aria-label="Save draft"
+                  title={
+                    autosaveError
+                      ? "Retry saving draft"
+                      : "Changes save automatically. Click to save now."
+                  }
+                  disabled={controlsLocked || autosaving}
+                  onClick={() => save("save")}
+                >
+                  <Icon
+                    name={dirty || writeBusy ? "clock" : "check"}
+                    size={17}
+                  />
+                  <span>{saveLabel}</span>
+                </button>
+              )}
+            </span>
             <div
               className="editor-history-controls"
               role="group"
@@ -431,8 +635,8 @@ export default function Editor({
                 title="Undo (Ctrl/Cmd+Z outside text fields)"
                 onClick={() => travel("undo")}
               >
-                <Icon name="undo" size={18} />
-                <span className="action-label">Undo</span>
+                <Icon name="undo" size={19} />
+                <span className="sr-only">Undo</span>
               </button>
               <button
                 className="button secondary small"
@@ -441,133 +645,172 @@ export default function Editor({
                 title="Redo (Ctrl/Cmd+Shift+Z)"
                 onClick={() => travel("redo")}
               >
-                <Icon name="redo" size={18} />
-                <span className="action-label">Redo</span>
+                <Icon name="redo" size={19} />
+                <span className="sr-only">Redo</span>
               </button>
             </div>
-            {form.id && (
-              <button
-                className="icon-button"
-                aria-label="Version history"
-                onClick={async () => {
-                  try {
-                    setHistory(
-                      (
-                        await api<{ revisions: Revision[] }>(
-                          `/api/automations?id=${form.id}`,
-                        )
-                      ).revisions,
-                    );
-                  } catch (e) {
-                    setError((e as Error).message);
-                  }
-                }}
-              >
-                <Icon name="clock" />
-              </button>
-            )}
+            <button
+              className="button secondary small editor-preview"
+              onClick={() => {
+                setPreviewSource(published ? "published" : "draft");
+                setResult(null);
+                setPreviewOpen(true);
+              }}
+            >
+              <Icon name="play" size={16} />
+              Preview
+            </button>
           </div>
-          <span className="save-state" role="status">
-            {saving
-              ? "Saving…"
-              : dirty
-                ? form.published
-                  ? "Live version · unpublished edits"
-                  : "Unsaved changes"
-                : "Saved"}
-          </span>
           <div
             className="editor-publication-actions"
             role="group"
             aria-label="Save and publish"
           >
+            {mobile && (
+              <button
+                className="button secondary small editor-save"
+                disabled={controlsLocked || autosaving}
+                aria-label="Save draft"
+                title="Save draft"
+                onClick={() => save("save")}
+              >
+                <Icon name="save" size={18} />
+                <span>Save draft</span>
+              </button>
+            )}
             <button
-              className="button secondary small"
-              disabled={controlsLocked}
-              onClick={() => save("save")}
-            >
-              Save draft
-            </button>
-            <button
-              className="button primary small"
-              disabled={controlsLocked}
+              className="button primary small editor-publish"
+              disabled={controlsLocked || autosaving}
               onClick={() => {
                 setError("");
                 setPublishReview(true);
               }}
             >
-              Publish{form.published ? " changes" : ""}
+              {form.published ? "Update" : "Publish"}
             </button>
-            {form.published && (
-              <button
-                className="button secondary small"
-                disabled={saving}
-                onClick={() => setPublished(!published)}
-              >
-                {published ? "Edit draft" : "View published"}
-              </button>
-            )}
-            {form.status === "paused" && form.published && (
-              <button
-                className="button secondary small"
-                disabled={saving || dirty}
-                title="Resume the saved published revision"
-                onClick={() => save("resume")}
-              >
-                Resume published
-              </button>
-            )}
-            {form.status === "active" && (
-              <button
-                className="button secondary small"
-                disabled={saving || dirty}
-                title={
-                  dirty ? "Save or discard changes before pausing" : undefined
-                }
-                onClick={() => save("pause")}
-              >
-                <Icon name="pause" size={15} />
-                Pause
-              </button>
-            )}
+            <EditorOverflow
+              items={[
+                {
+                  label: "Duplicate",
+                  icon: "copy",
+                  disabled: !form.id || writeBusy || published,
+                  title: !form.id
+                    ? "Save this draft before duplicating"
+                    : "Duplicate this automation as a draft",
+                  onSelect: () => {
+                    void manage("duplicate");
+                  },
+                },
+                {
+                  label: "Show version history",
+                  icon: "clock",
+                  disabled: !form.id || writeBusy,
+                  onSelect: () => {
+                    api<{ revisions: Revision[] }>(
+                      `/api/automations?id=${form.id}`,
+                    )
+                      .then((result) => setHistory(result.revisions))
+                      .catch((e) => setError(e.message));
+                  },
+                },
+                ...(metrics
+                  ? [
+                      {
+                        label: "View automation results",
+                        icon: "activity" as const,
+                        onSelect: () => setResultsOpen(true),
+                      },
+                    ]
+                  : []),
+                ...(form.published
+                  ? [
+                      {
+                        label: published ? "Edit draft" : "View published",
+                        icon: "automation" as const,
+                        disabled: saving,
+                        onSelect: () => setPublished(!published),
+                      },
+                    ]
+                  : []),
+                ...(form.status === "paused" && form.published
+                  ? [
+                      {
+                        label: "Resume published",
+                        icon: "play" as const,
+                        disabled: writeBusy || dirty,
+                        title: "Resume the saved published revision",
+                        onSelect: () => {
+                          void save("resume");
+                        },
+                      },
+                    ]
+                  : []),
+                ...(form.status === "active"
+                  ? [
+                      {
+                        label: "Pause",
+                        icon: "pause" as const,
+                        disabled: writeBusy || dirty,
+                        title: dirty
+                          ? "Save or discard changes before pausing"
+                          : undefined,
+                        onSelect: () => {
+                          void save("pause");
+                        },
+                      },
+                    ]
+                  : []),
+                {
+                  label: "Basic builder",
+                  icon: "list",
+                  divider: true,
+                  checked: builderView === "basic",
+                  onSelect: () => {
+                    setBuilderView("basic");
+                    setInspectorRequested(false);
+                    setInspectorOpen(true);
+                  },
+                },
+                {
+                  label: "Flow builder",
+                  icon: "grid",
+                  checked: builderView === "flow",
+                  onSelect: () => {
+                    setBuilderView("flow");
+                    setInspectorRequested(false);
+                  },
+                },
+                {
+                  label: "Delete",
+                  icon: "trash",
+                  danger: true,
+                  divider: true,
+                  disabled: !form.id || writeBusy,
+                  onSelect: () => setConfirmation("delete"),
+                },
+                ...(form.published
+                  ? [
+                      {
+                        label: "Revert to published",
+                        icon: "undo" as const,
+                        danger: true,
+                        divider: true,
+                        disabled: writeBusy || published,
+                        onSelect: () => setConfirmation("revert"),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           </div>
         </div>
       </header>
-      {error && (
+      {(error || autosaveError) && (
         <div role="alert" className="error-inline validation-summary">
-          {error}
+          {error ||
+            `Autosave failed: ${autosaveError} Your edits are kept on this device. Use Save draft to retry.`}
         </div>
       )}
-      <div className="builder-view-toolbar">
-        <div role="group" aria-label="Builder view">
-          <button
-            className="button secondary small"
-            aria-pressed={builderView === "basic"}
-            onClick={() => {
-              setBuilderView("basic");
-              setInspectorRequested(false);
-              setInspectorOpen(true);
-            }}
-          >
-            Basic builder
-          </button>
-          <button
-            className="button secondary small"
-            aria-pressed={builderView === "flow"}
-            onClick={() => {
-              setBuilderView("flow");
-              setInspectorRequested(false);
-            }}
-          >
-            Flow builder
-          </button>
-        </div>
-        <span className="field-hint">
-          {published
-            ? "Published revision · read only"
-            : `Draft editor · ${timezone}`}
-        </span>
-      </div>
       <div
         className={`node-builder-layout ${inspectorVisible ? "has-inspector" : ""} ${builderView === "basic" ? "basic-builder-layout" : ""}`}
       >
@@ -718,22 +961,33 @@ export default function Editor({
         )}
         {inspectorVisible && (
           <NodeInspector fullScreen={mobile} onClose={deselectNode}>
-            <div className="inspector-topbar">
-              <span>
-                <Icon
-                  name={
-                    step === 0 ? "automation" : step === 1 ? "comment" : "send"
+            <div
+              className={`inspector-topbar ${inspectorMessage ? "message-inspector-header" : ""}`}
+            >
+              {inspectorMessage ? (
+                <InlineNodeName
+                  key={inspectorMessage.id}
+                  value={inspectorMessage.name}
+                  disabled={published || saving}
+                  onChange={(name) =>
+                    update({
+                      messageNodes: messageNodes(form).map((node) =>
+                        node.id === inspectorMessage.id
+                          ? { ...node, name }
+                          : node,
+                      ),
+                    })
                   }
-                  size={18}
                 />
-                {mobile
-                  ? step < 2
-                    ? ["Comment trigger", "Public response"][step]
-                    : messageNodes(form)[step - 2]?.name || "Private reply"
-                  : published
-                    ? "Published step"
-                    : "Edit step"}
-              </span>
+              ) : (
+                <span>
+                  <Icon
+                    name={step === 0 ? "automation" : "comment"}
+                    size={18}
+                  />
+                  {["Comment trigger", "Public response"][step]}
+                </span>
+              )}
               <button
                 className="icon-button"
                 aria-label="Close node settings"
@@ -756,29 +1010,25 @@ export default function Editor({
               </div>
             ) : (
               <section className="builder-form">
-                <div className="step-heading">
-                  <span className="inspector-kind">
-                    {step === 0
-                      ? "Entry point"
-                      : step === 1
-                        ? "Public comment"
-                        : "Private message"}
-                  </span>
-                  <h1>
-                    {step < 2
-                      ? ["Comment trigger", "Public response"][step]
-                      : messageNodes(form)[step - 2]?.name || "Private reply"}
-                  </h1>
-                  <p>
-                    {
-                      [
-                        "Choose posts and matching rules for this workspace's account.",
-                        "An optional response under the matching comment.",
-                        "Add content, buttons and personalized contact fields.",
-                      ][Math.min(step, 2)]
-                    }
+                {step < 2 ? (
+                  <div className="step-heading">
+                    <h1>{["Comment trigger", "Public response"][step]}</h1>
+                    <p>
+                      {step === 0
+                        ? "Choose posts and matching rules for this workspace's account."
+                        : "An optional response under the matching comment."}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="message-delivery-mode">
+                    Send{" "}
+                    <span>
+                      {inspectorMessage?.id === "private-reply"
+                        ? "as Private Reply"
+                        : "within 24 hour window"}
+                    </span>
                   </p>
-                </div>
+                )}
                 {step === 0 && form.id && (
                   <label className="check-field live-trigger-toggle">
                     <input
@@ -1223,6 +1473,47 @@ export default function Editor({
           </NodeInspector>
         )}
       </div>
+      {confirmation && (
+        <Modal
+          title={
+            confirmation === "delete"
+              ? "Delete this automation?"
+              : "Revert to published?"
+          }
+          onClose={() => {
+            if (!saving) setConfirmation(null);
+          }}
+        >
+          <p className="modal-description">
+            {confirmation === "delete"
+              ? "The automation will be paused and moved to Trash. You can restore it from the automation library."
+              : "Replace the current draft with the published version. You can undo this change. Live delivery stays on the existing published version until you publish again."}
+          </p>
+          <div className="modal-actions">
+            <button
+              className="button secondary"
+              disabled={saving}
+              onClick={() => setConfirmation(null)}
+            >
+              Cancel
+            </button>
+            <button
+              className="button danger"
+              disabled={saving}
+              onClick={() => {
+                if (confirmation === "delete") void manage("delete");
+                else revertToPublished();
+              }}
+            >
+              {saving
+                ? "Deleting…"
+                : confirmation === "delete"
+                  ? "Delete automation"
+                  : "Revert draft"}
+            </button>
+          </div>
+        </Modal>
+      )}
       {publishReview && (
         <Modal
           title="Review publication"
@@ -1524,6 +1815,7 @@ export default function Editor({
             <button
               className="button primary"
               onClick={() => {
+                hasEdited.current = true;
                 setForm((f) => ({ ...f, ...recovery }));
                 setKeywordDrafts(recoveryKeywords.current);
                 setDirty(true);

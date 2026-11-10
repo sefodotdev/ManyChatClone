@@ -28,6 +28,7 @@ export default function VariableTextarea({
   maxLength = 1000,
   rows = 4,
   disabled = false,
+  bubble = false,
 }: {
   id: string;
   label: string;
@@ -36,6 +37,7 @@ export default function VariableTextarea({
   maxLength?: number;
   rows?: number;
   disabled?: boolean;
+  bubble?: boolean;
 }) {
   const field = useRef<HTMLDivElement>(null);
   const selection = useRef<TextSelection>({
@@ -206,7 +208,7 @@ export default function VariableTextarea({
     variable.label.toLowerCase().includes(search.toLowerCase()),
   );
   return (
-    <div className="variable-field">
+    <div className={`variable-field ${bubble ? "message-text-bubble" : ""}`}>
       <label id={`${id}-label`} className="field-label" htmlFor={id}>
         {label}
       </label>
