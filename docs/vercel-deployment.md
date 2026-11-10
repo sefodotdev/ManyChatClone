@@ -59,6 +59,12 @@ Leave delivery disabled while validating callbacks, account permissions, importe
 
 ## Current deployment
 
+### Sequential phone chat animation — 10 November 2026
+
+The local phone preview now reveals content one message block at a time with a 650ms pause, including the first response after a button, quick reply or typed answer. Animated typing dots cover the pause; incoming/outgoing bubbles enter subtly and the conversation scrolls smoothly. Configured Delay blocks retain their full timing, text and Skip action. Restart and closing cancel pending timers. Reduced-motion preferences disable bubble/dot animation and smooth scrolling while retaining message pacing. The clean chat presentation remains free of inline preview and delivery-mode captions.
+
+Validation passed all 114 tests, typecheck, production build, isolated API smoke and the full desktop/mobile editor suite. Added browser coverage confirms immediate contact replies, typing before branch output, the short output pause, adjacent messages arriving separately, configured delays and Skip, pending-timer cancellation/restart, reduced-motion styles and unchanged contact/run/job counts. Vercel deployment `dpl_4zMwzChZ8Kpq3H2eKXwxCrf1d3t8` (`manychat-clone-5evhq4lte-seif-khaleds-projects-3ddbd0bd.vercel.app`) is **READY** on the stable hostname. Hosted checks confirmed the animation/delay styles, sign-in and protected API behavior. The development backend, runtime delivery timing and delivery settings remain unchanged; verification sent no messages.
+
 ### Clean phone conversation labels — 10 November 2026
 
 Removed the inline platform/local-preview heading and per-message private-reply/24-hour-window captions from the phone conversation. Delay and waiting indicators remain visible. Delivery methods remain represented in the editor and canvas and enforced at runtime.

@@ -2638,6 +2638,7 @@ try {
             text: "Your result is ready.",
             buttons: [],
           },
+          { id: "another", type: "text", text: "One more thing.", buttons: [] },
         ],
         quickReplies: [
           { id: "finish", title: "Finish", action: "node", url: "" },
@@ -2726,13 +2727,27 @@ try {
     previewPanel.getByText(/Website links do not open/),
   ).toBeVisible();
   await expect(previewPanel.locator(".preview-message-group")).toHaveCount(1);
+  const firstReplyStarted = Date.now();
   await previewPanel
     .getByRole("button", { name: "Start", exact: true })
     .click();
+  await expect(previewPanel.locator(".preview-outgoing-bubble")).toHaveText(
+    "Start",
+  );
+  await expect(
+    previewPanel.getByRole("status", { name: /is typing$/ }),
+  ).toBeVisible();
+  await expect(
+    previewPanel.getByText("What is your email?", { exact: true }),
+  ).toHaveCount(0);
   const emailAnswer = previewPanel.getByRole("textbox", {
     name: "Preview answer for email",
   });
   await emailAnswer.fill("invalid");
+  assert.ok(
+    Date.now() - firstReplyStarted >= 600,
+    "Button output should arrive after a short typing pause",
+  );
   await previewPanel
     .getByRole("button", { name: "Send preview message" })
     .click();
@@ -2751,6 +2766,15 @@ try {
   ).toHaveCount(0);
   await expect(
     previewPanel.getByText("Your result is ready.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    previewPanel.getByText("One more thing.", { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    previewPanel.getByRole("status", { name: /is typing$/ }),
+  ).toBeVisible();
+  await expect(
+    previewPanel.getByText("One more thing.", { exact: true }),
   ).toBeVisible();
   await previewPanel
     .getByRole("button", { name: "Finish", exact: true })
@@ -2806,6 +2830,37 @@ try {
     .click();
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(previewPanel.locator(".preview-message-group")).toHaveCount(1);
+  await expect(
+    previewPanel.getByRole("status", { name: /is typing$/ }),
+  ).toBeVisible();
+  await previewPanel
+    .getByRole("button", { name: "Restart preview", exact: true })
+    .click();
+  await expect(
+    previewPanel.getByText("Choose your path", { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    previewPanel.getByText("Choose your path", { exact: true }),
+  ).toBeVisible();
+  await expect(previewPanel.locator(".preview-message-group")).toHaveCount(1);
+  await expect(
+    previewPanel.getByText("Email: cancel@example.com", { exact: true }),
+  ).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await previewPanel
+    .getByRole("button", { name: "Start", exact: true })
+    .click();
+  await expect(
+    previewPanel.getByText("What is your email?", { exact: true }),
+  ).toBeVisible();
+  assert.equal(
+    await previewPanel
+      .locator(".preview-content-block")
+      .last()
+      .evaluate((element) => getComputedStyle(element).animationName),
+    "none",
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   const previewRecordsAfter = await Promise.all(
     ["jobs", "contacts", "runs"].map(async (table) => [
       table,

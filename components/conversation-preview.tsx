@@ -7,7 +7,6 @@ import {
   messageNodes,
   nodeButtons,
   type MessageButton,
-  type MessageNode,
 } from "@/lib/message-content";
 import {
   nameVariables,
@@ -18,14 +17,8 @@ import ChannelAvatar from "./channel-avatar";
 import { Icon } from "./icons";
 
 type Turn = { id: string; values: VariableValues; reply?: string };
-// Stop at each delay so content after it arrives in the same order as delivery.
-function visibleUntilDelay(node: MessageNode | undefined, start = 0) {
-  if (!node) return 0;
-  const index = node.blocks.findIndex(
-    (block, i) => i >= start && block.type === "delay",
-  );
-  return index < 0 ? node.blocks.length : index;
-}
+// Keep preview pacing local; configured automation delays remain separate.
+const messagePauseMs = 650;
 
 function PreviewImage({
   src,
@@ -78,9 +71,7 @@ export default function ConversationPreview({
   const [path, setPath] = useState<Turn[]>([
     { id: "private-reply", values: initialValues },
   ]);
-  const [visibleCount, setVisibleCount] = useState(() =>
-    visibleUntilDelay(nodes[0]),
-  );
+  const [visibleCount, setVisibleCount] = useState(0);
   const [answer, setAnswer] = useState("");
   const [notice, setNotice] = useState("");
   const [finished, setFinished] = useState(false);
@@ -131,7 +122,7 @@ export default function ConversationPreview({
         { ...previous.at(-1)!, reply },
         { id: target, values },
       ]);
-      setVisibleCount(visibleUntilDelay(next));
+      setVisibleCount(0);
       setNotice("");
       setAnswer("");
     },
@@ -154,19 +145,19 @@ export default function ConversationPreview({
   }
   function restart() {
     setPath([{ id: "private-reply", values: initialValues }]);
-    setVisibleCount(visibleUntilDelay(nodes[0]));
+    setVisibleCount(0);
     setAnswer("");
     setNotice("");
     setFinished(false);
   }
   useEffect(() => {
-    if (!delay || finished) return;
+    if (!waiting || finished) return;
     const timer = window.setTimeout(
-      () => setVisibleCount(visibleUntilDelay(node, visibleCount + 1)),
-      delay.seconds * 1000,
+      () => setVisibleCount((count) => count + 1),
+      waiting.type === "delay" ? waiting.seconds * 1000 : messagePauseMs,
     );
     return () => window.clearTimeout(timer);
-  }, [current, delay, node, visibleCount, finished]);
+  }, [current, waiting, finished]);
   useEffect(() => {
     if (!automaticTarget) return;
     const timer = window.setTimeout(() => advance(automaticTarget), 450);
@@ -174,7 +165,13 @@ export default function ConversationPreview({
   }, [automaticTarget, current, advance]);
   useEffect(() => {
     const element = scroll.current;
-    if (element) element.scrollTop = element.scrollHeight;
+    if (element)
+      element.scrollTo({
+        top: element.scrollHeight,
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+      });
   }, [path, visibleCount, notice]);
 
   function button(b: MessageButton, enabled: boolean, values: VariableValues) {
@@ -388,20 +385,37 @@ export default function ConversationPreview({
                         )}
                       </div>
                     ))}
-                    {active && delay && (
-                      <div className="preview-typing" role="status">
-                        <span aria-hidden="true">•••</span>
-                        <small>Waiting {delay.seconds}s</small>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setVisibleCount(
-                              visibleUntilDelay(node, visibleCount + 1),
-                            )
-                          }
+                    {active && waiting && !finished && (
+                      <div
+                        className="preview-typing"
+                        role="status"
+                        aria-label={
+                          delay
+                            ? `Waiting ${delay.seconds} seconds`
+                            : `${accountName} is typing`
+                        }
+                      >
+                        <span
+                          className="preview-typing-dots"
+                          aria-hidden="true"
                         >
-                          Skip
-                        </button>
+                          <i />
+                          <i />
+                          <i />
+                        </span>
+                        {delay && (
+                          <>
+                            <small>Waiting {delay.seconds}s</small>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVisibleCount((count) => count + 1)
+                              }
+                            >
+                              Skip
+                            </button>
+                          </>
+                        )}
                       </div>
                     )}
                   </div>

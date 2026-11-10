@@ -20,6 +20,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Learned AI preferences
 
+- Pace phone preview messages sequentially after button presses with a short pause and Instagram-like animation. Preserve configured delay text and timing, reduced-motion support, and the absence of inline preview and delivery-mode labels. <!-- ai-preference: AP-20261110-234239 -->
+
 - Keep the phone conversation preview like a normal Instagram chat without inline preview or delivery-mode labels; retain delay and wait indicators, editor and canvas delivery-mode distinctions, and runtime rules. <!-- ai-preference: AP-20261110-235959 -->
 
 - Hide the content palette and After contact replies selector for private replies; retain the corresponding controls for within-window messages. Preserve refilling an empty private reply through a small add-content action. Render Delay as a compact Waiting control with popup seconds settings, and keep blocks compact while allowing text to grow with its content. <!-- ai-preference: AP-20261110-230001 -->

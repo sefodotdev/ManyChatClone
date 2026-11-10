@@ -4945,3 +4945,19 @@ td > .platform-icon {
 .preview-phone .preview-text-message:has(> .preview-message-button) { min-width: 178px; }
 .preview-phone img[hidden] { display: none; }
 .preview-placeholder > small { display: block; margin-top: 4px; color: #929eaf; font-size: 10px; }
+
+/* Chat bubbles arrive independently as the local preview advances. */
+.preview-content-block { animation: preview-message-enter 240ms cubic-bezier(.2,.8,.2,1) both; transform-origin: bottom left; }
+.preview-outgoing-row { animation: preview-reply-enter 200ms cubic-bezier(.2,.8,.2,1) both; transform-origin: bottom right; }
+.preview-quick-replies:not(:empty) { animation: preview-message-enter 200ms ease-out both; }
+.preview-typing { width: fit-content; min-height: 34px; animation: preview-message-enter 180ms ease-out both; }
+.preview-typing .preview-typing-dots { display: flex; align-items: center; gap: 4px; padding: 3px 0; }
+.preview-typing-dots > i { display: block; width: 5px; height: 5px; border-radius: 50%; background: #a9b3c1; animation: preview-typing-pulse 1s ease-in-out infinite; }
+.preview-typing-dots > i:nth-child(2) { animation-delay: 140ms; }
+.preview-typing-dots > i:nth-child(3) { animation-delay: 280ms; }
+@keyframes preview-message-enter { from { opacity: 0; transform: translateY(7px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes preview-reply-enter { from { opacity: 0; transform: translate(7px, 4px) scale(.98); } to { opacity: 1; transform: translate(0, 0) scale(1); } }
+@keyframes preview-typing-pulse { 0%, 60%, 100% { opacity: .45; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) {
+  .preview-content-block, .preview-outgoing-row, .preview-quick-replies:not(:empty), .preview-typing, .preview-typing-dots > i { animation: none; }
+}
