@@ -4733,7 +4733,7 @@ td > .platform-icon {
 }
 
 /* Connection actions float above the pointer and do not scale down with the canvas. */
-.connection-delete-toolbar { display: flex; pointer-events: all; padding-bottom: 24px; }
+.connection-delete-toolbar { display: flex; pointer-events: all; padding-bottom: 20px; }
 .connection-delete-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid #e0e4eb; border-radius: 6px; background: #fff; color: #c53025; box-shadow: 0 2px 6px #26344a14; cursor: pointer; }
 .connection-delete-button:hover { background: #fff1ef; border-color: #e4b7b1; }
 .connection-delete-button:focus-visible { outline: 2px solid #0877ef; outline-offset: 3px; }
