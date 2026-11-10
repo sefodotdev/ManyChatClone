@@ -94,7 +94,7 @@ export const messageNodeSchema = z.object({
   id: stableId,
   name: z.string().trim().min(1).max(80),
   sendMode: z.enum(["private_reply", "within_window"]).optional(),
-  blocks: z.array(contentBlockSchema).min(1).max(20),
+  blocks: z.array(contentBlockSchema).max(20),
   quickReplies: z.array(messageButtonSchema).max(13).default([]),
 });
 export type MessageButton = z.infer<typeof messageButtonSchema>;
@@ -202,7 +202,10 @@ export function supportsInitialPrivateReply(
     ? ["text", "image", "card"].includes(type)
     : !["delay", "messenger_list", "dynamic"].includes(type);
 }
-export function contentIssue(a: Partial<Automation>): string | null {
+export function contentIssue(
+  a: Partial<Automation>,
+  { allowEmpty = false }: { allowEmpty?: boolean } = {},
+): string | null {
   if (!a.messageNodes?.length) return null;
   const nodes = a.messageNodes;
   if (
@@ -221,18 +224,22 @@ export function contentIssue(a: Partial<Automation>): string | null {
   )
     return "Follow-up messages must use Send within 24-hour window and wait for the contact to interact. Only the initial message can be a private reply.";
   if (
-    root.blocks.length !== 1 ||
-    ["delay", "messenger_list", "dynamic"].includes(root.blocks[0].type)
+    root.blocks.length > 1 ||
+    (root.blocks[0] &&
+      ["delay", "messenger_list", "dynamic"].includes(root.blocks[0].type))
   )
     return "The initial private reply can contain one message. Add further content to a button's next message.";
   // A comment private reply uses the same button/quick-reply payloads as DMs,
   // but is addressed to the comment and limited to one content block.
   if (
     a.platform === "instagram" &&
+    root.blocks[0] &&
     !supportsInitialPrivateReply(a.platform, root.blocks[0].type)
   )
     return "Instagram's initial private reply supports one text or image message, including buttons or quick replies. Put other content after the contact interacts.";
   for (const node of nodes) {
+    if (!node.blocks.length && !allowEmpty)
+      return `Add a content block to “${node.name}” before publishing.`;
     const ids = [
       ...node.blocks.map((b) => b.id),
       ...nodeButtons(node).map((b) => b.id),

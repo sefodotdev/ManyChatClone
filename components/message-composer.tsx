@@ -124,7 +124,9 @@ export default function MessageComposer({
             dm:
               next.blocks[0]?.type === "text"
                 ? next.blocks[0].text.slice(0, 900)
-                : "Message content",
+                : next.blocks.length
+                  ? "Message content"
+                  : "",
             link: "",
           }
         : {}),
@@ -373,7 +375,7 @@ export default function MessageComposer({
             messages; the contact must reply or tap a conversation button.
           </p>
         )}
-        {root && (
+        {root && node.blocks.length > 0 && (
           <label className="field-label">
             Initial message format
             <select
@@ -406,9 +408,14 @@ export default function MessageComposer({
           </label>
         )}
       </details>
+      {!node.blocks.length && (
+        <div className="message-composer-empty" role="status">
+          Use the buttons below to add text and pictures.
+        </div>
+      )}
       {node.blocks.map((block, index) => (
         <section
-          className={`content-block-editor ${block.type === "text" ? "text-message-block" : ""}`}
+          className={`content-block-editor ${block.type === "text" ? "text-message-block" : ["image", "file", "audio", "video"].includes(block.type) ? "media-message-block" : ""}`}
           key={block.id}
           onKeyDown={(event) => {
             if (event.key === "Escape" && moving === block.id) {
@@ -446,24 +453,14 @@ export default function MessageComposer({
               type="button"
               className="icon-button"
               aria-label={`Remove ${block.type} block ${index + 1}`}
-              title={
-                node.blocks.length === 1
-                  ? "Keep at least one content block"
-                  : "Delete block"
-              }
-              disabled={
-                disabled ||
-                node.blocks.length === 1 ||
-                (node.quickReplies.length > 0 &&
-                  !supportsQuickReplies({
-                    ...node,
-                    blocks: node.blocks.filter((b) => b.id !== block.id),
-                  }))
-              }
+              title="Delete block"
+              disabled={disabled}
               onClick={() =>
                 change({
                   ...node,
                   blocks: node.blocks.filter((b) => b.id !== block.id),
+                  quickReplies:
+                    index === node.blocks.length - 1 ? [] : node.quickReplies,
                 })
               }
             >
@@ -568,7 +565,7 @@ export default function MessageComposer({
             block.type === "file" ||
             block.type === "audio" ||
             block.type === "video") && (
-            <>
+            <div className="media-block-fields">
               <label className="field-label">
                 {block.type} URL
                 <input
@@ -600,7 +597,7 @@ export default function MessageComposer({
                   alt={block.name || "Message image"}
                 />
               )}
-            </>
+            </div>
           )}
           {block.type === "dynamic" && (
             <>
@@ -804,22 +801,18 @@ export default function MessageComposer({
           )}
         </section>
       ))}
-      {buttons(
-        node.quickReplies,
-        (items) => change({ ...node, quickReplies: items }),
-        true,
-        undefined,
-        !supportsQuickReplies(node),
-        "Quick replies can only follow a text block without buttons.",
-      )}
-      {!supportsQuickReplies(node) && (
-        <p className="quick-reply-hint">
-          Quick replies can only follow a text block without buttons.
-        </p>
-      )}
+      {(supportsQuickReplies(node) || node.quickReplies.length > 0) &&
+        buttons(
+          node.quickReplies,
+          (items) => change({ ...node, quickReplies: items }),
+          true,
+          undefined,
+          !supportsQuickReplies(node),
+          "Quick replies can only follow a text block without buttons.",
+        )}
       <div className="content-palette">
         <p>Add one of the content blocks:</p>
-        {root && (
+        {root && node.blocks.length > 0 && (
           <div className="initial-content-limit">
             <p className="field-hint">
               The initial private reply contains one message. Add more content
@@ -862,7 +855,7 @@ export default function MessageComposer({
                 type="button"
                 disabled={
                   disabled ||
-                  root ||
+                  (root && node.blocks.length > 0) ||
                   node.blocks.length >= (type === "delay" ? 19 : 20) ||
                   (node.quickReplies.length > 0 &&
                     ["collection", "messenger_list"].includes(type)) ||
@@ -880,7 +873,7 @@ export default function MessageComposer({
                     ))
                 }
                 title={
-                  root
+                  root && node.blocks.length > 0
                     ? "Use a follow-up message for additional content"
                     : undefined
                 }

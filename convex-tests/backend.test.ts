@@ -221,6 +221,39 @@ describe("workspace authorization and data parity", () => {
     expect(detail.metrics.uniqueContacts).toBe(1);
     expect((await get("contacts")).items[0].subscription).toBe("unknown");
   });
+  it("persists an empty live automation draft without publishing it or changing its delivered revision", async () => {
+    const { published } = await seed();
+    const empty = await save({
+      ...published,
+      intent: "save",
+      dm: "",
+      link: "",
+      messageNodes: [
+        {
+          id: "private-reply",
+          name: "Initial private reply",
+          blocks: [],
+          quickReplies: [],
+        },
+      ],
+    });
+    expect(empty.status).toBe("active");
+    expect(empty.dm).toBe("");
+    expect(empty.messageNodes[0].blocks).toEqual([]);
+    expect(empty.published.dm).toBe(rule.dm);
+    const detail = await get("automations", { id: empty.id });
+    expect(detail.automation.messageNodes[0].blocks).toEqual([]);
+    await expect(save({ ...empty, intent: "publish" })).rejects.toThrow(
+      /Add a content block/,
+    );
+    await t.mutation(internal.delivery.ingest, { events: [event()] });
+    expect(
+      (await jobs()).find((job) => job.data.action === "dm")?.data.text,
+    ).toContain(rule.dm);
+    expect((await get("automations", { id: empty.id })).revisions).toHaveLength(
+      1,
+    );
+  });
   it("binds drafts and templates to the workspace account when selection is omitted", async () => {
     await seed();
     const draft = await save({

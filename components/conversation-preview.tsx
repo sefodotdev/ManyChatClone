@@ -90,6 +90,12 @@ export default function ConversationPreview({
           <div key={`${id}-${index}`} className="preview-message-group">
             <small>{node.name}</small>
             <small>{messageSendModeLabel(node)}</small>
+            {!node.blocks.length && (
+              <p className="field-hint" role="status">
+                This message is empty. Add content in the editor before
+                publishing.
+              </p>
+            )}
             {node.blocks.map((b) => (
               <div key={b.id} className="preview-content-block">
                 {b.type === "text" && (
@@ -209,6 +215,7 @@ export default function ConversationPreview({
               {node.quickReplies.map((b) => button(id, b, enabled))}
             </div>
             {enabled &&
+              node.blocks.length > 0 &&
               branchTarget(
                 a,
                 id,

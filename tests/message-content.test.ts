@@ -88,6 +88,31 @@ const flow = {
     ],
   },
 } as Partial<Automation>;
+test("empty message drafts save while publication and evaluation require content", () => {
+  for (const id of ["private-reply", "products"]) {
+    const draft = structuredClone(flow);
+    const node = draft.messageNodes!.find((node) => node.id === id)!;
+    node.blocks = [];
+    node.quickReplies = [];
+    if (id === "private-reply") {
+      draft.dm = "";
+      draft.link = "";
+    }
+    assert.equal(automationSchema.safeParse(draft).success, true);
+    assert.equal(contentIssue(draft, { allowEmpty: true }), null);
+    assert.match(contentIssue(draft)!, /Add a content block/);
+    assert.match(commentGraphIssue(draft)!, /Add a content block/);
+  }
+  assert.equal(
+    automationSchema.safeParse({
+      ...commentDraft,
+      dm: "",
+      messageNodes: undefined,
+    }).success,
+    false,
+  );
+});
+
 test("button payloads have independent outputs and use immutable session references", () => {
   assert.equal(automationSchema.safeParse(flow).success, true);
   assert.equal(commentGraphIssue(flow), null);

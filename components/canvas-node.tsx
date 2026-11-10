@@ -87,6 +87,9 @@ export function CanvasMessageContent({
   return (
     <>
       <span className="node-detail">{messageSendModeLabel(message)}</span>
+      {!message.blocks.length && (
+        <div className="canvas-empty-message">Add content</div>
+      )}
       {message.blocks.map((block) => {
         if (block.type === "text")
           return (

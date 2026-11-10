@@ -4426,6 +4426,13 @@ td > .platform-icon {
 /* Message content and branching share the inspector's existing form language. */
 .message-composer { min-width: 0; }
 .content-block-editor { position: relative; padding-block: 8px 20px; margin-inline-end: 8px; }
+.media-block-fields { display: grid; gap: 14px; padding: 16px; border: 1px dashed #d3d3d3; border-radius: 14px; }
+.node-inspector .media-block-fields .field-label { margin: 0; }
+.node-inspector .media-block-fields .field-hint { margin: -6px 0 0; }
+.media-block-fields .composer-image { display: block; margin: 0; }
+.message-composer-empty { display: grid; place-items: center; min-height: 150px; padding: 24px 12px; color: #737373; text-align: center; font-size: 14px; line-height: 1.6; }
+.message-composer-empty + .content-palette { margin-top: 0; }
+.canvas-empty-message { display: grid; place-items: center; min-height: 64px; padding: 16px; border: 1px dashed #d3d3d3; border-radius: 12px; color: #737373; font-size: 12px; }
 .content-block-heading, .variable-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .content-block-heading { margin-block-end: 12px; text-transform: capitalize; }
 .message-composer .field-label input, .message-composer .field-label select { display: block; margin-block-start: 7px; width: 100%; }

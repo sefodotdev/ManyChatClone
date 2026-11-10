@@ -59,6 +59,12 @@ Leave delivery disabled while validating callbacks, account permissions, importe
 
 ## Current deployment
 
+### Compact image fields and empty message drafts — 10 November 2026
+
+Media URL/name fields now use compact shared spacing. Ineligible messages omit quick-reply controls. Every content block, including the last initial-reply block, can be deleted; the empty inspector shows the reference prompt and an enabled content palette, and the canvas shows Add content. Empty drafts autosave and survive reloads. Publication and delivery still require content, and clearing a draft preserves the existing published revision. Deleting a final text block also removes its attached quick replies and their outgoing connections.
+
+Validation passed 114 tests, typecheck, the production build, isolated API smoke, and desktop/mobile editor checks for spacing, clearing/reloading/refilling both initial and follow-up messages, and branch cleanup. Development Convex `dapper-gecko-449` in `seif-kh0304` was synchronized through the dedicated wrapper. Vercel deployment `dpl_DM6BkUMdsYsxtTETFYkR3jj7CXA3` (`manychat-clone-5kyeprfcl-seif-khaleds-projects-3ddbd0bd.vercel.app`) is **READY** on the stable hostname with the development backend retained. Hosted checks confirmed sign-in, protected API responses, invalid webhook-signature rejection, and the updated styles. Verification did not publish an automation, send Meta messages, replay jobs, or change delivery settings.
+
 ### Reference message inspector interactions — 10 November 2026
 
 The message inspector now uses muted gray dashed add controls, right-aligned quick-reply pills, popup button/quick-reply action settings, and a vertical additive content palette. Follow-up blocks have hover/focus Delete, Move, and Duplicate controls, retained on mobile. Duplicated block buttons receive fresh IDs and preserve their outgoing targets. Quick replies require a final text block without buttons in the editor, saved-content validation, and message serialization. The initial private reply keeps its one-message limit and directs additional content into a connected follow-up.

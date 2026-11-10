@@ -2077,7 +2077,7 @@ try {
   };
   await openComposer();
   const quickAdd = page.getByRole("button", { name: /^Add quick reply/ });
-  await expect(quickAdd).toBeDisabled();
+  await expect(quickAdd).toHaveCount(0);
   await expect(page.locator(".add-message-button").first()).toHaveCSS(
     "border-bottom-color",
     "rgb(211, 211, 211)",
@@ -2177,7 +2177,7 @@ try {
   await page
     .getByLabel("image URL", { exact: true })
     .fill("https://example.com/added.png");
-  await expect(quickAdd).toBeDisabled();
+  await expect(quickAdd).toHaveCount(0);
   await page
     .locator(".content-type-picker")
     .getByRole("button", { name: /^Text/ })
@@ -2255,6 +2255,131 @@ try {
       '.react-flow__node[data-id="composer-message"] .canvas-quick-replies',
     ),
   ).toHaveText("Get help");
+  // Deleting the final block is a durable draft edit, including attached quick replies.
+  await openComposer();
+  await page
+    .getByRole("button", { name: "Remove text block 3", exact: true })
+    .click();
+  await expect(page.locator(".quick-replies-editor")).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Remove image block 2", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Remove text block 1", exact: true })
+    .click();
+  await expect(page.locator(".message-composer-empty")).toHaveText(
+    "Use the buttons below to add text and pictures.",
+  );
+  await expect(
+    page
+      .locator(".content-type-picker")
+      .getByRole("button", { name: /^Image/ }),
+  ).toBeEnabled();
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  const emptyFollowup = (await backend.rows("automations")).find(
+    (row) => row.data.id === composerId,
+  ).data;
+  assert.deepEqual(emptyFollowup.messageNodes[1].blocks, []);
+  assert.deepEqual(emptyFollowup.messageNodes[1].quickReplies, []);
+  assert.equal(
+    emptyFollowup.graph.edges.some(
+      (edge) => edge.source === "composer-message",
+    ),
+    false,
+  );
+  await page.reload();
+  await expect(
+    page.locator(
+      '.react-flow__node[data-id="composer-message"] .canvas-empty-message',
+    ),
+  ).toHaveText("Add content");
+  await openComposer();
+  await expect(page.locator(".message-composer-empty")).toBeVisible();
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(process.env.UI_ARTIFACT_DIR, "empty-message-mobile.png"),
+    });
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  // The initial private reply can also be cleared and refilled from its palette.
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page
+    .getByRole("button", { name: "Fit flow to screen", exact: true })
+    .click();
+  await page
+    .locator('.react-flow__node[data-id="private-reply"] .node-card')
+    .click();
+  await page.locator(".content-block-editor").hover();
+  await page
+    .getByRole("button", { name: "Remove text block 1", exact: true })
+    .click();
+  await expect(page.locator(".message-composer-empty")).toBeVisible();
+  await expect(
+    page
+      .locator(".content-type-picker")
+      .getByRole("button", { name: /^Image/ }),
+  ).toBeEnabled();
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  await page.reload();
+  await page
+    .locator('.react-flow__node[data-id="private-reply"] .node-card')
+    .click();
+  await expect(page.locator(".message-composer-empty")).toBeVisible();
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(process.env.UI_ARTIFACT_DIR, "empty-message-desktop.png"),
+    });
+  await page
+    .locator(".content-type-picker")
+    .getByRole("button", { name: /^Image/ })
+    .click();
+  await expect(page.locator(".media-block-fields")).toBeVisible();
+  await expect(
+    page.locator(".media-block-fields .field-label").first(),
+  ).toHaveCSS("margin-top", "0px");
+  await expect(
+    page.getByRole("button", { name: /^Add quick reply/ }),
+  ).toHaveCount(0);
+  const mediaSpacing = await page
+    .locator(".media-block-fields")
+    .evaluate((element) => {
+      const hint = element.querySelector(".field-hint").getBoundingClientRect();
+      const name = element
+        .querySelectorAll(".field-label")[1]
+        .getBoundingClientRect();
+      return name.top - hint.bottom;
+    });
+  assert.ok(mediaSpacing >= 10 && mediaSpacing <= 16);
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(
+        process.env.UI_ARTIFACT_DIR,
+        "image-block-spacing-desktop.png",
+      ),
+    });
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page
+    .getByRole("button", { name: "Fit flow to screen", exact: true })
+    .click();
+  await page
+    .locator('.react-flow__node[data-id="private-reply"] .node-card')
+    .click();
+  await page.getByRole("button", { name: "Edit Welcome", exact: true }).click();
+  await expect(page.locator(".media-block-fields")).toBeVisible();
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(process.env.UI_ARTIFACT_DIR, "image-block-spacing-mobile.png"),
+    });
+  await page
+    .getByLabel("image URL", { exact: true })
+    .fill("https://example.com/refilled.png");
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  assert.equal(
+    (await backend.rows("automations")).find(
+      (row) => row.data.id === composerId,
+    ).data.messageNodes[0].blocks[0].type,
+    "image",
+  );
   assert.deepEqual(pageErrors, [], "Browser runtime errors");
   await context.close();
   console.log(

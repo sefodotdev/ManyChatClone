@@ -5,6 +5,22 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CanvasMessageContent } from "../components/canvas-node";
 import type { MessageNode } from "../lib/message-content";
 
+test("an empty draft node renders an add-content placeholder", () => {
+  const html = renderToStaticMarkup(
+    createElement(CanvasMessageContent, {
+      message: {
+        id: "private-reply",
+        name: "Empty reply",
+        blocks: [],
+        quickReplies: [],
+      },
+      port: () => null,
+    }),
+  );
+  assert.ok(html.includes("Add content"));
+  assert.ok(html.includes("Send as a Private Reply"));
+});
+
 test("canvas content retains full message text and stable ports across supported blocks", () => {
   const text =
     "A complete line that should never be clamped.\n".repeat(12) +

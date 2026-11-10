@@ -36,7 +36,7 @@ export const automationSchema = z
     firstNameFallback: z.string().trim().max(60).default("there"),
     folderId: z.string().max(100).default(""),
     publicReply: z.string().trim().max(1000),
-    dm: z.string().trim().min(1).max(900),
+    dm: z.string().trim().max(900),
     link: z.union([
       z.literal(""),
       z
@@ -46,6 +46,17 @@ export const automationSchema = z
     ]),
     status: z.enum(["draft", "active", "paused"]),
   })
+  .refine(
+    (a) =>
+      a.dm.length > 0 ||
+      a.messageNodes?.some(
+        (node) => node.id === "private-reply" && node.blocks.length === 0,
+      ),
+    {
+      message: "Add a private reply message.",
+      path: ["dm"],
+    },
+  )
   .refine((a) => a.dm.length + (a.link ? a.link.length + 2 : 0) <= 1000, {
     message:
       "Keep the complete DM, including its link, under 1,000 characters.",
@@ -63,7 +74,9 @@ export const automationSchema = z
         path: ["dm"],
         message: "Use a supported contact variable from the variable picker.",
       });
-    const issue = contentIssue(a);
+    // Saved drafts may be empty while editing, even when an older revision is live.
+    // Publication and delivery still use contentIssue's strict default.
+    const issue = contentIssue(a, { allowEmpty: true });
     if (issue)
       ctx.addIssue({ code: "custom", path: ["messageNodes"], message: issue });
     const expanded =
