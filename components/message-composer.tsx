@@ -24,6 +24,7 @@ import VariableTextarea from "./variable-textarea";
 import { Icon, type IconName } from "./icons";
 import MessageButtons from "./message-buttons";
 import MessageActionDialog from "./message-action-dialog";
+import DelayBlockEditor from "./delay-block-editor";
 const uid = () => crypto.randomUUID();
 const contentTypes = [
   ["text", "Text", "Text and buttons"],
@@ -105,9 +106,12 @@ export default function MessageComposer({
     anchor: HTMLElement;
   } | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
+  const [blockActions, setBlockActions] = useState<string | null>(null);
+  const [addAnchor, setAddAnchor] = useState<HTMLElement | null>(null);
   const nodes = messageNodes(a),
     node = nodes.find((n) => n.id === nodeId) || nodes[0];
   const root = node.id === "private-reply";
+  const privateReply = messageSendMode(node) === "private_reply";
   function change(next: MessageNode) {
     const validOutputs = new Set(nodeOutputs(next).map((output) => output.id));
     const graph = commentFlow(a);
@@ -161,6 +165,7 @@ export default function MessageComposer({
         blocks: reorderMessageButtons(node.blocks, blockId, position),
       });
     setMoving(null);
+    setBlockActions(null);
   }
   function choose(
     source: string,
@@ -410,17 +415,41 @@ export default function MessageComposer({
       </details>
       {!node.blocks.length && (
         <div className="message-composer-empty" role="status">
-          Use the buttons below to add text and pictures.
+          <span>Use the buttons below to add text and pictures.</span>
+          {privateReply && (
+            <button
+              type="button"
+              className="button"
+              disabled={disabled}
+              onClick={(event) => setAddAnchor(event.currentTarget)}
+            >
+              <Icon name="plus" size={16} />
+              Add content
+            </button>
+          )}
         </div>
       )}
       {node.blocks.map((block, index) => (
         <section
-          className={`content-block-editor ${block.type === "text" ? "text-message-block" : ["image", "file", "audio", "video"].includes(block.type) ? "media-message-block" : ""}`}
+          className={`content-block-editor ${block.type === "text" ? "text-message-block" : ["image", "file", "audio", "video"].includes(block.type) ? "media-message-block" : ""} ${blockActions === block.id ? "has-block-actions" : ""}`}
           key={block.id}
+          onBlurCapture={(event) => {
+            if (
+              blockActions === block.id &&
+              !event.currentTarget.contains(event.relatedTarget)
+            ) {
+              setBlockActions(null);
+              setMoving(null);
+            }
+          }}
           onKeyDown={(event) => {
-            if (event.key === "Escape" && moving === block.id) {
+            if (
+              event.key === "Escape" &&
+              (moving === block.id || blockActions === block.id)
+            ) {
               event.stopPropagation();
               setMoving(null);
+              setBlockActions(null);
             }
           }}
           onDragOver={(event) => {
@@ -444,6 +473,18 @@ export default function MessageComposer({
               {contentTypes.find(([type]) => type === block.type)?.[1]}
             </strong>
           </div>
+          <button
+            type="button"
+            className="mobile-block-actions-trigger"
+            aria-label={`${block.type} block ${index + 1} actions`}
+            aria-expanded={blockActions === block.id}
+            onClick={() => {
+              setBlockActions(blockActions === block.id ? null : block.id);
+              setMoving(null);
+            }}
+          >
+            <Icon name="more" size={22} />
+          </button>
           <div
             className="content-block-tools"
             role="group"
@@ -455,16 +496,18 @@ export default function MessageComposer({
               aria-label={`Remove ${block.type} block ${index + 1}`}
               title="Delete block"
               disabled={disabled}
-              onClick={() =>
+              onClick={() => {
+                setBlockActions(null);
                 change({
                   ...node,
                   blocks: node.blocks.filter((b) => b.id !== block.id),
                   quickReplies:
                     index === node.blocks.length - 1 ? [] : node.quickReplies,
-                })
-              }
+                });
+              }}
             >
               <Icon name="close" size={17} />
+              <span className="content-block-tool-label">Delete</span>
             </button>
             <button
               type="button"
@@ -493,6 +536,7 @@ export default function MessageComposer({
               }}
             >
               <Icon name="grip" size={19} />
+              <span className="content-block-tool-label">Move</span>
             </button>
             <button
               type="button"
@@ -513,9 +557,11 @@ export default function MessageComposer({
               onClick={() => {
                 const patch = duplicateContentBlock(a, node.id, block.id);
                 if (patch) onChange(patch);
+                setBlockActions(null);
               }}
             >
               <Icon name="copy" size={18} />
+              <span className="content-block-tool-label">Duplicate</span>
             </button>
             {moving === block.id && (
               <div
@@ -658,21 +704,11 @@ export default function MessageComposer({
             </>
           )}
           {block.type === "delay" && (
-            <label className="field-label">
-              Delay in seconds
-              <input
-                type="number"
-                min={1}
-                max={60}
-                value={block.seconds}
-                onChange={(e) =>
-                  blockChange(index, {
-                    ...block,
-                    seconds: Number(e.target.value),
-                  })
-                }
-              />
-            </label>
+            <DelayBlockEditor
+              seconds={block.seconds}
+              disabled={disabled}
+              onChange={(seconds) => blockChange(index, { ...block, seconds })}
+            />
           )}
           {block.type === "collection" && (
             <>
@@ -680,6 +716,7 @@ export default function MessageComposer({
                 disabled={disabled}
                 id={`prompt-${block.id}`}
                 label="Question"
+                rows={2}
                 value={block.prompt}
                 onChange={(prompt) => blockChange(index, { ...block, prompt })}
               />
@@ -810,109 +847,90 @@ export default function MessageComposer({
           !supportsQuickReplies(node),
           "Quick replies can only follow a text block without buttons.",
         )}
-      <div className="content-palette">
-        <p>Add one of the content blocks:</p>
-        {root && node.blocks.length > 0 && (
-          <div className="initial-content-limit">
+      {!privateReply && (
+        <div className="content-palette">
+          <p>Add one of the content blocks:</p>
+          {node.quickReplies.length > 0 && !root && (
             <p className="field-hint">
-              The initial private reply contains one message. Add more content
-              in a follow-up after the contact interacts.
+              New content is added before the final text so its quick replies
+              stay attached.
             </p>
-            <button
-              type="button"
-              className="text-button"
-              disabled={disabled}
-              onClick={(event) =>
-                setNextStep({
-                  handle: "response",
-                  label: "Add a follow-up message",
-                  anchor: event.currentTarget,
-                })
-              }
-            >
-              <Icon name="plus" size={16} />
-              Add follow-up message
-            </button>
-          </div>
-        )}
-        {node.quickReplies.length > 0 && !root && (
-          <p className="field-hint">
-            New content is added before the final text so its quick replies stay
-            attached.
-          </p>
-        )}
-        <div className="content-type-picker" aria-label="Add content block">
-          {contentTypes
-            .filter(
-              ([type]) =>
-                (!root || supportsInitialPrivateReply(a.platform, type)) &&
-                (a.platform !== "instagram" ||
-                  !["file", "messenger_list"].includes(type)),
-            )
-            .map(([type, label, description]) => (
-              <button
-                key={type}
-                type="button"
-                disabled={
-                  disabled ||
-                  (root && node.blocks.length > 0) ||
-                  node.blocks.length >= (type === "delay" ? 19 : 20) ||
-                  (node.quickReplies.length > 0 &&
-                    ["collection", "messenger_list"].includes(type)) ||
-                  node.blocks.some(
-                    (block) =>
-                      block.type === "collection" ||
-                      block.type === "messenger_list",
-                  ) ||
-                  (type === "collection" &&
+          )}
+          <div className="content-type-picker" aria-label="Add content block">
+            {contentTypes
+              .filter(
+                ([type]) =>
+                  (!root || supportsInitialPrivateReply(a.platform, type)) &&
+                  (a.platform !== "instagram" ||
+                    !["file", "messenger_list"].includes(type)),
+              )
+              .map(([type, label, description]) => (
+                <button
+                  key={type}
+                  type="button"
+                  disabled={
+                    disabled ||
+                    (root && node.blocks.length > 0) ||
+                    node.blocks.length >= (type === "delay" ? 19 : 20) ||
+                    (node.quickReplies.length > 0 &&
+                      ["collection", "messenger_list"].includes(type)) ||
                     node.blocks.some(
                       (block) =>
-                        (block.type === "text" && block.buttons.length > 0) ||
-                        ((block.type === "card" || block.type === "gallery") &&
-                          block.cards.some((card) => card.buttons.length > 0)),
-                    ))
-                }
-                title={
-                  root && node.blocks.length > 0
-                    ? "Use a follow-up message for additional content"
-                    : undefined
-                }
-                onClick={() => {
-                  const block = blankBlock(type);
-                  const position = node.quickReplies.length
-                    ? node.blocks.length - 1
-                    : node.blocks.length;
-                  const additions =
-                    type === "delay" && !node.quickReplies.length
-                      ? [block, blankBlock("text")]
-                      : [block];
-                  change({
-                    ...node,
-                    blocks: [
-                      ...node.blocks.slice(0, position),
-                      ...additions,
-                      ...node.blocks.slice(position),
-                    ],
-                  });
-                }}
-              >
-                <Icon name={contentIcons[type]} size={26} />
-                <span>
-                  <strong>{label}</strong>
-                  <small>{description}</small>
-                </span>
-              </button>
-            ))}
+                        block.type === "collection" ||
+                        block.type === "messenger_list",
+                    ) ||
+                    (type === "collection" &&
+                      node.blocks.some(
+                        (block) =>
+                          (block.type === "text" && block.buttons.length > 0) ||
+                          ((block.type === "card" ||
+                            block.type === "gallery") &&
+                            block.cards.some(
+                              (card) => card.buttons.length > 0,
+                            )),
+                      ))
+                  }
+                  title={
+                    root && node.blocks.length > 0
+                      ? "Use a follow-up message for additional content"
+                      : undefined
+                  }
+                  onClick={() => {
+                    const block = blankBlock(type);
+                    const position = node.quickReplies.length
+                      ? node.blocks.length - 1
+                      : node.blocks.length;
+                    const additions =
+                      type === "delay" && !node.quickReplies.length
+                        ? [block, blankBlock("text")]
+                        : [block];
+                    change({
+                      ...node,
+                      blocks: [
+                        ...node.blocks.slice(0, position),
+                        ...additions,
+                        ...node.blocks.slice(position),
+                      ],
+                    });
+                  }}
+                >
+                  <Icon name={contentIcons[type]} size={26} />
+                  <span>
+                    <strong>{label}</strong>
+                    <small>{description}</small>
+                  </span>
+                </button>
+              ))}
+          </div>
         </div>
-      </div>
-      {target(
-        root ? "response" : "next",
-        root
-          ? "After contact replies"
-          : node.blocks.some((b) => b.type === "collection")
+      )}
+      {!privateReply &&
+        target(
+          "next",
+          node.blocks.some((b) => b.type === "collection")
             ? "After valid answer"
             : "Next step",
-      )}
+        )}
       <label className="field-label" htmlFor="fallback">
         First-name fallback
       </label>
@@ -938,6 +956,47 @@ export default function MessageComposer({
           }
         >
           {actionOptions(nextStep.handle)}
+        </MessageActionDialog>
+      )}
+      {privateReply && !node.blocks.length && addAnchor && (
+        <MessageActionDialog
+          title="Add content"
+          anchor={addAnchor}
+          onClose={() => setAddAnchor(null)}
+          footer={
+            <button
+              type="button"
+              className="button"
+              onClick={() => setAddAnchor(null)}
+            >
+              Done
+            </button>
+          }
+        >
+          {contentTypes
+            .filter(([type]) => supportsInitialPrivateReply(a.platform, type))
+            .map(([type, label, description]) => (
+              <button
+                key={type}
+                type="button"
+                className="message-action-option"
+                disabled={disabled}
+                onClick={() => {
+                  change({
+                    ...node,
+                    blocks: [blankBlock(type)],
+                    quickReplies: [],
+                  });
+                  setAddAnchor(null);
+                }}
+              >
+                <Icon name={contentIcons[type]} size={24} />
+                <span>
+                  {label}
+                  <small>{description}</small>
+                </span>
+              </button>
+            ))}
         </MessageActionDialog>
       )}
     </div>

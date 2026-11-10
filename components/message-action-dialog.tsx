@@ -9,12 +9,14 @@ export default function MessageActionDialog({
   onClose,
   children,
   footer,
+  className = "",
 }: {
   title: string;
   anchor: HTMLElement | null;
   onClose: () => void;
   children: ReactNode;
   footer: ReactNode;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -53,7 +55,7 @@ export default function MessageActionDialog({
   return createPortal(
     <dialog
       ref={ref}
-      className="message-action-dialog"
+      className={`message-action-dialog ${className}`}
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();

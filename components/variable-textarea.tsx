@@ -225,7 +225,7 @@ export default function VariableTextarea({
         className="variable-text-editor"
         data-value={value}
         dir="auto"
-        style={{ minHeight: `${rows * 1.8 + 1.5}em` }}
+        style={bubble ? undefined : { minHeight: `${rows * 1.8 + 1.5}em` }}
         onBeforeInput={beforeInput}
         onInput={() => {
           if (!composing.current && field.current) {

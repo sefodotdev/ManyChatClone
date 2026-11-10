@@ -2258,11 +2258,20 @@ try {
   // Deleting the final block is a durable draft edit, including attached quick replies.
   await openComposer();
   await page
+    .getByRole("button", { name: "text block 3 actions", exact: true })
+    .click();
+  await page
     .getByRole("button", { name: "Remove text block 3", exact: true })
     .click();
   await expect(page.locator(".quick-replies-editor")).toHaveCount(0);
   await page
+    .getByRole("button", { name: "image block 2 actions", exact: true })
+    .click();
+  await page
     .getByRole("button", { name: "Remove image block 2", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "text block 1 actions", exact: true })
     .click();
   await page
     .getByRole("button", { name: "Remove text block 1", exact: true })
@@ -2300,7 +2309,7 @@ try {
       path: join(process.env.UI_ARTIFACT_DIR, "empty-message-mobile.png"),
     });
   await page.getByRole("button", { name: "Done", exact: true }).click();
-  // The initial private reply can also be cleared and refilled from its palette.
+  // Private replies omit the palette and refill through a compact add action.
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page
     .getByRole("button", { name: "Fit flow to screen", exact: true })
@@ -2313,10 +2322,10 @@ try {
     .getByRole("button", { name: "Remove text block 1", exact: true })
     .click();
   await expect(page.locator(".message-composer-empty")).toBeVisible();
+  await expect(page.locator(".content-palette")).toHaveCount(0);
+  await expect(page.locator(".message-composer .branch-target")).toHaveCount(0);
   await expect(
-    page
-      .locator(".content-type-picker")
-      .getByRole("button", { name: /^Image/ }),
+    page.getByRole("button", { name: "Add content", exact: true }),
   ).toBeEnabled();
   await expect(page.locator(".save-state")).toHaveText("Saved");
   await page.reload();
@@ -2328,8 +2337,9 @@ try {
     await page.screenshot({
       path: join(process.env.UI_ARTIFACT_DIR, "empty-message-desktop.png"),
     });
+  await page.getByRole("button", { name: "Add content", exact: true }).click();
   await page
-    .locator(".content-type-picker")
+    .getByRole("dialog", { name: "Add content", exact: true })
     .getByRole("button", { name: /^Image/ })
     .click();
   await expect(page.locator(".media-block-fields")).toBeVisible();
@@ -2380,6 +2390,138 @@ try {
     ).data.messageNodes[0].blocks[0].type,
     "image",
   );
+  await expect(page.locator(".content-palette")).toHaveCount(0);
+  await expect(page.locator(".message-composer .branch-target")).toHaveCount(0);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page
+    .getByRole("button", { name: "Fit flow to screen", exact: true })
+    .click();
+  await openComposer();
+  await expect(page.locator(".content-palette")).toBeVisible();
+  await expect(page.locator(".message-composer .branch-target")).toBeVisible();
+  await page
+    .locator(".content-type-picker")
+    .getByRole("button", { name: /^Text/ })
+    .click();
+  const growingText = page.getByLabel("Message text", { exact: true });
+  const shortHeight = (await growingText.boundingBox()).height;
+  assert.ok(shortHeight <= 64, `Short message editor height: ${shortHeight}`);
+  await growingText.fill(
+    Array.from(
+      { length: 12 },
+      (_, n) => `Line ${n + 1}: this message grows with its content.`,
+    ).join("\n"),
+  );
+  await expect
+    .poll(async () => (await growingText.boundingBox()).height)
+    .toBeGreaterThan(shortHeight * 2);
+  await growingText.fill("A short message.");
+  await expect
+    .poll(async () => (await growingText.boundingBox()).height)
+    .toBeLessThanOrEqual(64);
+  await page
+    .locator(".content-type-picker")
+    .getByRole("button", { name: /^Delay/ })
+    .click();
+  await expect(
+    page.getByLabel("Delay in seconds", { exact: true }),
+  ).toHaveCount(0);
+  const delayTrigger = page.getByRole("button", {
+    name: "Edit delay: 3 seconds",
+    exact: true,
+  });
+  assert.ok((await delayTrigger.boundingBox()).height <= 76);
+  await delayTrigger.click();
+  const delayDialog = page.getByRole("dialog", { name: "Delay", exact: true });
+  const delaySeconds = delayDialog.getByLabel("Delay in seconds", {
+    exact: true,
+  });
+  await expect(delaySeconds).toBeFocused();
+  await delaySeconds.fill("9");
+  await delayDialog.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Edit delay: 9 seconds", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  await page
+    .getByRole("button", { name: "Edit delay: 9 seconds", exact: true })
+    .click();
+  await delaySeconds.fill("0");
+  await expect(delaySeconds).toHaveAttribute("aria-invalid", "true");
+  await expect(
+    delayDialog.getByRole("button", { name: "Done", exact: true }),
+  ).toBeDisabled();
+  assert.equal(
+    (await backend.rows("automations"))
+      .find((row) => row.data.id === composerId)
+      .data.messageNodes[1].blocks.find((block) => block.type === "delay")
+      .seconds,
+    9,
+  );
+  await delaySeconds.fill("4");
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(
+        process.env.UI_ARTIFACT_DIR,
+        "compact-delay-popup-desktop.png",
+      ),
+    });
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Edit delay: 4 seconds", exact: true }),
+  ).toBeFocused();
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(
+        process.env.UI_ARTIFACT_DIR,
+        "compact-message-blocks-desktop.png",
+      ),
+    });
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page
+    .getByRole("button", { name: "Fit flow to screen", exact: true })
+    .click();
+  await openComposer();
+  await page
+    .getByRole("button", { name: "Edit delay: 4 seconds", exact: true })
+    .click();
+  const mobileDelayBounds = await delayDialog.boundingBox();
+  assert.ok(
+    mobileDelayBounds.x >= 0 &&
+      mobileDelayBounds.x + mobileDelayBounds.width <= 390,
+  );
+  await delaySeconds.fill("6");
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(process.env.UI_ARTIFACT_DIR, "compact-delay-popup-mobile.png"),
+    });
+  await delayDialog.getByRole("button", { name: "Done", exact: true }).click();
+  const mobileBlockActions = page.getByRole("button", {
+    name: "delay block 2 actions",
+    exact: true,
+  });
+  await mobileBlockActions.click();
+  const mobileDuplicateBlock = page.getByRole("button", {
+    name: "Duplicate delay block 2",
+    exact: true,
+  });
+  await expect(mobileDuplicateBlock).toBeVisible();
+  assert.ok((await mobileDuplicateBlock.boundingBox()).height >= 44);
+  await mobileBlockActions.click();
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(
+        process.env.UI_ARTIFACT_DIR,
+        "compact-message-blocks-mobile.png",
+      ),
+    });
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  await page.reload();
+  await expect(
+    page.locator('.react-flow__node[data-id="composer-message"] .canvas-delay'),
+  ).toContainText("Wait 6 seconds");
   assert.deepEqual(pageErrors, [], "Browser runtime errors");
   await context.close();
   console.log(

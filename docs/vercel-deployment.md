@@ -59,6 +59,12 @@ Leave delivery disabled while validating callbacks, account permissions, importe
 
 ## Current deployment
 
+### Private-reply controls and compact blocks — 10 November 2026
+
+Private-reply inspectors hide the content palette and After contact replies selector; within-window messages retain those controls. Empty private replies can be refilled through a small Add content action. Delay blocks now show a compact Waiting control that opens a focused seconds popup. Message bubbles grow and shrink naturally with text, media fields and block gaps use less padding, and mobile block actions use a menu to avoid overlapping short blocks.
+
+Validation passed 114 tests, typecheck, production build, isolated API smoke, and desktop/mobile editor smoke covering text growth/shrinking, private controls, empty-reply refilling, Delay validation/editing/reload persistence, popup focus, and mobile action targets. Frontend deployment `dpl_AevMU9aCsiSju2xVkGVucXzkubdi` (`manychat-clone-7i1pa3o98-seif-khaleds-projects-3ddbd0bd.vercel.app`) is **READY** on the stable hostname. Its existing development Convex configuration is retained; no backend, published automation, delivery setting, or connection was changed. Hosted checks confirmed updated styles, sign-in, protected APIs, and invalid webhook-signature rejection. Verification sent no Meta messages.
+
 ### Compact image fields and empty message drafts — 10 November 2026
 
 Media URL/name fields now use compact shared spacing. Ineligible messages omit quick-reply controls. Every content block, including the last initial-reply block, can be deleted; the empty inspector shows the reference prompt and an enabled content palette, and the canvas shows Add content. Empty drafts autosave and survive reloads. Publication and delivery still require content, and clearing a draft preserves the existing published revision. Deleting a final text block also removes its attached quick replies and their outgoing connections.

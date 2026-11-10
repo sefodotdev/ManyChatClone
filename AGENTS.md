@@ -20,7 +20,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Learned AI preferences
 
-- Allow every content block to be deleted from a draft message node. When empty, show “Use the buttons below to add text and pictures.” above the usable content palette. Keep image field spacing compact and consistent, and block publication of empty messages. <!-- ai-preference: AP-20261110-230000 -->
+- Hide the content palette and After contact replies selector for private replies; retain the corresponding controls for within-window messages. Preserve refilling an empty private reply through a small add-content action. Render Delay as a compact Waiting control with popup seconds settings, and keep blocks compact while allowing text to grow with its content. <!-- ai-preference: AP-20261110-230001 -->
+
+- Allow every content block to be deleted from a draft message node. When empty, show “Use the buttons below to add text and pictures.” with usable add-content controls. Keep image field spacing compact and consistent, and block publication of empty messages. <!-- ai-preference: AP-20261110-230000 -->
 
 - Use soft, low-opacity gray dashed add controls in the automation message editor. Show right-aligned pill quick replies only for eligible text without buttons. Open button and quick-reply settings in a popup with a title and next-node creation or selection. Keep the content palette additive with hover delete, move, and duplicate controls, preserving branch identities, mobile usability, and the private-reply limit. <!-- ai-preference: AP-20261110-220000 -->
 
