@@ -20,13 +20,15 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Learned AI preferences
 
+- Keep the phone conversation preview like a normal Instagram chat without inline preview or delivery-mode labels; retain delay and wait indicators, editor and canvas delivery-mode distinctions, and runtime rules. <!-- ai-preference: AP-20261110-235959 -->
+
 - Hide the content palette and After contact replies selector for private replies; retain the corresponding controls for within-window messages. Preserve refilling an empty private reply through a small add-content action. Render Delay as a compact Waiting control with popup seconds settings, and keep blocks compact while allowing text to grow with its content. <!-- ai-preference: AP-20261110-230001 -->
 
 - Allow every content block to be deleted from a draft message node. When empty, show “Use the buttons below to add text and pictures.” with usable add-content controls. Keep image field spacing compact and consistent, and block publication of empty messages. <!-- ai-preference: AP-20261110-230000 -->
 
 - Use soft, low-opacity gray dashed add controls in the automation message editor. Show right-aligned pill quick replies only for eligible text without buttons. Open button and quick-reply settings in a popup with a title and next-node creation or selection. Keep the content palette additive with hover delete, move, and duplicate controls, preserving branch identities, mobile usability, and the private-reply limit. <!-- ai-preference: AP-20261110-220000 -->
 
-- Distinguish Instagram `private_reply` and `within_window` delivery methods end-to-end: persist the method per node, show it in the editor, canvas, and preview, and enforce the correct addressing and interaction-window rules. Permit buttons in the initial private reply while preserving the one-message limit; a website click alone does not open the messaging window. <!-- ai-preference: AP-20261110-190457 --> <!-- ai-preference: AP-20261110-212524 -->
+- Distinguish Instagram `private_reply` and `within_window` delivery methods end-to-end: persist the method per node, show it in the editor and canvas, and enforce the correct addressing and interaction-window rules. Permit buttons in the initial private reply while preserving the one-message limit; a website click alone does not open the messaging window. <!-- ai-preference: AP-20261110-190457 --> <!-- ai-preference: AP-20261110-212524 -->
 - While this project is in development, target development Convex for backend code and current app traffic. The stable Vercel hostname may use a production frontend deployment connected to that development backend. Treat the database reset authorized on 9 November 2026 as a one-time action. <!-- ai-preference: AP-20261109-232530 -->
 - Carry domain-flow changes through all affected app screens and backend behavior, preserving distinctions such as post selection versus Page identity. <!-- ai-preference: AP-20261109-235326 -->
 - Open the account/workspace switcher below its sidebar trigger on mobile and desktop. <!-- ai-preference: AP-20261110-120000 -->

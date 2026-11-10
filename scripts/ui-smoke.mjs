@@ -158,6 +158,10 @@ try {
     .getByRole("button", { name: "Create folder", exact: true })
     .click();
   const modal = page.getByRole("dialog");
+  const previewPanel = page.getByRole("complementary", {
+    name: "Automation preview",
+    exact: true,
+  });
   await modal.getByRole("textbox", { name: "Folder name" }).fill("Launch");
   await modal.getByRole("button", { name: "Save folder" }).click();
   await expect(modal).not.toBeVisible();
@@ -237,21 +241,22 @@ try {
   await page.getByRole("textbox", { name: /Excluded keywords/ }).fill("STOP");
   await page.getByRole("textbox", { name: /Excluded keywords/ }).press("Enter");
   await page.getByRole("button", { name: "Preview", exact: true }).click();
-  await modal
+  await previewPanel.getByRole("tab", { name: "Test", exact: true }).click();
+  await previewPanel
     .getByRole("textbox", { name: "Comment text", exact: true })
     .fill("LINK STOP");
-  await modal.getByRole("button", { name: "Run local test" }).click();
+  await previewPanel.getByRole("button", { name: "Run local test" }).click();
   await expect(
-    modal.getByText("Excluded keyword matched: STOP.", { exact: true }),
+    previewPanel.getByText("Excluded keyword matched: STOP.", { exact: true }),
   ).toBeVisible();
-  await modal
+  await previewPanel
     .getByRole("textbox", { name: "Comment text", exact: true })
     .fill("LINK");
-  await modal.getByRole("button", { name: "Run local test" }).click();
+  await previewPanel.getByRole("button", { name: "Run local test" }).click();
   await expect(
-    modal.getByText(/Matched. This configuration would enqueue/),
+    previewPanel.getByText(/Matched. This configuration would enqueue/),
   ).toBeVisible();
-  await modal.getByRole("button", { name: "Close dialog" }).click();
+  await previewPanel.getByRole("button", { name: "Close preview" }).click();
   assert.equal((await backend.rows("jobs")).length, 0);
   assert.equal((await backend.rows("contacts")).length, 0);
   await firstDraftRequest;
@@ -294,13 +299,14 @@ try {
     "Second public variant",
   );
   await page.getByRole("button", { name: "Preview", exact: true }).click();
-  await modal
+  await previewPanel.locator(".public-preview summary").click();
+  await previewPanel
     .getByLabel("Preview public reply variant", { exact: true })
     .selectOption("0");
-  await expect(modal.locator(".public-preview p")).toHaveText(
+  await expect(previewPanel.locator(".public-preview p")).toHaveText(
     "Second public variant",
   );
-  await modal.getByRole("button", { name: "Close dialog" }).click();
+  await previewPanel.getByRole("button", { name: "Close preview" }).click();
   // Move a real node; its saved layout must survive reopening the editor.
   const dragTarget = page.locator(
     '.react-flow__node[data-id="public-response"] .node-type',
@@ -370,7 +376,8 @@ try {
     Math.abs(floatingBounds.y + floatingBounds.height + 24 - privatePoint.y) <=
       2,
   );
-  const movedPoint = await connectionPoint(privateEdge, 0.5);
+  // Stay clear of the overlapping hit area where the two response edges fork.
+  const movedPoint = await connectionPoint(privateEdge, 0.65);
   await page.mouse.move(movedPoint.x, movedPoint.y);
   await expect
     .poll(async () => {
@@ -1424,27 +1431,75 @@ try {
     );
   }
   await page.getByRole("button", { name: "Preview", exact: true }).click();
-  await modal
+  await previewPanel.getByRole("tab", { name: "Test", exact: true }).click();
+  await previewPanel
     .getByLabel("Simulated verified first name (optional)", { exact: true })
     .fill("Jules");
-  await expect(modal.locator(".message-bubble").first()).toHaveText(
+  await previewPanel.getByRole("tab", { name: "Preview", exact: true }).click();
+  await expect(previewPanel.locator(".message-bubble").first()).toHaveText(
     "Hello Jules",
   );
-  await modal.getByRole("button", { name: "Help", exact: true }).click();
-  await expect(modal.locator(".message-bubble").last()).toHaveText(
+  await previewPanel.getByRole("button", { name: "Help", exact: true }).click();
+  await expect(previewPanel.locator(".message-bubble").last()).toHaveText(
     "How can we help?",
   );
-  await modal
+  await previewPanel
     .getByRole("button", { name: "Restart preview", exact: true })
     .click();
-  await modal.getByRole("button", { name: "Products", exact: true }).click();
-  await expect(modal.locator(".message-bubble").last()).toHaveText(
+  await previewPanel
+    .getByRole("button", { name: "Products", exact: true })
+    .click();
+  await expect(previewPanel.locator(".message-bubble").last()).toHaveText(
     "Browse our products.",
   );
-  await expect(
-    modal.getByRole("img", { name: "Products image", exact: true }),
-  ).toHaveAttribute("src", "https://example.com/products.png");
+  await expect(previewPanel.locator("img.preview-chat-image")).toHaveAttribute(
+    "src",
+    "https://example.com/products.png",
+  );
+  await expect(previewPanel.locator(".preview-outgoing-bubble")).toHaveText(
+    "Products",
+  );
+  const previewBounds = await previewPanel.boundingBox();
+  const canvasBounds = await page.locator(".flow-workspace").boundingBox();
+  assert.ok(
+    canvasBounds.width > 0 &&
+      canvasBounds.x + canvasBounds.width <= previewBounds.x + 1,
+  );
+  await expect(modal).toHaveCount(0);
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(process.env.UI_ARTIFACT_DIR, "docked-automation-preview.png"),
+    });
+  for (const width of [320, 390, 760]) {
+    await page.setViewportSize({ width, height: 844 });
+    const phone = await previewPanel.locator(".preview-phone").boundingBox();
+    assert.ok(phone.x >= 0 && phone.x + phone.width <= width);
+    await expect(previewPanel.locator(".preview-phone")).toBeInViewport({
+      ratio: 1,
+    });
+    await previewPanel
+      .getByRole("button", { name: "Restart preview", exact: true })
+      .click();
+    await previewPanel
+      .getByRole("button", { name: "Help", exact: true })
+      .click();
+    await expect(previewPanel.locator(".message-bubble").last()).toHaveText(
+      "How can we help?",
+    );
+    if (width === 390 && process.env.UI_ARTIFACT_DIR)
+      await page.screenshot({
+        path: join(
+          process.env.UI_ARTIFACT_DIR,
+          "mobile-automation-preview.png",
+        ),
+      });
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.keyboard.press("Escape");
+  await expect(previewPanel).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Preview", exact: true }),
+  ).toBeFocused();
   // Desktop actions are hover-only for pointer users, even on a selected node.
   const productNodeId = richDraft.messageNodes[1].id;
   const productNode = page.locator(
@@ -2522,6 +2577,247 @@ try {
   await expect(
     page.locator('.react-flow__node[data-id="composer-message"] .canvas-delay'),
   ).toContainText("Wait 6 seconds");
+  // The phone simulator executes locally, including input validation, delays,
+  // quick replies and automatic Next Step continuation.
+  const simulationId = randomUUID();
+  const simulation = {
+    ...themeSource.data,
+    id: simulationId,
+    name: "Interactive preview fixture",
+    status: "draft",
+    publicReply: "",
+    replyVariants: [],
+    published: undefined,
+    publishedAt: undefined,
+    publishedRevisionId: undefined,
+    messageNodes: [
+      {
+        id: "private-reply",
+        name: "Welcome",
+        blocks: [
+          {
+            id: "hello",
+            type: "text",
+            text: "Choose your path",
+            buttons: [
+              { id: "start", title: "Start", action: "node", url: "" },
+              {
+                id: "website",
+                title: "Visit website",
+                action: "url",
+                url: "https://example.com",
+              },
+            ],
+          },
+        ],
+        quickReplies: [],
+      },
+      {
+        id: "collect",
+        name: "Collect email",
+        blocks: [
+          {
+            id: "email",
+            type: "collection",
+            field: "email",
+            prompt: "What is your email?",
+            retry: "Please enter a valid email.",
+          },
+        ],
+        quickReplies: [],
+      },
+      {
+        id: "waiting",
+        name: "Delayed reply",
+        blocks: [
+          { id: "before", type: "text", text: "Email: {{email}}", buttons: [] },
+          { id: "pause", type: "delay", seconds: 1 },
+          {
+            id: "after",
+            type: "text",
+            text: "Your result is ready.",
+            buttons: [],
+          },
+        ],
+        quickReplies: [
+          { id: "finish", title: "Finish", action: "node", url: "" },
+        ],
+      },
+      {
+        id: "result",
+        name: "Result",
+        blocks: [
+          {
+            id: "result-text",
+            type: "text",
+            text: "Selected: {{last_text_input}}",
+            buttons: [],
+          },
+        ],
+        quickReplies: [],
+      },
+      {
+        id: "end",
+        name: "End",
+        blocks: [
+          { id: "end-text", type: "text", text: "All done!", buttons: [] },
+        ],
+        quickReplies: [],
+      },
+    ],
+    graph: {
+      version: 1,
+      positions: {},
+      edges: [
+        { id: "entry", source: "comment-trigger", target: "private-reply" },
+        {
+          id: "start-output",
+          source: "private-reply",
+          sourceHandle: "start",
+          target: "collect",
+        },
+        {
+          id: "response-output",
+          source: "private-reply",
+          sourceHandle: "response",
+          target: "collect",
+        },
+        {
+          id: "collected",
+          source: "collect",
+          sourceHandle: "next",
+          target: "waiting",
+        },
+        {
+          id: "finished",
+          source: "waiting",
+          sourceHandle: "finish",
+          target: "result",
+        },
+        {
+          id: "automatic",
+          source: "result",
+          sourceHandle: "next",
+          target: "end",
+        },
+      ],
+    },
+  };
+  await backend.seed("automations", [
+    { workspace: themeSource.workspace, id: simulationId, data: simulation },
+  ]);
+  const previewRecordsBefore = await Promise.all(
+    ["jobs", "contacts", "runs"].map(async (table) => [
+      table,
+      (await backend.rows(table)).length,
+    ]),
+  );
+  await page.goto(`${origin}/automation/${simulationId}`);
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const website = previewPanel.getByRole("link", { name: "Visit website" });
+  await expect(website).toHaveAttribute("href", "https://example.com");
+  await website.evaluate((element) =>
+    element.addEventListener("click", (event) => event.preventDefault(), {
+      once: true,
+    }),
+  );
+  await website.click();
+  await expect(
+    previewPanel.getByText(/Website links do not open/),
+  ).toBeVisible();
+  await expect(previewPanel.locator(".preview-message-group")).toHaveCount(1);
+  await previewPanel
+    .getByRole("button", { name: "Start", exact: true })
+    .click();
+  const emailAnswer = previewPanel.getByRole("textbox", {
+    name: "Preview answer for email",
+  });
+  await emailAnswer.fill("invalid");
+  await previewPanel
+    .getByRole("button", { name: "Send preview message" })
+    .click();
+  await expect(
+    previewPanel.getByText("Please enter a valid email.", { exact: true }),
+  ).toBeVisible();
+  await emailAnswer.fill("jules@example.com");
+  await previewPanel
+    .getByRole("button", { name: "Send preview message" })
+    .click();
+  await expect(
+    previewPanel.getByText("Email: jules@example.com", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    previewPanel.getByText("Your result is ready.", { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    previewPanel.getByText("Your result is ready.", { exact: true }),
+  ).toBeVisible();
+  await previewPanel
+    .getByRole("button", { name: "Finish", exact: true })
+    .click();
+  await expect(
+    previewPanel.getByText("Selected: Finish", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    previewPanel.getByText("All done!", { exact: true }),
+  ).toBeVisible();
+  await expect(previewPanel.locator(".preview-outgoing-bubble")).toHaveText([
+    "Start",
+    "jules@example.com",
+    "Finish",
+  ]);
+  await expect(
+    previewPanel.getByRole("button", { name: "Start", exact: true }),
+  ).toBeDisabled();
+  await previewPanel
+    .getByRole("button", { name: "Restart preview", exact: true })
+    .click();
+  await expect(previewPanel.locator(".preview-message-group")).toHaveCount(1);
+  await previewPanel
+    .getByRole("textbox", { name: "Preview message", exact: true })
+    .fill("Hello");
+  await previewPanel
+    .getByRole("button", { name: "Send preview message" })
+    .click();
+  await emailAnswer.fill("second@example.com");
+  await previewPanel
+    .getByRole("button", { name: "Send preview message" })
+    .click();
+  await previewPanel.getByRole("button", { name: "Skip", exact: true }).click();
+  await expect(
+    previewPanel.getByText("Your result is ready.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    previewPanel.getByText("Email: second@example.com", { exact: true }),
+  ).toBeVisible();
+  // Closing while a delay is pending must cancel the timer and restart cleanly.
+  await previewPanel
+    .getByRole("button", { name: "Restart preview", exact: true })
+    .click();
+  await previewPanel
+    .getByRole("button", { name: "Start", exact: true })
+    .click();
+  await emailAnswer.fill("cancel@example.com");
+  await previewPanel
+    .getByRole("button", { name: "Send preview message" })
+    .click();
+  await previewPanel
+    .getByRole("button", { name: "Close preview", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(previewPanel.locator(".preview-message-group")).toHaveCount(1);
+  const previewRecordsAfter = await Promise.all(
+    ["jobs", "contacts", "runs"].map(async (table) => [
+      table,
+      (await backend.rows(table)).length,
+    ]),
+  );
+  assert.deepEqual(
+    previewRecordsAfter,
+    previewRecordsBefore,
+    "Interactive previews never create runtime records",
+  );
+  await page.keyboard.press("Escape");
   assert.deepEqual(pageErrors, [], "Browser runtime errors");
   await context.close();
   console.log(

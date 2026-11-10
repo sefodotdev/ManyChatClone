@@ -121,6 +121,7 @@ export default function Editor({
     [inspectorOpen, setInspectorOpen] = useState(true),
     [inspectorRequested, setInspectorRequested] = useState(false),
     [previewOpen, setPreviewOpen] = useState(false),
+    [previewTab, setPreviewTab] = useState<"preview" | "test">("preview"),
     [publishReview, setPublishReview] = useState(false),
     [previewSource, setPreviewSource] = useState<"draft" | "published">(
       "draft",
@@ -150,6 +151,19 @@ export default function Editor({
     [metrics, setMetrics] = useState<FlowMetrics | null>(null),
     [published, setPublished] = useState(false),
     [revisionPreview, setRevisionPreview] = useState<Revision | null>(null);
+  useEffect(() => {
+    if (!previewOpen) return;
+    const previous = document.activeElement as HTMLElement | null;
+    document.getElementById("preview-tab-preview")?.focus();
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPreviewOpen(false);
+    };
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("keydown", close);
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [previewOpen]);
   const inspectorVisible = inspectorOpen && (!mobile || inspectorRequested);
   const inspectorMessage =
     step >= 2
@@ -323,6 +337,7 @@ export default function Editor({
     return () => document.removeEventListener("keydown", keydown);
   }, [travel]);
   const selectNode = useCallback((selected: number) => {
+    setPreviewOpen(false);
     setStep(selected);
     setInspectorRequested(true);
     setInspectorOpen(true);
@@ -656,10 +671,14 @@ export default function Editor({
             </div>
             <button
               className="button secondary small editor-preview"
+              aria-expanded={previewOpen}
+              aria-controls="automation-preview"
               onClick={() => {
                 setPreviewSource(published ? "published" : "draft");
                 setResult(null);
-                setPreviewOpen(true);
+                setPreviewTab("preview");
+                setInspectorOpen(false);
+                setPreviewOpen(!previewOpen);
               }}
             >
               <Icon name="play" size={16} />
@@ -817,7 +836,7 @@ export default function Editor({
         </div>
       )}
       <div
-        className={`node-builder-layout ${inspectorVisible ? "has-inspector" : ""} ${builderView === "basic" ? "basic-builder-layout" : ""}`}
+        className={`node-builder-layout ${inspectorVisible && !previewOpen ? "has-inspector" : ""} ${previewOpen ? "has-preview" : ""} ${builderView === "basic" ? "basic-builder-layout" : ""}`}
       >
         {builderView === "basic" ? (
           <section
@@ -969,7 +988,7 @@ export default function Editor({
             }}
           />
         )}
-        {inspectorVisible && (
+        {inspectorVisible && !previewOpen && (
           <NodeInspector fullScreen={mobile} onClose={deselectNode}>
             <div
               className={`inspector-topbar ${inspectorMessage ? "message-inspector-header" : ""}`}
@@ -1482,6 +1501,250 @@ export default function Editor({
             </div>
           </NodeInspector>
         )}
+        {previewOpen && (
+          <aside
+            id="automation-preview"
+            className="automation-preview-panel"
+            aria-label="Automation preview"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setPreviewOpen(false);
+            }}
+          >
+            <div className="automation-preview-toolbar">
+              <div
+                className="preview-tabs"
+                role="tablist"
+                aria-label="Automation preview mode"
+              >
+                {(["preview", "test"] as const).map((tab) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    key={tab}
+                    id={`preview-tab-${tab}`}
+                    aria-selected={previewTab === tab}
+                    aria-controls={`preview-pane-${tab}`}
+                    tabIndex={previewTab === tab ? 0 : -1}
+                    onClick={() => setPreviewTab(tab)}
+                    onKeyDown={(event) => {
+                      if (
+                        ["ArrowLeft", "ArrowRight", "Home", "End"].includes(
+                          event.key,
+                        )
+                      ) {
+                        event.preventDefault();
+                        const next =
+                          event.key === "Home"
+                            ? "preview"
+                            : event.key === "End"
+                              ? "test"
+                              : tab === "preview"
+                                ? "test"
+                                : "preview";
+                        setPreviewTab(next);
+                        document.getElementById(`preview-tab-${next}`)?.focus();
+                      }
+                    }}
+                  >
+                    {tab === "preview" ? "Preview" : "Test"}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Close preview"
+                onClick={() => setPreviewOpen(false)}
+              >
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+            <div className="preview-source-control">
+              <label className="field-label" htmlFor="preview-source">
+                Content to preview
+              </label>
+              <select
+                id="preview-source"
+                value={previewSource}
+                onChange={(e) => {
+                  setPreviewSource(e.target.value as "draft" | "published");
+                  setResult(null);
+                }}
+              >
+                <option value="draft">Working draft</option>
+                <option value="published" disabled={!form.published}>
+                  Published revision
+                </option>
+              </select>
+            </div>
+            <div
+              className="automation-preview-content"
+              id="preview-pane-preview"
+              role="tabpanel"
+              aria-labelledby="preview-tab-preview"
+              hidden={previewTab !== "preview"}
+            >
+              <ConversationPreview
+                key={JSON.stringify([
+                  previewSource,
+                  previewDocument.messageNodes,
+                  previewDocument.dm,
+                  previewDocument.link,
+                  previewDocument.graph?.edges,
+                  previewDocument.firstNameFallback,
+                  testName,
+                  comment,
+                ])}
+                a={previewDocument}
+                firstName={testName}
+                comment={comment}
+                channel={previewChannel}
+              />
+              {previewDocument.publicReply && (
+                <details className="public-preview">
+                  <summary>Public reply</summary>
+                  <small>
+                    Public reply · variant{" "}
+                    {Math.min(previewVariant, previewVariants.length - 1) + 1}{" "}
+                    of {previewVariants.length}
+                  </small>
+                  <select
+                    aria-label="Preview public reply variant"
+                    value={Math.min(previewVariant, previewVariants.length - 1)}
+                    onChange={(e) => setPreviewVariant(Number(e.target.value))}
+                  >
+                    {previewVariants.map((_, i) => (
+                      <option key={i} value={i}>
+                        Variant {i + 1}
+                      </option>
+                    ))}
+                  </select>
+                  <p>
+                    {renderMessage(
+                      previewVariants[
+                        Math.min(previewVariant, previewVariants.length - 1)
+                      ],
+                      testName,
+                      previewDocument.firstNameFallback,
+                    )}
+                  </p>
+                </details>
+              )}
+            </div>
+            <div
+              className="automation-test-content"
+              id="preview-pane-test"
+              role="tabpanel"
+              aria-labelledby="preview-tab-test"
+              hidden={previewTab !== "test"}
+            >
+              <div className="test-panel">
+                <h3>
+                  Test{" "}
+                  {previewSource === "draft"
+                    ? "the draft"
+                    : "the published revision"}
+                </h3>
+                <label className="field-label" htmlFor="test-comment">
+                  Comment text
+                </label>
+                <textarea
+                  id="test-comment"
+                  rows={2}
+                  maxLength={1000}
+                  value={comment}
+                  onChange={(e) => {
+                    setComment(e.target.value);
+                    setResult(null);
+                  }}
+                />
+                <label className="field-label" htmlFor="test-post">
+                  Comment’s post ID
+                </label>
+                <input
+                  id="test-post"
+                  value={testPost}
+                  onChange={(e) => {
+                    setTestPost(e.target.value);
+                    setResult(null);
+                  }}
+                />
+                <label className="check-field">
+                  <input
+                    type="checkbox"
+                    checked={nested}
+                    onChange={(e) => {
+                      setNested(e.target.checked);
+                      setResult(null);
+                    }}
+                  />
+                  Reply to another comment
+                </label>
+                <label className="field-label" htmlFor="test-name">
+                  Simulated verified first name (optional)
+                </label>
+                <input
+                  id="test-name"
+                  maxLength={60}
+                  value={testName}
+                  onChange={(e) => {
+                    setTestName(e.target.value);
+                    setResult(null);
+                  }}
+                />
+                <button
+                  className="button secondary full"
+                  disabled={!comment.trim()}
+                  onClick={() => {
+                    const parsed = automationSchema.safeParse(previewDocument);
+                    if (!parsed.success) {
+                      setResult(
+                        parsed.error.issues.map((i) => i.message).join(" "),
+                      );
+                      return;
+                    }
+                    setResult(
+                      !previewChannel
+                        ? "No connected account selected."
+                        : previewChannel.enabled === false
+                          ? "This workspace's account is disabled."
+                          : evaluateCommentFlow(
+                              {
+                                ...parsed.data,
+                                status: "active",
+                              } as Automation,
+                              {
+                                id: "preview",
+                                accountId: previewChannel.accountId,
+                                platform:
+                                  previewDocument.platform || "instagram",
+                                postId: testPost,
+                                text: comment,
+                                username: "preview",
+                                authorId: "preview",
+                                timestamp: Date.now(),
+                                parentId: nested ? "parent" : undefined,
+                              },
+                            ).reason ||
+                            "Matched. This configuration would enqueue one private reply and the enabled public response.",
+                    );
+                  }}
+                >
+                  Run local test
+                </button>
+                {result && (
+                  <p className="info-note" role="status">
+                    {result}
+                  </p>
+                )}
+                <small>
+                  Tests evaluate the chosen content as live. They create no
+                  contacts, runs, jobs or metrics.
+                </small>
+              </div>
+            </div>
+          </aside>
+        )}
       </div>
       {confirmation && (
         <Modal
@@ -1594,181 +1857,6 @@ export default function Editor({
             >
               {saving ? "Publishing…" : "Publish revision"}
             </button>
-          </div>
-        </Modal>
-      )}
-      {previewOpen && (
-        <Modal
-          wide
-          title="Preview automation"
-          subtitle="Try saved or draft content with a sample comment. No messages are sent."
-          onClose={() => setPreviewOpen(false)}
-        >
-          <label className="field-label" htmlFor="preview-source">
-            Content to preview
-          </label>
-          <select
-            id="preview-source"
-            value={previewSource}
-            onChange={(e) => {
-              setPreviewSource(e.target.value as "draft" | "published");
-              setResult(null);
-            }}
-          >
-            <option value="draft">Working draft</option>
-            <option value="published" disabled={!form.published}>
-              Published revision
-            </option>
-          </select>
-          <div className="preview-panel">
-            <div className="preview-title">
-              <Icon name="play" size={16} />
-              <strong>Local preview</strong>
-              <span className="status draft">No sends</span>
-            </div>
-            <div className="message-preview">
-              <PlatformIcon
-                platform={previewDocument.platform || "instagram"}
-              />
-              <strong>
-                {previewChannel?.name || "Workspace account disconnected"}
-              </strong>
-              <small>Initial private reply</small>
-              <ConversationPreview
-                a={previewDocument}
-                firstName={testName}
-                comment={comment}
-              />
-              {previewDocument.publicReply && (
-                <div className="public-preview">
-                  <small>
-                    Public reply · variant{" "}
-                    {Math.min(previewVariant, previewVariants.length - 1) + 1}{" "}
-                    of {previewVariants.length}
-                  </small>
-                  <select
-                    aria-label="Preview public reply variant"
-                    value={Math.min(previewVariant, previewVariants.length - 1)}
-                    onChange={(e) => setPreviewVariant(Number(e.target.value))}
-                  >
-                    {previewVariants.map((_, i) => (
-                      <option key={i} value={i}>
-                        Variant {i + 1}
-                      </option>
-                    ))}
-                  </select>
-                  <p>
-                    {renderMessage(
-                      previewVariants[
-                        Math.min(previewVariant, previewVariants.length - 1)
-                      ],
-                      testName,
-                      previewDocument.firstNameFallback,
-                    )}
-                  </p>
-                </div>
-              )}
-            </div>
-            <div className="test-panel">
-              <h3>
-                Test{" "}
-                {previewSource === "draft"
-                  ? "the draft"
-                  : "the published revision"}
-              </h3>
-              <label className="field-label" htmlFor="test-comment">
-                Comment text
-              </label>
-              <textarea
-                id="test-comment"
-                rows={2}
-                maxLength={1000}
-                value={comment}
-                onChange={(e) => {
-                  setComment(e.target.value);
-                  setResult(null);
-                }}
-              />
-              <label className="field-label" htmlFor="test-post">
-                Comment’s post ID
-              </label>
-              <input
-                id="test-post"
-                value={testPost}
-                onChange={(e) => {
-                  setTestPost(e.target.value);
-                  setResult(null);
-                }}
-              />
-              <label className="check-field">
-                <input
-                  type="checkbox"
-                  checked={nested}
-                  onChange={(e) => {
-                    setNested(e.target.checked);
-                    setResult(null);
-                  }}
-                />
-                Reply to another comment
-              </label>
-              <label className="field-label" htmlFor="test-name">
-                Simulated verified first name (optional)
-              </label>
-              <input
-                id="test-name"
-                maxLength={60}
-                value={testName}
-                onChange={(e) => {
-                  setTestName(e.target.value);
-                  setResult(null);
-                }}
-              />
-              <button
-                className="button secondary full"
-                disabled={!comment.trim()}
-                onClick={() => {
-                  const parsed = automationSchema.safeParse(previewDocument);
-                  if (!parsed.success) {
-                    setResult(
-                      parsed.error.issues.map((i) => i.message).join(" "),
-                    );
-                    return;
-                  }
-                  setResult(
-                    !previewChannel
-                      ? "No connected account selected."
-                      : previewChannel.enabled === false
-                        ? "This workspace's account is disabled."
-                        : evaluateCommentFlow(
-                            { ...parsed.data, status: "active" } as Automation,
-                            {
-                              id: "preview",
-                              accountId: previewChannel.accountId,
-                              platform: previewDocument.platform || "instagram",
-                              postId: testPost,
-                              text: comment,
-                              username: "preview",
-                              authorId: "preview",
-                              timestamp: Date.now(),
-                              parentId: nested ? "parent" : undefined,
-                            },
-                          ).reason ||
-                          "Matched. This configuration would enqueue one private reply and the enabled public response.",
-                  );
-                }}
-              >
-                Run local test
-              </button>
-              {result && (
-                <p className="info-note" role="status">
-                  {result}
-                </p>
-              )}
-              <small>
-                Tests evaluate the chosen content as live. They create no
-                contacts, runs, jobs or metrics.
-              </small>
-            </div>
           </div>
         </Modal>
       )}

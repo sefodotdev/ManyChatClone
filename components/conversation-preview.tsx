@@ -1,60 +1,197 @@
 "use client";
-import { useState } from "react";
-import type { Automation } from "@/lib/types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Automation, Channel } from "@/lib/types";
 import {
   branchTarget,
   collectionValue,
   messageNodes,
-  messageSendModeLabel,
   nodeButtons,
   type MessageButton,
+  type MessageNode,
 } from "@/lib/message-content";
 import {
   nameVariables,
   renderVariables,
   type VariableValues,
 } from "@/lib/message-variables";
+import ChannelAvatar from "./channel-avatar";
+import { Icon } from "./icons";
+
+type Turn = { id: string; values: VariableValues; reply?: string };
+// Stop at each delay so content after it arrives in the same order as delivery.
+function visibleUntilDelay(node: MessageNode | undefined, start = 0) {
+  if (!node) return 0;
+  const index = node.blocks.findIndex(
+    (block, i) => i >= start && block.type === "delay",
+  );
+  return index < 0 ? node.blocks.length : index;
+}
+
+function PreviewImage({
+  src,
+  alt,
+  className,
+}: {
+  src: string;
+  alt: string;
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <>
+      <img
+        className={className}
+        src={src}
+        alt={alt}
+        hidden={failed}
+        onError={() => setFailed(true)}
+      />
+      {failed && (
+        <div className="message-bubble preview-placeholder">
+          <Icon name="image" size={24} />
+          Image unavailable<small>{alt}</small>
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function ConversationPreview({
   a,
   firstName,
   comment,
+  channel,
 }: {
   a: Partial<Automation>;
   firstName: string;
   comment: string;
+  channel?: Channel;
 }) {
-  const [path, setPath] = useState(["private-reply"]),
-    [values, setValues] = useState<VariableValues>({}),
-    [answer, setAnswer] = useState(""),
-    [error, setError] = useState("");
-  const nodes = messageNodes(a),
-    sample = {
-      ...nameVariables(firstName),
-      contact_id: "preview-contact",
-      subscribed: "",
-      subscription_status: "unknown",
-      last_text_input: comment,
-      ...values,
-    };
-  const render = (text: string) =>
-    renderVariables(text, sample, a.firstNameFallback);
-  function follow(source: string, handle: string) {
-    const target = branchTarget(a, source, handle);
-    if (target) {
-      setPath([...path, target]);
-      setError("");
-    } else setError("Choose a next step for this output in the editor.");
+  const nodes = useMemo(() => messageNodes(a), [a]);
+  const initialValues: VariableValues = {
+    ...nameVariables(firstName),
+    contact_id: "preview-contact",
+    subscribed: "",
+    subscription_status: "unknown",
+    last_text_input: comment,
+  };
+  const [path, setPath] = useState<Turn[]>([
+    { id: "private-reply", values: initialValues },
+  ]);
+  const [visibleCount, setVisibleCount] = useState(() =>
+    visibleUntilDelay(nodes[0]),
+  );
+  const [answer, setAnswer] = useState("");
+  const [notice, setNotice] = useState("");
+  const [finished, setFinished] = useState(false);
+  const scroll = useRef<HTMLDivElement>(null);
+  const current = path.at(-1)!;
+  const node = nodes.find((n) => n.id === current.id);
+  const waiting = node?.blocks[visibleCount];
+  const delay = waiting?.type === "delay" ? waiting : undefined;
+  const delivered = !!node && visibleCount === node.blocks.length;
+  const collection = delivered
+    ? node.blocks.find((b) => b.type === "collection")
+    : undefined;
+  const subscription = delivered
+    ? node.blocks.find((b) => b.type === "messenger_list")
+    : undefined;
+  const automaticTarget =
+    delivered &&
+    !finished &&
+    node.id !== "private-reply" &&
+    !collection &&
+    !subscription &&
+    !nodeButtons(node).some((b) => b.action === "node")
+      ? branchTarget(a, node.id, "next")
+      : undefined;
+  const platform = a.platform || "instagram";
+  const accountName = channel?.name || "Workspace account";
+  const render = (text: string, values = current.values) =>
+    renderVariables(text, values, a.firstNameFallback);
+
+  const advance = useCallback(
+    (target: string, reply?: string, values = current.values) => {
+      const next = nodes.find((n) => n.id === target);
+      if (!next) {
+        setNotice(
+          "This output points to a missing message. Choose a next step in the editor.",
+        );
+        return;
+      }
+      if (path.length >= 50) {
+        setNotice(
+          "Preview paused after 50 steps. Restart to try another path.",
+        );
+        setFinished(true);
+        return;
+      }
+      setPath((previous) => [
+        ...previous.slice(0, -1),
+        { ...previous.at(-1)!, reply },
+        { id: target, values },
+      ]);
+      setVisibleCount(visibleUntilDelay(next));
+      setNotice("");
+      setAnswer("");
+    },
+    [nodes, path.length, current.values],
+  );
+  function follow(handle: string, reply: string, values = current.values) {
+    const target = branchTarget(a, current.id, handle);
+    if (target) advance(target, reply, values);
+    else {
+      setPath((previous) => [
+        ...previous.slice(0, -1),
+        { ...previous.at(-1)!, reply },
+      ]);
+      setFinished(true);
+      setAnswer("");
+      setNotice(
+        "No next step is connected to this output. Connect one in the editor to continue.",
+      );
+    }
   }
-  function button(nodeId: string, b: MessageButton, enabled: boolean) {
+  function restart() {
+    setPath([{ id: "private-reply", values: initialValues }]);
+    setVisibleCount(visibleUntilDelay(nodes[0]));
+    setAnswer("");
+    setNotice("");
+    setFinished(false);
+  }
+  useEffect(() => {
+    if (!delay || finished) return;
+    const timer = window.setTimeout(
+      () => setVisibleCount(visibleUntilDelay(node, visibleCount + 1)),
+      delay.seconds * 1000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [current, delay, node, visibleCount, finished]);
+  useEffect(() => {
+    if (!automaticTarget) return;
+    const timer = window.setTimeout(() => advance(automaticTarget), 450);
+    return () => window.clearTimeout(timer);
+  }, [automaticTarget, current, advance]);
+  useEffect(() => {
+    const element = scroll.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, [path, visibleCount, notice]);
+
+  function button(b: MessageButton, enabled: boolean, values: VariableValues) {
     return b.action === "url" ? (
       <a
         key={b.id}
         className="preview-message-button"
-        href={b.url}
+        href={b.url || undefined}
         target="_blank"
         rel="noreferrer"
+        onClick={() =>
+          setNotice(
+            "Website links do not open the messaging window. Send a reply or choose a message button to continue.",
+          )
+        }
       >
-        {b.title}
+        {render(b.title, values)} <Icon name="external" size={12} />
       </a>
     ) : (
       <button
@@ -62,191 +199,316 @@ export default function ConversationPreview({
         key={b.id}
         className="preview-message-button"
         disabled={!enabled}
-        onClick={() => follow(nodeId, b.id)}
+        onClick={() =>
+          follow(b.id, render(b.title), {
+            ...current.values,
+            last_text_input: render(b.title),
+          })
+        }
       >
-        {b.title}
+        {render(b.title, values)}
       </button>
     );
   }
   return (
     <div className="conversation-preview">
-      <button
-        type="button"
-        className="text-button"
-        onClick={() => {
-          setPath(["private-reply"]);
-          setValues({});
-          setAnswer("");
-          setError("");
-        }}
-      >
-        Restart preview
-      </button>
-      {path.map((id, index) => {
-        const node = nodes.find((n) => n.id === id);
-        if (!node) return null;
-        const enabled = index === path.length - 1;
-        return (
-          <div key={`${id}-${index}`} className="preview-message-group">
-            <small>{node.name}</small>
-            <small>{messageSendModeLabel(node)}</small>
-            {!node.blocks.length && (
-              <p className="field-hint" role="status">
-                This message is empty. Add content in the editor before
-                publishing.
-              </p>
-            )}
-            {node.blocks.map((b) => (
-              <div key={b.id} className="preview-content-block">
-                {b.type === "text" && (
-                  <>
-                    <div className="message-bubble">{render(b.text)}</div>
-                    {b.buttons.map((item) => button(id, item, enabled))}
-                  </>
-                )}
-                {b.type === "dynamic" && (
-                  <p className="info-note">
-                    Dynamic content loads from your server during delivery.
-                    Preview makes no external request.
-                  </p>
-                )}
-                {b.type === "messenger_list" && (
-                  <div className="message-bubble">
-                    <strong>{b.title}</strong>
-                    <p>Messenger subscription request</p>
-                    <small>
-                      Consent is recorded only from a verified Meta opt-in.
-                    </small>
-                    {enabled && (
-                      <button
-                        className="button secondary small"
-                        onClick={() => {
-                          setValues({
-                            ...values,
-                            subscription_status: "subscribed",
-                            subscribed: "Simulated subscription",
-                          });
-                          follow(
-                            id,
-                            branchTarget(a, id, "optin") ? "optin" : "next",
-                          );
-                        }}
-                      >
-                        Simulate subscription
-                      </button>
+      <div className="preview-phone">
+        <div className="preview-phone-speaker" aria-hidden="true" />
+        <header className="preview-chat-header">
+          <ChannelAvatar
+            name={accountName}
+            platform={platform}
+            pictureUrl={channel?.pictureUrl}
+            compact
+          />
+          <div>
+            <strong>{accountName}</strong>
+            <small>Business chat</small>
+          </div>
+          <Icon name={platform} size={19} />
+        </header>
+        <div
+          className="preview-chat-scroll"
+          ref={scroll}
+          role="log"
+          aria-label="Preview conversation"
+          aria-live="polite"
+          aria-relevant="additions text"
+        >
+          {path.map((turn, index) => {
+            const message = nodes.find((n) => n.id === turn.id);
+            if (!message) return null;
+            const active = index === path.length - 1;
+            const enabled = active && delivered && !finished;
+            const blocks = active
+              ? message.blocks.slice(0, visibleCount)
+              : message.blocks;
+            const text = (value: string) => render(value, turn.values);
+            return (
+              <div
+                key={`${turn.id}-${index}`}
+                className="preview-message-group"
+                aria-label={message.name}
+              >
+                <div className="preview-incoming-row">
+                  <ChannelAvatar
+                    name={accountName}
+                    platform={platform}
+                    pictureUrl={channel?.pictureUrl}
+                    compact
+                  />
+                  <div className="preview-incoming-content">
+                    {!message.blocks.length && (
+                      <div className="message-bubble preview-placeholder">
+                        This message is empty. Add content in the editor.
+                      </div>
                     )}
-                  </div>
-                )}
-                {b.type === "delay" && (
-                  <p className="preview-delay">Wait {b.seconds} seconds</p>
-                )}
-                {(b.type === "card" || b.type === "gallery") && (
-                  <div className="preview-gallery">
-                    {b.cards.map((c) => (
-                      <div key={c.id} className="preview-card">
-                        {c.imageUrl && <img src={c.imageUrl} alt="" />}
-                        <strong>{render(c.title)}</strong>
-                        <p>{render(c.subtitle)}</p>
-                        {c.buttons.map((item) => button(id, item, enabled))}
+                    {blocks.map((b) => (
+                      <div key={b.id} className="preview-content-block">
+                        {b.type === "text" && (
+                          <div className="preview-text-message">
+                            <div className="message-bubble">
+                              {text(b.text) ||
+                                "Add message text in the editor."}
+                            </div>
+                            {b.buttons.map((item) =>
+                              button(item, enabled, turn.values),
+                            )}
+                          </div>
+                        )}
+                        {b.type === "dynamic" && (
+                          <div className="message-bubble preview-placeholder">
+                            Dynamic content appears during delivery. External
+                            requests are disabled in preview.
+                          </div>
+                        )}
+                        {b.type === "messenger_list" && (
+                          <div className="message-bubble">
+                            <strong>{text(b.title)}</strong>
+                            <p>Messenger subscription request</p>
+                            <button
+                              type="button"
+                              className="preview-message-button"
+                              disabled={!enabled}
+                              onClick={() =>
+                                follow(
+                                  branchTarget(a, turn.id, "optin")
+                                    ? "optin"
+                                    : "next",
+                                  "Get updates",
+                                  {
+                                    ...current.values,
+                                    subscription_status: "subscribed",
+                                    subscribed: "Simulated subscription",
+                                  },
+                                )
+                              }
+                            >
+                              Simulate subscription
+                            </button>
+                          </div>
+                        )}
+                        {b.type === "delay" && (
+                          <p className="preview-delay">
+                            <Icon name="clock" size={12} /> Waited {b.seconds}{" "}
+                            seconds
+                          </p>
+                        )}
+                        {(b.type === "card" || b.type === "gallery") && (
+                          <div className="preview-gallery">
+                            {b.cards.map((c) => (
+                              <div key={c.id} className="preview-card">
+                                {c.imageUrl && (
+                                  <PreviewImage
+                                    src={c.imageUrl}
+                                    alt={text(c.title)}
+                                  />
+                                )}
+                                <strong>{text(c.title)}</strong>
+                                <p>{text(c.subtitle)}</p>
+                                {c.buttons.map((item) =>
+                                  button(item, enabled, turn.values),
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {b.type === "image" &&
+                          (b.url ? (
+                            <PreviewImage
+                              className="preview-chat-image"
+                              src={b.url}
+                              alt={b.name || "Message image"}
+                            />
+                          ) : (
+                            <div className="message-bubble preview-placeholder">
+                              <Icon name="image" size={24} />
+                              Add an image URL in the editor.
+                            </div>
+                          ))}
+                        {b.type === "audio" &&
+                          (b.url ? (
+                            <audio
+                              controls
+                              preload="none"
+                              src={b.url}
+                              aria-label={b.name || "Audio message"}
+                            />
+                          ) : (
+                            <div className="message-bubble preview-placeholder">
+                              Add an audio URL in the editor.
+                            </div>
+                          ))}
+                        {b.type === "video" &&
+                          (b.url ? (
+                            <video
+                              controls
+                              preload="none"
+                              src={b.url}
+                              aria-label={b.name || "Video message"}
+                            />
+                          ) : (
+                            <div className="message-bubble preview-placeholder">
+                              Add a video URL in the editor.
+                            </div>
+                          ))}
+                        {b.type === "file" && (
+                          <a
+                            className="preview-file"
+                            href={b.url || undefined}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            <Icon name="file" size={20} />
+                            {b.name || "Open file"}
+                          </a>
+                        )}
+                        {b.type === "collection" && (
+                          <div className="message-bubble">{text(b.prompt)}</div>
+                        )}
                       </div>
                     ))}
+                    {active && delay && (
+                      <div className="preview-typing" role="status">
+                        <span aria-hidden="true">•••</span>
+                        <small>Waiting {delay.seconds}s</small>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVisibleCount(
+                              visibleUntilDelay(node, visibleCount + 1),
+                            )
+                          }
+                        >
+                          Skip
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {(!active || delivered) && (
+                  <div className="preview-quick-replies">
+                    {message.quickReplies.map((b) =>
+                      button(b, enabled, turn.values),
+                    )}
                   </div>
                 )}
-                {b.type === "image" && (
-                  <img
-                    className="composer-image"
-                    src={b.url}
-                    alt={b.name || "Message image"}
-                  />
-                )}
-                {b.type === "audio" && <audio controls src={b.url} />}
-                {b.type === "video" && <video controls src={b.url} />}
-                {b.type === "file" && (
-                  <a href={b.url} target="_blank" rel="noreferrer">
-                    {b.name || "Open file"}
-                  </a>
-                )}
-                {b.type === "collection" && (
-                  <>
-                    <div className="message-bubble">{render(b.prompt)}</div>
-                    {enabled && (
-                      <form
-                        className="preview-answer"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const value = collectionValue(b.field, answer);
-                          if (!value) {
-                            setError(render(b.retry));
-                            return;
-                          }
-                          setValues({
-                            ...values,
-                            [b.field]: value,
-                            last_text_input: answer,
-                            ...(b.field === "full_name"
-                              ? nameVariables(value)
-                              : {}),
-                          });
-                          setAnswer("");
-                          const target = branchTarget(
-                            a,
-                            id,
-                            id === "private-reply" ? "response" : "next",
-                          );
-                          if (target) setPath([...path, target]);
-                          else setError("Answer saved in this local preview.");
-                        }}
-                      >
-                        <input
-                          aria-label={`Preview answer for ${b.field}`}
-                          value={answer}
-                          onChange={(e) => setAnswer(e.target.value)}
-                        />
-                        <button className="button secondary small">
-                          Send answer
-                        </button>
-                      </form>
-                    )}
-                  </>
+                {turn.reply && (
+                  <div className="preview-outgoing-row">
+                    <div className="preview-outgoing-bubble">{turn.reply}</div>
+                  </div>
                 )}
               </div>
-            ))}
-            <div className="preview-quick-replies">
-              {node.quickReplies.map((b) => button(id, b, enabled))}
-            </div>
-            {enabled &&
-              node.blocks.length > 0 &&
-              branchTarget(
-                a,
-                id,
-                id === "private-reply" ? "response" : "next",
-              ) &&
-              !node.blocks.some(
-                (b) => b.type === "collection" || b.type === "messenger_list",
-              ) && (
-                <button
-                  type="button"
-                  className="button secondary small"
-                  onClick={() =>
-                    follow(id, id === "private-reply" ? "response" : "next")
-                  }
-                >
-                  {id === "private-reply" ||
-                  nodeButtons(node).some((button) => button.action === "node")
-                    ? "Simulate contact reply"
-                    : "Continue to next step"}
-                </button>
-              )}
-          </div>
-        );
-      })}
-      {error && (
-        <p role="status" className="field-hint">
-          {error}
-        </p>
-      )}
-      <p className="field-hint">
-        Sample values only. Delays are shown without waiting.
+            );
+          })}
+          {notice && (
+            <p role="status" className="preview-chat-notice">
+              {notice}
+            </p>
+          )}
+        </div>
+        <form
+          className="preview-chat-composer"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const reply = answer.trim();
+            if (
+              !reply ||
+              !delivered ||
+              finished ||
+              subscription ||
+              automaticTarget
+            )
+              return;
+            let values = { ...current.values, last_text_input: reply };
+            if (collection?.type === "collection") {
+              const value = collectionValue(collection.field, reply);
+              if (value === null) {
+                setNotice(render(collection.retry));
+                return;
+              }
+              values = {
+                ...values,
+                [collection.field]: value,
+                ...(collection.field === "full_name"
+                  ? nameVariables(value)
+                  : {}),
+              };
+            }
+            follow(
+              current.id === "private-reply" ? "response" : "next",
+              reply,
+              values,
+            );
+          }}
+        >
+          <input
+            aria-label={
+              collection?.type === "collection"
+                ? `Preview answer for ${collection.field}`
+                : "Preview message"
+            }
+            placeholder={
+              finished
+                ? "Restart to try another path"
+                : subscription
+                  ? "Choose a subscription action"
+                  : "Message…"
+            }
+            value={answer}
+            maxLength={1000}
+            disabled={
+              !delivered || finished || !!subscription || !!automaticTarget
+            }
+            onChange={(event) => setAnswer(event.target.value)}
+          />
+          <button
+            type="submit"
+            aria-label="Send preview message"
+            disabled={
+              !answer.trim() ||
+              !delivered ||
+              finished ||
+              !!subscription ||
+              !!automaticTarget
+            }
+          >
+            <Icon name="send" size={19} />
+          </button>
+        </form>
+        <div className="preview-phone-home" aria-hidden="true" />
+      </div>
+      <button
+        type="button"
+        className="preview-restart"
+        aria-label="Restart preview"
+        onClick={restart}
+      >
+        <Icon name="refresh" size={22} />
+        Restart
+      </button>
+      <p className="preview-safety-note">
+        Interactive preview · No messages are sent
       </p>
     </div>
   );

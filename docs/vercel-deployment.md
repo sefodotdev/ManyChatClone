@@ -59,6 +59,20 @@ Leave delivery disabled while validating callbacks, account permissions, importe
 
 ## Current deployment
 
+### Clean phone conversation labels — 10 November 2026
+
+Removed the inline platform/local-preview heading and per-message private-reply/24-hour-window captions from the phone conversation. Delay and waiting indicators remain visible. Delivery methods remain represented in the editor and canvas and enforced at runtime.
+
+Validation passed all 114 tests, typecheck, the production build, isolated API smoke, and a rendered-preview check confirming chat content and Waiting 3s remain while the removed captions are absent. Vercel deployment `dpl_5w5uvFqcExDr2tpBG4B6wc32Wm9B` (`manychat-clone-rixgz3kz7-seif-khaleds-projects-3ddbd0bd.vercel.app`) is **READY** on the stable hostname. Hosted checks confirmed removed label styles, retained delay styles, sign-in and protected API behavior. The current development backend and delivery settings are retained; verification sent no messages.
+
+### Docked interactive automation preview — 10 November 2026
+
+Automation Preview now opens in a docked right panel beside the desktop canvas, with Preview/Test tabs and a dark phone conversation matching the supplied reference. On mobile, the panel fills the editor workspace and keeps the phone frame and Restart control visible. Buttons and quick replies append contact bubbles and follow their saved outputs; typed replies validate collected fields, carry sample variables forward, and open the appropriate response path. Within-window Next Step connections continue automatically, delays run in sequence with a Skip action, and Restart or closing the preview clears pending timers. Missing media displays a placeholder. Draft/published source selection, public-reply variants and local trigger tests remain available.
+
+Validation passed all 114 tests, typecheck, the production build, isolated API smoke, and the full desktop/mobile editor suite. Added browser checks cover docked geometry, complete phone visibility at 320/390/760px, button branches, quick replies, typed replies, invalid/valid collection, variable propagation, real/skipped delays, automatic continuation, timer cancellation, website links preserving the private-reply window, restart, keyboard focus, and unchanged contact/run/job counts. The connection-hover regression now samples away from the two edges' overlapping hit areas.
+
+Vercel deployment `dpl_ER76St7uVkvau6vrJtyZRaVVoWJK` (`manychat-clone-57fx8anjb-seif-khaleds-projects-3ddbd0bd.vercel.app`) is **READY** and aliased to the stable hostname. Hosted checks confirmed sign-in, protected APIs and the new preview styles. The existing development Convex configuration is retained; this frontend change did not change backend functions, delivery settings or published automations. Verification sent no Meta messages.
+
 ### Private-reply controls and compact blocks — 10 November 2026
 
 Private-reply inspectors hide the content palette and After contact replies selector; within-window messages retain those controls. Empty private replies can be refilled through a small Add content action. Delay blocks now show a compact Waiting control that opens a focused seconds popup. Message bubbles grow and shrink naturally with text, media fields and block gaps use less padding, and mobile block actions use a menu to avoid overlapping short blocks.
