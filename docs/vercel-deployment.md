@@ -1,5 +1,7 @@
 # Next.js + Convex on Vercel
 
+> **Current development mode — 10 November 2026:** the owner explicitly requested that the existing `https://manychat-clone-lilac.vercel.app` hostname use the **development** Convex deployment, `dapper-gecko-449`. A Vercel production frontend deployment is used solely to retain that hostname; it does not mean the backend is in production. Deploy backend changes with `dev --once --env-file .env.convex.local`, never `convex deploy`, while this development mode remains in effect. The previous database reset was a one-time action; preserve current accounts, automations and history. `brainy-goldfish-703` is reserved and unused by the app. The owner has now explicitly authorized real delivery testing on development; use the opt-in described below.
+
 Next.js runs on Vercel, Convex runs the backend/database/background jobs, and Clerk remains the identity provider. Vercel needs no persistent filesystem, SQLite volume, worker process or polling cron. Node is pinned to 24.x. `vercel.json` selects Next.js and the production Convex region's nearest Vercel region, `iad1`.
 
 ## Environment separation
@@ -8,13 +10,14 @@ Next.js runs on Vercel, Convex runs the backend/database/background jobs, and Cl
 | --- | --- | --- |
 | Isolated tests/smoke | Disposable official local Convex backend | Disabled; no live credentials |
 | Local development/Vercel preview | `dapper-gecko-449` or a dedicated branch preview deployment | Disabled |
-| Vercel production | `brainy-goldfish-703` | Disabled until real delivery is deliberately enabled |
+| Current stable Vercel hostname | Development `dapper-gecko-449` | Disabled |
+| Reserved Convex production | `brainy-goldfish-703`, empty and unused | Disabled |
 
 The existing Clerk app is retained, including its user IDs. Its `convex` JWT template uses audience `convex`. Configure `CLERK_JWT_ISSUER_DOMAIN` on each Convex deployment to that Clerk instance's HTTPS frontend issuer. Never accept a user/workspace ID from a browser as authorization. Production Clerk keys, domain configuration and enabled email/Facebook methods remain Clerk instance responsibilities; the current installation uses its existing development Clerk instance rather than silently creating new identities.
 
 Vercel production variables:
 
-- `CONVEX_URL` = production Convex cloud URL. `NEXT_PUBLIC_CONVEX_URL` can mirror it; there is no browser database access in this integration.
+- `CONVEX_URL` = `https://dapper-gecko-449.eu-west-1.convex.cloud` during the current development phase. `NEXT_PUBLIC_CONVEX_URL` mirrors it; there is no browser database access in this integration. `APP_ENVIRONMENT=development` identifies the current phase. Switch to the reserved production backend only after an explicit production-release instruction.
 - `AUTH_PROVIDER=clerk`, existing `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, and server-only `CLERK_SECRET_KEY`.
 - `APP_URL` = stable production HTTPS origin. Keep Clerk callback origins and Meta's developer app settings aligned.
 - Existing server-side Meta connection settings: `META_APP_ID`, `META_APP_SECRET`, `META_API_VERSION`, optional `META_LOGIN_CONFIG_ID`, `META_WEBHOOK_VERIFY_TOKEN`. The existing setup diagnostics also validate `TOKEN_ENCRYPTION_KEY`; this key must match Convex and remains server-only.
@@ -28,7 +31,9 @@ Convex production variables:
 
 Legacy compatibility deployments additionally need matching server-only `SESSION_SECRET` and `BACKEND_GATEWAY_SECRET`, plus explicit `AUTH_PROVIDER=legacy`. Keep the default Clerk mode. Preview variables use the separate dev backend and test Clerk configuration; omit live Meta credentials. Do not copy production database contents or enable sending in previews.
 
-## Deploy
+## Future production release checklist
+
+The checklist below describes a future backend production release. It does not authorize switching the current app away from development.
 
 Before cloud setup, the owner must log in to their new Convex account through the official flow and confirm its target team. This checkpoint was completed for `seif-kh0304`. New machines must repeat authentication as the intended account; never borrow an existing deployment key from another project.
 
@@ -54,12 +59,42 @@ Leave delivery disabled while validating callbacks, account permissions, importe
 
 ## Current deployment
 
+### Variable chip presentation — 10 November 2026
+
+Known message variables now render as blue labeled chips in editable message fields and canvas nodes. Editing preserves the original saved placeholders, supports atomic deletion and undo/redo, and copies/pastes canonical tokens as plain text. Existing messages adopt the presentation automatically. Checks passed: 88 tests, typecheck, production build, isolated API smoke, and desktop/touch editor smoke including cursor insertion, typed variables, whole-chip deletion/undo, and mixed Arabic/English clipboard content.
+
+Development Convex `dapper-gecko-449` was synchronized without changing delivery settings or records. Normal Vercel deployment `dpl_8aSwCRG77HHnyKxievixBmamyLnR` (`manychat-clone-igxn9f0yj-seif-khaleds-projects-3ddbd0bd.vercel.app`) is **READY** on `https://manychat-clone-lilac.vercel.app`, retaining the development backend.
+
+### Message builder release — 10 November 2026
+
+The rich message builder, per-button branches, quick replies, media, cards/galleries, data collection, Dynamic content, Messenger List opt-in widgets, and contact-variable rendering are deployed. Convex was updated only through `dev --once --env-file .env.convex.local` to development `dapper-gecko-449` in the verified `seif-kh0304` team. Vercel deployment `dpl_7g6Jb3PPDtzpPJd5GhD9hNuq9hx4` (`manychat-clone-nsaf224t8-seif-khaleds-projects-3ddbd0bd.vercel.app`) is **READY** and aliased to the existing stable hostname. Its frontend variables retain the development backend and `APP_ENVIRONMENT=development`.
+
+Read-back confirmed `DELIVERY_MODE=live`, `APP_ENVIRONMENT=development`, and `ALLOW_DEVELOPMENT_DELIVERY=true` were already active; deployment preserved these settings. Existing records and earlier delivery outcomes were preserved. Hosted checks passed for sign-in (200), protected account/automation APIs (401 without authentication), webhook verification challenge, and rejection of invalid webhook signatures. Verification sent no real messages. The preceding implementation passed all 86 tests, typecheck, production build, isolated API smoke, and desktop/touch editor smoke.
+
+Feature-specific activation remains separate from deployment: reconnect Facebook Pages to install messaging/postback/opt-in subscriptions, retain app-level messaging webhook subscriptions, and publish edited automations. Messenger List requires Meta approval and `META_MARKETING_MESSAGES_ENABLED=true`; Dynamic content requires an endpoint origin in `DYNAMIC_CONTENT_ALLOWED_ORIGINS`; optional Facebook locale enrichment requires `pages_user_locale` and `META_USER_LOCALE_ENABLED=true`. Those three optional backend settings were unset at release. Plain messages, buttons, and ordinary contact variables do not require these optional flags.
+
 - App: **https://manychat-clone-lilac.vercel.app**.
 - Vercel project: `manychat-clone` in `seif-khaleds-projects-3ddbd0bd`; production state `READY`, framework Next.js, Node 24.x.
 - Convex team/project: the explicitly verified **new** team `seif-kh0304` / `manychat-clone`.
-- Production backend: `https://brainy-goldfish-703.convex.cloud`; preview backend: `https://dapper-gecko-449.eu-west-1.convex.cloud`.
-- Production APP_URL is set to the stable Vercel origin in both services. Live delivery and migration import are disabled.
+- Active backend: **development**, `https://dapper-gecko-449.eu-west-1.convex.cloud`. Reserved production backend: `https://brainy-goldfish-703.convex.cloud`, cleared and unused by the app.
+- APP_URL is set to the stable Vercel origin in the active development backend and Vercel. Migration import is disabled. Development live testing uses the explicit opt-in below; reserved production remains disabled.
 - Existing Clerk development keys/identity issuer are preserved. Moving to a separate Clerk production instance requires an explicit identity/domain migration; it was not silently substituted.
 - Both Meta webhook callbacks were updated and read back. The Vercel OAuth callback was added in the signed-in developer dashboard, retaining the previous URI for rollback. The production app domain was added and website updated; settings API access was enabled only for that update and restored to off.
 
 Meta’s Redirect URI Validator confirmed the production callback as valid after reload. App-domain and website read-back matched Vercel, and the Advanced settings API-access switch was verified off after saving/reloading. Existing Meta access-level restrictions remain unchanged.
+
+## Development cutover and clean start — 9 November 2026
+
+At the owner's explicit request, full exports including file storage were saved before clearing **both** `brainy-goldfish-703` and `dapper-gecko-449`. Backups and their integrity/count manifest are in the ignored, private `data/convex-clean-start-QaGZwk/` directory. Convex's official empty-snapshot `import --replace-all` reset the records without introducing a destructive application endpoint. Post-reset exports verified zero application records and zero stored files in both deployments; the scheduled runtime heartbeat is recreated automatically.
+
+The current account/workspace code and schema were deployed **only to development** with the dedicated CLI wrapper. The stable Vercel hostname now serves deployment `dpl_GYbRXyQAvWTJsksrNiss5mKTZfZ2` (`manychat-clone-a00mj391s-seif-khaleds-projects-3ddbd0bd.vercel.app`), status **READY**, configured with the development Convex URL. `.env.local` also points to that development backend, and both the active backend and frontend use the stable hostname as APP_URL. Secrets and Clerk identities were retained; live delivery remains disabled on both Convex deployments.
+
+A disposable reserved Clerk test identity verified the hosted email-code sign-in, empty Manage Accounts catalog, New Account/channel chooser, available Meta authorization entry point, narrow-layout fit, protected APIs, webhook challenge, and sign-out. The test identity was removed afterward. No Convex workspace, account grant, or message was created by this verification. No migration is needed for the cleared test data.
+
+## Authorized development delivery testing — 10 November 2026
+
+The owner requested real automation testing without moving the backend to production. The delivery gate now accepts `DELIVERY_MODE=live` with `APP_ENVIRONMENT=development` **only when** `ALLOW_DEVELOPMENT_DELIVERY=true` is explicitly set on Convex. Production live delivery still requires live mode and a production environment. Unconfigured, preview and isolated test environments remain blocked even if the development opt-in is set. The opt-in is server-only; it is not a browser setting.
+
+Keep the active deployment at `dapper-gecko-449`. Do not relabel it as production or enable the reserved production backend. Current-account settings and readiness expose the actual live-testing state. Local editor previews remain simulations; published automations can process new eligible real comments once the gate is enabled. Existing blocked or uncertain jobs are never automatically retried. This update preserves the user's connected account, published automation and recorded blocked attempt; it performs no database reset or migration.
+
+The matching frontend is deployed as `dpl_EcGjCsF9zM2TYtVGRGvsjwo1a7XP` (`manychat-clone-iyhqir6ge-seif-khaleds-projects-3ddbd0bd.vercel.app`), **READY** on the existing stable hostname. The deployed workspace-readiness query confirmed `{ enabled: true, environment: "development", developmentTesting: true }`. The earlier blocked job remains in review; no pending jobs were replayed. Reserved production still reports `DELIVERY_MODE=disabled`. Validation passed 75 tests, typecheck, local/cloud production builds, isolated API and editor browser smoke (including automatic Facebook binding), and hosted sign-in/account routing checks. Verification itself did not send Meta messages; a fresh matching comment is required to test actual provider acceptance.

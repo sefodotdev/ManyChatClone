@@ -7,7 +7,27 @@ export async function workspaces(s: Store, userId: string) {
   const rows = await Promise.all(
     memberships.map((m) => s.get("workspaces", m.workspace)),
   );
-  return rows.filter((r) => r !== null).map(publicWorkspace);
+  return Promise.all(
+    rows
+      .filter((r) => r !== null)
+      .map(async (row) => {
+        const channels = await s.all("channels", row.id);
+        const c = channels.length === 1 ? channels[0].data : null;
+        return {
+          ...publicWorkspace(row),
+          ...(c
+            ? {
+                channel: {
+                  id: c.id,
+                  name: c.name,
+                  platform: c.platform,
+                  pictureUrl: c.pictureUrl,
+                },
+              }
+            : {}),
+        };
+      }),
+  );
 }
 export async function rateLimit(
   s: Store,

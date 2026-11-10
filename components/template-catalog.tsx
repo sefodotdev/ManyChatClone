@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Automation, Channel, Platform } from "@/lib/types";
+import type { Automation, Channel } from "@/lib/types";
+import WorkspaceAccount from "./workspace-account";
 import { templates } from "@/lib/templates";
 import { renderMessage } from "@/lib/automation";
 import Modal from "./modal";
@@ -19,14 +20,15 @@ export default function TemplateCatalog({
   onInstalled: (id: string) => Promise<void>;
 }) {
   const router = useRouter();
+  const channel = channels.length === 1 ? channels[0] : undefined;
+  const platform = channel?.platform || "instagram",
+    channelId = channel?.id || "";
   const [search, setSearch] = useState(""),
     [goal, setGoal] = useState("all"),
-    [platform, setPlatform] = useState<Platform>("instagram"),
     [chosen, setChosen] = useState<(typeof templates)[number] | null>(null),
     [name, setName] = useState(""),
     [keyword, setKeyword] = useState(""),
     [link, setLink] = useState(""),
-    [channelId, setChannelId] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const results = templates.filter(
@@ -100,24 +102,7 @@ export default function TemplateCatalog({
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
-          <label className="field-label" htmlFor="template-channel">
-            Account (optional for draft)
-          </label>
-          <select
-            id="template-channel"
-            value={channelId}
-            onChange={(e) => setChannelId(e.target.value)}
-          >
-            <option value="">Choose later in editor</option>
-            {channels
-              .filter((c) => c.platform === platform)
-              .map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                  {c.enabled === false ? " (disabled)" : ""}
-                </option>
-              ))}
-          </select>
+          <WorkspaceAccount channel={channel} />
           {chosen.keyword && (
             <>
               <label className="field-label" htmlFor="template-keyword">
@@ -201,18 +186,8 @@ export default function TemplateCatalog({
               <option>Drive traffic</option>
               <option>Engage your audience</option>
             </select>
-            <select
-              aria-label="Template channel"
-              value={platform}
-              onChange={(e) => {
-                setPlatform(e.target.value as Platform);
-                setChannelId("");
-              }}
-            >
-              <option value="instagram">Instagram</option>
-              <option value="facebook">Facebook Messenger</option>
-            </select>
           </div>
+          <WorkspaceAccount channel={channel} />
           <div className="automation-grid">
             {results.map((t) => (
               <article className="panel" key={t.id}>

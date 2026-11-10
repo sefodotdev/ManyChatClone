@@ -63,6 +63,7 @@ export async function DELETE(req: Request) {
       ...clerkCookieNames,
       "mc_session",
       "mc_oauth",
+      "mc_account_oauth",
       "mc_pages",
       "__session",
       "__client_uat",
@@ -78,7 +79,7 @@ export async function DELETE(req: Request) {
     return backendError(e);
   }
   const res = NextResponse.json({ ok: true });
-  for (const name of ["mc_session", "mc_oauth", "mc_pages"])
+  for (const name of ["mc_session", "mc_oauth", "mc_account_oauth", "mc_pages"])
     res.cookies.delete(name);
   return res;
 }

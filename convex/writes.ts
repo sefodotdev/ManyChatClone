@@ -1,5 +1,10 @@
 import { Store, fail, now, uuid } from "./store";
-import { save, liveAutomation, cancelFlow } from "./automations";
+import {
+  save,
+  liveAutomation,
+  cancelFlow,
+  workspaceAutomationInput,
+} from "./automations";
 import { templates, recipeDraft } from "../lib/templates";
 import { automationSchema } from "../lib/automation";
 import type { Automation, Channel } from "../lib/types";
@@ -201,8 +206,12 @@ export async function write(
           });
     }
     const data = { ...r.data, enabled: body.action === "enable" };
-    if (method === "DELETE") await s.remove(r);
-    else await s.patch(r, { data });
+    if (method === "DELETE") {
+      const workspace = await s.get("workspaces", ws);
+      if (!workspace?.channel_id && (await s.all("channels", ws)).length === 1)
+        await s.patch(workspace!, { channel_id: id });
+      await s.remove(r);
+    } else await s.patch(r, { data });
     await s.audit(
       ws,
       method === "DELETE" ? "channel.remove" : `channel.${body.action}`,
@@ -211,6 +220,7 @@ export async function write(
     return method === "DELETE" ? { ok: true } : data;
   }
   if (name === "templates") {
+    body = await workspaceAutomationInput(s, ws, body);
     const template = templates.find((t) => t.id === body.templateId);
     if (!template) fail("Choose a supported template.");
     if (!["instagram", "facebook"].includes(body.platform))

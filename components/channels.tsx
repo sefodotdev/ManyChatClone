@@ -1,22 +1,21 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { formatDate, plural } from "@/lib/format";
 import type { WorkspaceReadiness } from "@/lib/readiness";
-import { DeliveryEvidence } from "./readiness";
-import { useRouter, useSearchParams } from "next/navigation";
+import { DeliveryEvidence, ReadinessSummary } from "./readiness";
 import type { Automation, Channel, Setup, Platform } from "@/lib/types";
-import { api, PlatformIcon } from "./shared";
+import { api } from "./shared";
 import { Icon } from "./icons";
 import Modal from "./modal";
-import { ConnectionDetails } from "./connection-dialog";
+import ChannelAvatar from "./channel-avatar";
+
 export default function Channels({
   channels,
   automations,
   setup,
   refresh,
   notify,
-  onboarding,
   readiness,
   timezone,
 }: {
@@ -24,68 +23,55 @@ export default function Channels({
   automations: Automation[];
   setup: Setup;
   refresh: () => Promise<void>;
-  notify: (s: string) => void;
+  notify: (message: string) => void;
   onboarding?: Platform;
   readiness?: WorkspaceReadiness;
   timezone: string;
 }) {
-  const router = useRouter(),
-    q = useSearchParams();
   const [error, setError] = useState(""),
-    [pages, setPages] = useState<{
-      platform: Platform;
-      pages: {
-        id: string;
-        name: string;
-        instagram?: { id: string; username?: string };
-      }[];
-    } | null>(null),
-    [selected, setSelected] = useState(""),
-    [busy, setBusy] = useState(false),
-    [disconnect, setDisconnect] = useState<Channel | null>(null),
-    [connectionAction, setConnectionAction] = useState<"remove" | "disable">(
-      "remove",
-    );
-  useEffect(() => {
-    let active = true;
-    if (q.get("choose"))
-      api<NonNullable<typeof pages>>("/api/meta/pages")
-        .then((r) => {
-          if (active) setPages(r);
-        })
-        .catch((e) => {
-          if (active) setError(e.message);
-        });
-    if (q.get("error")) setError(q.get("error")!);
-    return () => {
-      active = false;
-    };
-  }, [q]);
-  function affected(c: Channel) {
+    [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<{
+    channel: Channel;
+    action: "remove" | "disable";
+  } | null>(null);
+  function affected(channel: Channel) {
     return automations.filter(
       (a) =>
         !a.deletedAt &&
-        (a.channelId === c.id || a.published?.channelId === c.id),
-    );
+        (a.channelId === channel.id || a.published?.channelId === channel.id),
+    ).length;
   }
-  async function change(c: Channel, action: string) {
+  async function change(
+    channel: Channel,
+    action: "check" | "enable" | "disable" | "remove",
+  ) {
     setBusy(true);
     setError("");
     try {
-      await api("/api/channels", {
-        method: "POST",
-        body: JSON.stringify({ id: c.id, action }),
-      });
-      await refresh();
-      notify(
-        action === "disable"
-          ? "Channel disabled. Associated automations paused."
-          : action === "enable"
-            ? "Channel enabled. Resume automations individually."
-            : "Connection check recorded.",
+      await api(
+        action === "remove"
+          ? `/api/channels?id=${encodeURIComponent(channel.id)}`
+          : "/api/channels",
+        {
+          method: action === "remove" ? "DELETE" : "POST",
+          ...(action !== "remove"
+            ? { body: JSON.stringify({ id: channel.id, action }) }
+            : {}),
+        },
       );
-    } catch (e) {
-      setError((e as Error).message);
+      await refresh();
+      setConfirm(null);
+      notify(
+        action === "remove"
+          ? "Account disconnected. Your workspace and saved work are retained."
+          : action === "disable"
+            ? "Account disabled. Associated automations paused."
+            : action === "enable"
+              ? "Account enabled. Resume automations individually."
+              : "Connection check recorded.",
+      );
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -94,280 +80,170 @@ export default function Channels({
     <section className="module-content">
       <div className="page-heading">
         <div>
-          {onboarding && (
-            <Link className="back-link" href="/settings/channels">
-              <Icon name="back" size={16} />
-              Channels
-            </Link>
-          )}
-          <h1>
-            {onboarding
-              ? `Connect ${onboarding === "instagram" ? "Instagram" : "Facebook Messenger"}`
-              : "Channels"}
-          </h1>
-          <p>
-            {onboarding
-              ? "Authorize with Meta, select your account, then return to your workspace."
-              : "Account identity, connection checks and delivery controls."}
-          </p>
+          <h1>Account settings</h1>
+          <p>Manage the account connected to this workspace.</p>
         </div>
       </div>
       {error && (
-        <p role="alert" className="error-inline">
+        <p className="error-inline" role="alert">
           {error}
         </p>
       )}
-      <div className="readiness-note">
-        <Icon name="info" />
-        <div>
-          <strong>Workspace access and Meta access are separate</strong>
+      <ReadinessSummary readiness={readiness} timezone={timezone} />
+      {!channels.length ? (
+        <div className="panel empty-state">
+          <Icon name="channels" size={32} />
+          <h2>Account disconnected</h2>
           <p>
-            Your workspace is available. Independent Meta accounts still require
-            eligible app access or approved permissions. Live mode alone does
-            not grant approval.
+            Your workspace, contacts and automations are retained. Reconnect the
+            same account from Manage Accounts.
           </p>
-        </div>
-      </div>
-      {onboarding ? (
-        <div className="onboarding-panel">
-          <ConnectionDetails platform={onboarding} setup={setup} />
-        </div>
-      ) : (
-        <div className="channels-grid">
-          {(["instagram", "facebook"] as const).map((platform) => (
-            <article className="channel-card" key={platform}>
-              <div className="channel-card-body">
-                <div className="channel-card-title">
-                  <PlatformIcon platform={platform} size={28} />
-                  <h2>
-                    {platform === "instagram"
-                      ? "Instagram"
-                      : "Facebook Messenger"}
-                  </h2>
-                </div>
-                <p>
-                  {platform === "instagram"
-                    ? "Professional accounts linked through a Facebook Page."
-                    : "Page comment replies and initial private messages."}
-                </p>
-                {channels
-                  .filter((c) => c.platform === platform)
-                  .map((c) => (
-                    <div className="connection-record" key={c.id}>
-                      <div className="connected-account">
-                        <span className="avatar-small">{c.name[0]}</span>
-                        <div>
-                          <strong>{c.name}</strong>
-                          <small>
-                            {c.username} · Account {c.accountId}
-                          </small>
-                        </div>
-                        <span
-                          className={`status ${c.enabled === false ? "paused" : c.health === "error" ? "failed" : "draft"}`}
-                        >
-                          {c.enabled === false
-                            ? "Disabled"
-                            : c.health === "healthy"
-                              ? "Identity verified"
-                              : c.health === "error"
-                                ? "Needs attention"
-                                : "Not checked"}
-                        </span>
-                      </div>
-                      <p className="field-hint">
-                        {c.healthMessage ||
-                          "Credentials are saved. Check identity access and inspect delivery evidence below."}
-                      </p>
-                      {c.checkedAt && (
-                        <small className="muted">
-                          Identity checked {formatDate(c.checkedAt, timezone)} (
-                          {timezone})
-                        </small>
-                      )}
-                      <div className="connection-evidence">
-                        <p className="field-hint">
-                          {c.subscription
-                            ? `Webhook subscription saved ${formatDate(c.subscription.checkedAt, timezone)} (${timezone}): ${c.subscription.fields.join(", ")}. This records the authorization response, not a current provider check.`
-                            : "Webhook subscription: not recorded for this connection. Refresh permissions to record a new subscription result."}
-                        </p>
-                        <p className="field-hint">
-                          Messaging permission: not independently verified by an
-                          identity read.
-                        </p>
-                        {readiness?.channels
-                          .filter((r) => r.channelId === c.id)
-                          .map((r) => (
-                            <div key={r.channelId}>
-                              <p className="field-hint">
-                                {plural(r.contacts, "identified contact")}
-                              </p>
-                              <DeliveryEvidence
-                                evidence={r.evidence}
-                                timezone={timezone}
-                              />
-                            </div>
-                          ))}
-                      </div>
-                      <p className="field-hint">
-                        {affected(c).length} associated automation
-                        {affected(c).length === 1 ? "" : "s"}
-                      </p>
-                      <div className="row-actions">
-                        <button
-                          className="button secondary small"
-                          disabled={busy}
-                          onClick={() => change(c, "check")}
-                        >
-                          Check connection
-                        </button>
-                        <a
-                          className="button secondary small"
-                          href={`/api/meta/connect?platform=${platform}`}
-                        >
-                          Refresh permissions
-                        </a>
-                        <button
-                          className="button secondary small"
-                          disabled={busy}
-                          onClick={() =>
-                            c.enabled === false
-                              ? change(c, "enable")
-                              : (setConnectionAction("disable"),
-                                setDisconnect(c))
-                          }
-                        >
-                          {c.enabled === false ? "Enable" : "Disable"}
-                        </button>
-                        <button
-                          className="text-button danger-text"
-                          disabled={busy}
-                          onClick={() => {
-                            setConnectionAction("remove");
-                            setDisconnect(c);
-                          }}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                <Link
-                  className="button primary"
-                  href={`/settings/channels/connect/${platform}`}
-                >
-                  <Icon name="plus" size={17} />
-                  Connect{" "}
-                  {channels.some((c) => c.platform === platform)
-                    ? "another account"
-                    : platform === "instagram"
-                      ? "Instagram"
-                      : "Facebook"}
-                </Link>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
-      {pages && (
-        <Modal
-          title="Choose an authorized account"
-          subtitle="Only authorized eligible accounts appear here."
-          onClose={() => {
-            setPages(null);
-            router.replace("/settings/channels");
-          }}
-        >
-          <div className="page-options">
-            {pages.pages.map((p) => (
-              <button
-                className={`page-option ${selected === p.id ? "chosen" : ""}`}
-                aria-pressed={selected === p.id}
-                key={p.id}
-                onClick={() => setSelected(p.id)}
-              >
-                <PlatformIcon platform={pages.platform} />
-                <span>
-                  <strong>{p.name}</strong>
-                  <small>
-                    {pages.platform === "instagram"
-                      ? p.instagram?.username || p.instagram?.id
-                      : "Facebook Page"}
-                  </small>
-                </span>
-                <span className="radio-dot" />
-              </button>
-            ))}
-          </div>
-          {!pages.pages.length && (
-            <p className="info-note">
-              No eligible accounts remain. Restart authorization and grant
-              access to a Page you manage.
-            </p>
-          )}
-          {error && (
-            <p className="error-inline" role="alert">
-              {error}
-            </p>
-          )}
-          <button
-            className="button primary full"
-            disabled={!selected || busy}
-            onClick={async () => {
-              setBusy(true);
-              setError("");
-              try {
-                await api("/api/meta/pages", {
-                  method: "POST",
-                  body: JSON.stringify({ pageId: selected }),
-                });
-                await refresh();
-                setPages(null);
-                router.replace("/settings/channels?connected=1");
-                notify(
-                  "Account connected. Configure and publish an automation to start.",
-                );
-              } catch (e) {
-                setError((e as Error).message);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            {busy ? "Connecting…" : "Connect selected account"}
-          </button>
-        </Modal>
-      )}
-      {q.get("connected") && (
-        <div className="success-note" role="status">
-          Account connected. Connection is separate from a verified live message
-          delivery.{" "}
-          <Link href="/automation/new" className="text-button">
-            Create automation
-            <Icon name="arrow" size={16} />
+          <Link href="/account" className="button primary">
+            Manage Accounts
           </Link>
         </div>
+      ) : (
+        channels.map((channel) => (
+          <article
+            className="panel workspace-account-settings"
+            key={channel.id}
+          >
+            <div className="connected-account">
+              <ChannelAvatar
+                name={channel.name}
+                platform={channel.platform}
+                pictureUrl={channel.pictureUrl}
+              />
+              <div>
+                <strong>{channel.name}</strong>
+                <small>
+                  {channel.platform === "instagram"
+                    ? "Instagram"
+                    : "Facebook Messenger"}{" "}
+                  · Account {channel.accountId}
+                </small>
+              </div>
+              <span
+                className={`status ${channel.enabled === false ? "paused" : channel.health === "error" ? "failed" : "draft"}`}
+              >
+                {channel.enabled === false
+                  ? "Disabled"
+                  : channel.health === "healthy"
+                    ? "Identity verified"
+                    : channel.health === "error"
+                      ? "Needs attention"
+                      : "Not checked"}
+              </span>
+            </div>
+            <p>
+              This workspace manages this account only. Its contacts,
+              automations and delivery history stay here.
+            </p>
+            {channel.healthMessage && (
+              <p className="field-hint">{channel.healthMessage}</p>
+            )}
+            {channel.checkedAt && (
+              <small className="muted">
+                Identity checked {formatDate(channel.checkedAt, timezone)} (
+                {timezone})
+              </small>
+            )}
+            <div className="row-actions">
+              <button
+                className="button secondary small"
+                disabled={busy}
+                onClick={() => change(channel, "check")}
+              >
+                Check connection
+              </button>
+              <Link
+                className="button secondary small"
+                href={
+                  setup.authProvider === "clerk"
+                    ? `/account/new?platform=${channel.platform}&reconnect=${encodeURIComponent(channel.id)}`
+                    : `/api/meta/connect?platform=${channel.platform}`
+                }
+              >
+                Reconnect account
+              </Link>
+              <button
+                className="button secondary small"
+                disabled={busy}
+                onClick={() =>
+                  channel.enabled === false
+                    ? change(channel, "enable")
+                    : setConfirm({ channel, action: "disable" })
+                }
+              >
+                {channel.enabled === false
+                  ? "Enable account"
+                  : "Disable account"}
+              </button>
+              <button
+                className="text-button danger-text"
+                disabled={busy}
+                onClick={() => setConfirm({ channel, action: "remove" })}
+              >
+                Disconnect account
+              </button>
+            </div>
+            <div className="connection-evidence">
+              <h3>Connection and delivery</h3>
+              <p className="field-hint">
+                {channel.subscription
+                  ? `Webhook subscription recorded ${formatDate(channel.subscription.checkedAt, timezone)} (${timezone}): ${channel.subscription.fields.join(", ")}.`
+                  : "Webhook subscription not recorded. Reconnect this account to refresh it."}
+              </p>
+              <p className="field-hint">
+                {plural(affected(channel), "associated automation")}. An
+                identity check does not verify messaging permission or message
+                delivery.
+              </p>
+              {readiness?.channels
+                .filter((item) => item.channelId === channel.id)
+                .map((item) => (
+                  <div key={item.channelId}>
+                    <p className="field-hint">
+                      {plural(item.contacts, "identified contact")}
+                    </p>
+                    <DeliveryEvidence
+                      evidence={item.evidence}
+                      timezone={timezone}
+                    />
+                  </div>
+                ))}
+            </div>
+          </article>
+        ))
       )}
-      {disconnect && (
+      <p className="field-hint">
+        To manage another Page or Instagram account, open its workspace from{" "}
+        <Link className="text-button" href="/account">
+          Manage Accounts
+        </Link>
+        .
+      </p>
+      {confirm && (
         <Modal
-          title={`${connectionAction === "remove" ? "Remove" : "Disable"} ${disconnect.name}?`}
-          subtitle="Associated automations will pause and pending jobs will be cancelled."
-          onClose={() => setDisconnect(null)}
+          title={
+            confirm.action === "remove"
+              ? "Disconnect this account?"
+              : "Disable this account?"
+          }
+          onClose={() => {
+            if (!busy) setConfirm(null);
+          }}
         >
-          <p className="modal-description">
-            {connectionAction === "remove"
-              ? "This removes the locally stored credential. Contacts and retained outcomes are preserved. Revoke provider authorization separately in Meta Business Integrations if needed."
-              : "Credentials are retained. Associated published automations pause and pending deliveries stop. Enabling this channel later will not resume automations."}{" "}
-            In-flight provider requests may complete.
+          <p>
+            {confirm.channel.name}:{" "}
+            {plural(affected(confirm.channel), "associated automation")} will
+            pause and pending deliveries will stop. Your workspace and saved
+            history stay available.
           </p>
-          <h3>Affected automations</h3>
-          <ul className="affected-list">
-            {affected(disconnect).map((a) => (
-              <li key={a.id}>{a.name}</li>
-            ))}
-          </ul>
-          {!affected(disconnect).length && (
-            <p className="muted">No associated automations.</p>
-          )}
+          <p className="field-hint">
+            Enabling or reconnecting the account will not automatically resume
+            paused automations.
+          </p>
           {error && (
             <p className="error-inline" role="alert">
               {error}
@@ -376,45 +252,21 @@ export default function Channels({
           <div className="modal-buttons">
             <button
               className="button secondary"
-              onClick={() => setDisconnect(null)}
+              disabled={busy}
+              onClick={() => setConfirm(null)}
             >
               Cancel
             </button>
             <button
               className="button danger"
               disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                setError("");
-                try {
-                  if (connectionAction === "remove")
-                    await api(
-                      `/api/channels?id=${encodeURIComponent(disconnect.id)}`,
-                      { method: "DELETE" },
-                    );
-                  else
-                    await api("/api/channels", {
-                      method: "POST",
-                      body: JSON.stringify({
-                        id: disconnect.id,
-                        action: "disable",
-                      }),
-                    });
-                  await refresh();
-                  setDisconnect(null);
-                  notify(
-                    `Channel ${connectionAction === "remove" ? "removed" : "disabled"}. Associated automations are paused.`,
-                  );
-                } catch (e) {
-                  setError((e as Error).message);
-                } finally {
-                  setBusy(false);
-                }
-              }}
+              onClick={() => change(confirm.channel, confirm.action)}
             >
-              {connectionAction === "remove"
-                ? "Remove channel"
-                : "Disable channel"}
+              {busy
+                ? "Updating…"
+                : confirm.action === "remove"
+                  ? "Disconnect account"
+                  : "Disable account"}
             </button>
           </div>
         </Modal>

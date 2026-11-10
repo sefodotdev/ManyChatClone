@@ -11,7 +11,7 @@ export function safeAuthReturn(value: unknown): string {
     const url = new URL(value, "https://workspace.invalid");
     if (
       url.origin !== "https://workspace.invalid" ||
-      !/^\/(?:$|(?:automation|contacts|activity|settings)(?:\/|$))/.test(
+      !/^\/(?:$|(?:account|automation|contacts|activity|settings)(?:\/|$))/.test(
         url.pathname,
       )
     )

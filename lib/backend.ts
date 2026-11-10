@@ -41,6 +41,8 @@ export async function backend(
     };
   }
   const credentials = credential ? { credential } : {};
+  if (kind === "query" && name === "account")
+    return client.query(api.account.catalog, {});
   if (kind === "query")
     return client.query(api.api.get, { name, q, ...credentials });
   if (kind === "mutation")

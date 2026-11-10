@@ -14,9 +14,7 @@ export default function WorkspaceOnboarding({
 }) {
   const { user } = useUser(),
     { signOut } = useClerk();
-  const [mode, setMode] = useState<"create" | "claim">("create"),
-    [name, setName] = useState("My workspace"),
-    [slug, setSlug] = useState("owner"),
+  const [slug, setSlug] = useState("owner"),
     [password, setPassword] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -54,9 +52,7 @@ export default function WorkspaceOnboarding({
       </header>
       <section>
         <span className="onboarding-eyebrow">Your account is ready</span>
-        <h1>
-          {workspaces.length ? "Choose a workspace" : "Set up your workspace"}
-        </h1>
+        <h1>Link a previous workspace</h1>
         <p className="onboarding-account">
           Signed in as{" "}
           {user?.primaryEmailAddress?.emailAddress ||
@@ -81,110 +77,61 @@ export default function WorkspaceOnboarding({
             ))}
           </div>
         )}
-        <div
-          className="onboarding-choice"
-          role="group"
-          aria-label="Workspace setup"
-        >
-          <button
-            className={mode === "create" ? "selected" : ""}
-            aria-pressed={mode === "create"}
-            onClick={() => {
-              setMode("create");
-              setError("");
-            }}
-          >
-            Create a workspace
-          </button>
-          <button
-            className={mode === "claim" ? "selected" : ""}
-            aria-pressed={mode === "claim"}
-            onClick={() => {
-              setMode("claim");
-              setError("");
-            }}
-          >
-            Link existing workspace
-          </button>
-        </div>
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            submit(
-              mode === "create"
-                ? { action: "create", name }
-                : { action: "claim", slug, password },
-            );
+            submit({ action: "claim", slug, password });
           }}
         >
-          {mode === "create" ? (
-            <>
-              <h2>A place for your conversations</h2>
-              <p>
-                Keep your connected accounts, contacts and automations together.
-              </p>
-              <label htmlFor="new-workspace-name">Workspace name</label>
-              <input
-                id="new-workspace-name"
-                required
-                maxLength={100}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </>
-          ) : (
-            <>
-              <h2>Bring your existing automations</h2>
-              <p>
-                Use your previous workspace credentials once to link its data to
-                this account. Your saved automations and channel credentials
-                stay in place.
-              </p>
-              <label htmlFor="existing-workspace-slug">
-                Existing workspace name
-              </label>
-              <input
-                id="existing-workspace-slug"
-                required
-                maxLength={40}
-                autoComplete="username"
-                value={slug}
-                autoCapitalize="none"
-                onChange={(e) => setSlug(e.target.value.toLowerCase())}
-              />
-              <label htmlFor="existing-workspace-password">
-                Existing workspace password
-              </label>
-              <input
-                id="existing-workspace-password"
-                required
-                maxLength={200}
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </>
-          )}
+          <>
+            <h2>Bring your existing automations</h2>
+            <p>
+              Use your previous workspace credentials once to link its data to
+              this account. Your saved automations and channel credentials stay
+              in place.
+            </p>
+            <label htmlFor="existing-workspace-slug">
+              Existing workspace name
+            </label>
+            <input
+              id="existing-workspace-slug"
+              required
+              maxLength={40}
+              autoComplete="username"
+              value={slug}
+              autoCapitalize="none"
+              onChange={(e) => setSlug(e.target.value.toLowerCase())}
+            />
+            <label htmlFor="existing-workspace-password">
+              Existing workspace password
+            </label>
+            <input
+              id="existing-workspace-password"
+              required
+              maxLength={200}
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </>
           {error && (
             <p className="auth-error" role="alert">
               {error}
             </p>
           )}
           <button className="auth-submit" disabled={busy}>
-            {busy
-              ? "Setting up…"
-              : mode === "create"
-                ? "Create workspace"
-                : "Link workspace"}
+            {busy ? "Linking…" : "Link workspace"}
             <Icon name="arrow" size={17} />
           </button>
         </form>
         <p className="onboarding-separation">
           <Icon name="shield" size={16} />
-          Facebook sign-in identifies you. Connecting a Page for messaging is a
-          separate step inside the workspace.
+          New channels create their own workspace from New Account.
         </p>
+        <Link href="/account" className="text-button">
+          Back to Manage Accounts
+        </Link>
       </section>
     </main>
   );

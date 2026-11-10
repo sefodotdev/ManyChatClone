@@ -36,7 +36,7 @@ export const get = query({
     if (a.name === "identity") {
       const id = await user(ctx);
       return {
-        items: await workspaces(new Store(ctx), id),
+        items: clean(await workspaces(new Store(ctx), id)),
         active: await activeWorkspace(ctx),
       };
     }
@@ -130,6 +130,15 @@ export const integrationUpdate = internalMutation({
       const p = await s.get("pending", `pages:${b.key}`, ws.id);
       if (!p || p.expires <= Date.now())
         fail("Connection expired. Start again.", 410);
+      const workspace = await s.get("workspaces", ws.id);
+      if (
+        (workspace?.channel_id && workspace.channel_id !== b.channelId) ||
+        (await s.all("channels", ws.id)).some((c) => c.id !== b.channelId)
+      )
+        fail(
+          "Each workspace manages one channel. Connect another channel from your account.",
+          409,
+        );
       const old = await s.get("channels", b.channelId);
       if (old && old.workspace !== ws.id)
         fail(
@@ -139,12 +148,15 @@ export const integrationUpdate = internalMutation({
       // A one-time reservation prevents simultaneous page submissions from reusing
       // an OAuth selection. Failed external subscription requires a new connection.
       await s.remove(p);
-      const pageChannels = await s.indexed("channels", "by_page", {
-        pageId: b.pageId,
-      });
       return {
         previous: old?.data || null,
-        platforms: pageChannels.map((c) => c.data.platform),
+        subscribedFields: [
+          ...new Set(
+            (
+              await s.indexed("channels", "by_page", { pageId: b.pageId })
+            ).flatMap((row) => row.data.subscription?.fields || []),
+          ),
+        ],
       };
     }
     if (a.kind === "saveChannel") {
@@ -152,6 +164,16 @@ export const integrationUpdate = internalMutation({
         old = await s.get("channels", c.id);
       if (old && old.workspace !== ws.id)
         fail("This account is already connected to another workspace.", 409);
+      const workspace = await s.get("workspaces", ws.id);
+      if (
+        (workspace?.channel_id && workspace.channel_id !== c.id) ||
+        (await s.all("channels", ws.id)).some((row) => row.id !== c.id)
+      )
+        fail(
+          "Each workspace manages one channel. Connect another channel from your account.",
+          409,
+        );
+      await s.patch(workspace!, { channel_id: c.id });
       // Preserve a disable made while subscription was being confirmed.
       const data = { ...c, ...(old ? { enabled: old.data.enabled } : {}) };
       await s.put("channels", {

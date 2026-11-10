@@ -46,12 +46,26 @@ export default defineSchema({
     error: v.string(),
     automationId: v.string(),
     channelId: v.string(),
+    afterJob: v.optional(v.string()),
   })
+    .index("by_after", ["workspace", "afterJob"])
     .index("by_stable_id", ["id"])
     .index("by_workspace", ["workspace", "created"])
     .index("by_status_due", ["status", "due"])
     .index("by_flow", ["workspace", "automationId"])
     .index("by_channel", ["workspace", "channelId"]),
+  message_sessions: defineTable({
+    ...scoped,
+    channelId: v.string(),
+    recipientId: v.string(),
+    updated: v.number(),
+    expires: v.number(),
+    data: v.any(),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace"])
+    .index("by_recipient", ["channelId", "recipientId"])
+    .index("by_expiry", ["expires"]),
   contacts: defineTable({
     ...scoped,
     ...created,
@@ -60,11 +74,19 @@ export default defineSchema({
     author_id: v.string(),
     name: v.string(),
     subscription: v.string(),
+    fields: v.optional(v.any()),
+    messaging_id: v.optional(v.string()),
     updated: v.string(),
   })
     .index("by_stable_id", ["id"])
     .index("by_workspace", ["workspace", "updated"])
-    .index("by_person", ["workspace", "platform", "account_id", "author_id"]),
+    .index("by_person", ["workspace", "platform", "account_id", "author_id"])
+    .index("by_messaging", [
+      "workspace",
+      "platform",
+      "account_id",
+      "messaging_id",
+    ]),
   tags: defineTable({ ...scoped, name: v.string() })
     .index("by_stable_id", ["id"])
     .index("by_workspace", ["workspace", "name"]),
@@ -107,9 +129,34 @@ export default defineSchema({
     name: v.string(),
     salt: v.string(),
     password_hash: v.string(),
+    channel_id: v.optional(v.string()),
   })
     .index("by_stable_id", ["id"])
-    .index("by_slug", ["slug"]),
+    .index("by_slug", ["slug"])
+    .index("by_channel", ["channel_id"]),
+  account_pending: defineTable({
+    ...id,
+    user_id: v.string(),
+    data: v.string(),
+    expires: v.number(),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_user", ["user_id"])
+    .index("by_expiry", ["expires"]),
+  account_assets: defineTable({
+    ...id,
+    user_id: v.string(),
+    platform: v.string(),
+    account_id: v.string(),
+    pageId: v.string(),
+    data: v.any(),
+    token: v.string(),
+    updated: v.string(),
+    attempt: v.optional(v.string()),
+    attempt_expires: v.optional(v.number()),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_user", ["user_id"]),
   app_users: defineTable({
     ...id,
     ...created,

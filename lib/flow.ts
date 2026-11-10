@@ -1,8 +1,9 @@
+import { messageNodes, nodeSummary } from "./message-content";
 import { type CommentGraph, commentGraphIssue } from "./comment-graph";
 import type { Automation } from "./types";
 import { matchReason, renderMessage, type CommentEvent } from "./automation";
 // Both builders and the worker use this projection of the SAME saved definition.
-// Only executable comment-trigger and text-response nodes are represented.
+// The editor and delivery share the same saved message and connection definitions.
 export function commentFlow(a: Partial<Automation>) {
   const nodes = [
     {
@@ -36,12 +37,25 @@ export function commentFlow(a: Partial<Automation>) {
       id: "private-reply",
       kind: "dm" as const,
       label: "Initial private reply",
-      summary: a.dm || "Add a message",
+      summary: nodeSummary(messageNodes(a)[0]) || "Add a message",
       step: 2,
       x: 510,
       y: a.publicReply ? 360 : 220,
     },
   ];
+  for (const [index, message] of messageNodes(a)
+    .filter((n) => n.id !== "private-reply")
+    .entries()) {
+    nodes.push({
+      id: message.id,
+      kind: "dm",
+      label: message.name,
+      summary: nodeSummary(message),
+      step: index + 3,
+      x: 940 + Math.floor(index / 4) * 430,
+      y: 40 + (index % 4) * 320,
+    });
+  }
   for (const node of nodes) {
     const position =
       a.graph?.positions[
@@ -55,7 +69,7 @@ export function commentFlow(a: Partial<Automation>) {
   const edges: CommentGraph["edges"] =
     a.graph?.edges ||
     nodes
-      .filter((n) => n.kind !== "trigger")
+      .filter((n) => n.id === "public-response" || n.id === "private-reply")
       .map((n) => ({
         id: `comment-trigger:${n.id}`,
         source: "comment-trigger",
@@ -75,8 +89,11 @@ export function evaluateCommentFlow(
   const messages = commentFlow(a)
     .nodes.filter(
       (n) =>
-        n.kind !== "trigger" &&
-        (!a.graph || a.graph.edges.some((e) => e.target === n.id)),
+        (n.id === "public-response" || n.id === "private-reply") &&
+        (!a.graph ||
+          a.graph.edges.some(
+            (e) => e.source === "comment-trigger" && e.target === n.id,
+          )),
     )
     .map((n) => ({
       action: n.kind as "reply" | "dm",
@@ -85,6 +102,7 @@ export function evaluateCommentFlow(
         n.kind === "reply" ? reply : `${a.dm}${a.link ? `\n\n${a.link}` : ""}`,
         event.firstName,
         a.firstNameFallback,
+        event.variables,
       ),
     }));
   return { reason: null, messages };

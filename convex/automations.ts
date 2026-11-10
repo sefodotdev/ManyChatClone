@@ -26,6 +26,7 @@ export async function cancelFlow(
       await s.patch(row, { status: "cancelled", error });
 }
 export async function save(s: Store, ws: string, input: any) {
+  input = await workspaceAutomationInput(s, ws, input);
   const parsed = automationSchema.safeParse(input);
   if (!parsed.success)
     fail(
@@ -119,9 +120,36 @@ export async function save(s: Store, ws: string, input: any) {
         triggerEnabled: old!.triggerEnabled,
         updatedAt: now,
       };
+      await workspaceAutomationInput(s, ws, result);
     }
     if (intent === "publish" || intent === "resume") {
       const live = intent === "resume" ? liveAutomation(result) : result;
+      for (const node of live.messageNodes || [])
+        for (const block of node.blocks) {
+          if (
+            block.type === "messenger_list" &&
+            process.env.META_MARKETING_MESSAGES_ENABLED !== "true"
+          )
+            return reject(
+              "Messenger List requires Meta marketing-message approval. Enable META_MARKETING_MESSAGES_ENABLED on the backend after approval.",
+              409,
+            );
+          if (block.type === "dynamic") {
+            const endpoint = new URL(block.url);
+            const allowed = (process.env.DYNAMIC_CONTENT_ALLOWED_ORIGINS || "")
+              .split(",")
+              .map((x) => x.trim());
+            if (
+              !allowed.includes(endpoint.origin) ||
+              endpoint.username ||
+              endpoint.password
+            )
+              return reject(
+                "Enable the dynamic endpoint origin in DYNAMIC_CONTENT_ALLOWED_ORIGINS before publishing.",
+                409,
+              );
+          }
+        }
       const graphIssue = commentGraphIssue(live);
       if (graphIssue) return reject(graphIssue, 409);
       const c = (await s.all("channels", ws))
@@ -134,7 +162,7 @@ export async function save(s: Store, ws: string, input: any) {
         );
       if (!c)
         return reject(
-          "Connect an enabled account and select it before going live.",
+          "Reconnect or enable this workspace's account before going live.",
           409,
         );
       if (c.health === "error")
@@ -222,4 +250,35 @@ export async function save(s: Store, ws: string, input: any) {
   } catch (error) {
     throw error;
   }
+}
+
+export async function workspaceAutomationInput(
+  s: Store,
+  ws: string,
+  input: any,
+) {
+  const workspace = await s.get("workspaces", ws);
+  const channels = await s.all("channels", ws);
+  if (channels.length > 1)
+    fail(
+      "This workspace must manage a single account. Open the account's own workspace.",
+      409,
+    );
+  const channelId = workspace?.channel_id || channels[0]?.id;
+  if (!channelId) {
+    if (input?.channelId)
+      fail("This account is not connected to the current workspace.", 409);
+    return input;
+  }
+  const platform = channelId.split(":")[0];
+  // Historical imported IDs may not include a platform prefix.
+  const actualPlatform = channels[0]?.data.platform || platform;
+  if (input?.channelId && input.channelId !== channelId)
+    fail(
+      "Automations use this workspace's account. Open another workspace to use a different account.",
+      409,
+    );
+  if (input?.platform && input.platform !== actualPlatform)
+    fail("This automation must use the workspace's channel.", 409);
+  return { ...input, channelId, platform: actualPlatform };
 }

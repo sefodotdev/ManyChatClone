@@ -8,6 +8,7 @@ import { Store } from "../convex/store";
 import { MetaError } from "../lib/meta";
 
 const modules = {
+  "../convex/account.ts": () => import("../convex/account"),
   "../convex/_generated/api.js": () => import("../convex/_generated/api"),
   "../convex/api.ts": () => import("../convex/api"),
   "../convex/integrations.ts": () => import("../convex/integrations"),
@@ -95,6 +96,7 @@ beforeEach(() => {
   vi.stubEnv("AUTH_PROVIDER", "clerk");
   vi.stubEnv("DELIVERY_MODE", "disabled");
   vi.stubEnv("APP_ENVIRONMENT", "test");
+  vi.stubEnv("ALLOW_DEVELOPMENT_DELIVERY", "false");
   vi.stubEnv("TOKEN_ENCRYPTION_KEY", "a".repeat(64));
   vi.stubEnv("META_API_VERSION", "v27.0");
   vi.stubEnv("META_APP_SECRET", "fixture-secret");
@@ -179,7 +181,7 @@ describe("workspace authorization and data parity", () => {
   it("isolates lists, detail, writes, tags, and operations by authenticated membership", async () => {
     await create();
     await create(bob(), "Bob");
-    const draft = await save(rule);
+    const draft = await save({ ...rule, channelId: "" });
     expect(await bob().query(api.api.get, { name: "automations" })).toEqual([]);
     await expect(
       bob().query(api.api.get, { name: "automations", q: { id: draft.id } }),
@@ -219,6 +221,83 @@ describe("workspace authorization and data parity", () => {
     expect(detail.metrics.uniqueContacts).toBe(1);
     expect((await get("contacts")).items[0].subscription).toBe("unknown");
   });
+  it("binds drafts and templates to the workspace account when selection is omitted", async () => {
+    await seed();
+    const draft = await save({
+      ...rule,
+      platform: undefined,
+      channelId: undefined,
+    });
+    expect(draft.channelId).toBe(channel.id);
+    expect(draft.platform).toBe("instagram");
+    const { templates } = await import("../lib/templates");
+    const installed = await alice().mutation(api.api.update, {
+      name: "templates",
+      method: "POST",
+      body: {
+        templateId: templates[0].id,
+        name: "Bound recipe",
+        keyword: "LINK",
+        link: "https://example.com",
+      },
+    });
+    expect(installed.automation.channelId).toBe(channel.id);
+    expect(installed.automation.platform).toBe("instagram");
+    await expect(
+      save({ ...rule, channelId: "facebook:another" }),
+    ).rejects.toThrow(/workspace's account/);
+    await expect(save({ ...rule, platform: "facebook" })).rejects.toThrow(
+      /workspace's channel/,
+    );
+  });
+  it("defaults Facebook drafts and published revisions to the Facebook workspace", async () => {
+    const workspace = await create();
+    await t.run(async (ctx) =>
+      new Store(ctx).put("channels", {
+        id: "facebook:777",
+        workspace: workspace.id,
+        pageId: "777",
+        token: encrypt("fixture-token"),
+        data: {
+          ...channel,
+          id: "facebook:777",
+          platform: "facebook",
+          accountId: "777",
+          pageId: "777",
+        },
+      }),
+    );
+    const draft = await save({
+      ...rule,
+      platform: undefined,
+      channelId: undefined,
+    });
+    expect(draft.platform).toBe("facebook");
+    expect(draft.channelId).toBe("facebook:777");
+    const published = await save({ ...draft, intent: "publish" });
+    expect(published.published.channelId).toBe("facebook:777");
+    expect(published.published.platform).toBe("facebook");
+  });
+  it("cannot restore a historical revision that changes the workspace account", async () => {
+    const { w, draft } = await seed();
+    await t.run(async (ctx) =>
+      new Store(ctx).insert("revisions", {
+        id: "wrong-account-revision",
+        workspace: w.id,
+        automation_id: draft.id,
+        data: { ...draft, channelId: "facebook:foreign", platform: "facebook" },
+        created: new Date().toISOString(),
+      }),
+    );
+    await expect(
+      save({
+        ...draft,
+        intent: "revision",
+        revisionId: "wrong-account-revision",
+      }),
+    ).rejects.toThrow(/workspace's account/);
+    expect((await get("automations"))[0].channelId).toBe(channel.id);
+  });
   it("publishes new revisions while old jobs retain their original revision", async () => {
     const { published } = await seed();
     await t.mutation(internal.delivery.ingest, { events: [event()] });
@@ -239,8 +318,10 @@ describe("workspace authorization and data parity", () => {
   });
   it("rejects overlapping publications and missing connections", async () => {
     await create();
-    const a = await save(rule);
-    await expect(save({ ...a, intent: "publish" })).rejects.toThrow(/Connect/);
+    const a = await save({ ...rule, channelId: "" });
+    await expect(save({ ...a, intent: "publish" })).rejects.toThrow(
+      /Reconnect/,
+    );
     await t.run(async (ctx) =>
       new Store(ctx).put("channels", {
         id: channel.id,
@@ -339,6 +420,63 @@ describe("workspace authorization and data parity", () => {
 });
 
 describe("safe scheduled delivery", () => {
+  it("development live mode alone cannot dispatch messages", async () => {
+    await seed();
+    vi.stubEnv("DELIVERY_MODE", "live");
+    vi.stubEnv("APP_ENVIRONMENT", "development");
+    const job = await oneClaim();
+    await t.action(internal.send.deliver, {
+      id: job.id,
+      attempt: job.attempts,
+    });
+    expect((await jobs()).find((j) => j.id === job.id)?.status).toBe("review");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("explicit development opt-in dispatches once and reports its actual mode", async () => {
+    await seed();
+    vi.stubEnv("DELIVERY_MODE", "live");
+    vi.stubEnv("APP_ENVIRONMENT", "development");
+    vi.stubEnv("ALLOW_DEVELOPMENT_DELIVERY", "true");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ message_id: "development-provider-id" }),
+      ),
+    );
+    const job = await oneClaim();
+    await t.action(internal.send.deliver, {
+      id: job.id,
+      attempt: job.attempts,
+    });
+    await t.action(internal.send.deliver, {
+      id: job.id,
+      attempt: job.attempts,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect((await jobs()).find((j) => j.id === job.id)?.status).toBe("sent");
+    expect((await get("readiness")).delivery).toEqual({
+      enabled: true,
+      environment: "development",
+      developmentTesting: true,
+    });
+  });
+  it("enabling development delivery never replays an earlier blocked attempt", async () => {
+    await seed();
+    const job = await oneClaim();
+    await t.action(internal.send.deliver, {
+      id: job.id,
+      attempt: job.attempts,
+    });
+    vi.stubEnv("DELIVERY_MODE", "live");
+    vi.stubEnv("APP_ENVIRONMENT", "development");
+    vi.stubEnv("ALLOW_DEVELOPMENT_DELIVERY", "true");
+    await t.action(internal.send.deliver, {
+      id: job.id,
+      attempt: job.attempts,
+    });
+    expect((await jobs()).find((j) => j.id === job.id)?.status).toBe("review");
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it("ignores self-comments, old events, disabled accounts and nonmatches", async () => {
     await seed();
     await t.mutation(internal.delivery.ingest, {
@@ -532,6 +670,386 @@ describe("safe scheduled delivery", () => {
   });
 });
 
+describe("account channels and one-channel workspaces", () => {
+  const asset = (platform = "facebook", accountId = "111", pageId = "111") => ({
+    platform,
+    accountId,
+    pageId,
+    name: platform === "instagram" ? "studio_ig" : "Studio Page",
+    username: "studio",
+    pictureUrl: "https://images.example.test/profile.jpg",
+    token: encrypt("private-page-token"),
+  });
+  const authorize = async (items = [asset()]) =>
+    alice().mutation(internal.account.change, {
+      kind: "saveAssets",
+      body: { items },
+    });
+  const connectAccount = (assetId = "alice:facebook:111") =>
+    alice().action(api.integrations.execute, {
+      name: "account.connect",
+      body: { assetId },
+    });
+  function provider() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+        expect(String(input)).toContain("/111/subscribed_apps");
+        expect(init?.method).toBe("POST");
+        expect(JSON.parse(String(init?.body)).subscribed_fields).toContain(
+          "feed",
+        );
+        expect(JSON.parse(String(init?.body)).subscribed_fields).not.toContain(
+          "comments",
+        );
+        return Response.json({ success: true });
+      }),
+    );
+  }
+  it("can authorize and browse accounts before any workspace exists, with no credentials exposed", async () => {
+    await authorize([asset(), asset("instagram", "222")]);
+    expect(
+      await alice().query(api.api.get, { name: "activeWorkspace" }),
+    ).toBeNull();
+    const catalog = await alice().query(api.account.catalog, {});
+    expect(catalog.items).toHaveLength(2);
+    expect(catalog.items.every((item: any) => !item.connected)).toBe(true);
+    expect(catalog.items[0].pictureUrl).toMatch(/^https:/);
+    expect(JSON.stringify(catalog)).not.toMatch(/token|cipher|private-page/);
+    expect((await bob().query(api.account.catalog, {})).items).toEqual([]);
+    await expect(t.query(api.account.catalog, {})).rejects.toThrow(/Sign in/);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("exchanges account OAuth into photographed platform candidates without creating a workspace", async () => {
+    vi.stubEnv("META_APP_ID", "fixture-app");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL | RequestInfo) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/oauth/access_token"))
+          return Response.json({ access_token: "private-user-token" });
+        if (url.pathname.endsWith("/debug_token"))
+          return Response.json({
+            data: {
+              app_id: "fixture-app",
+              is_valid: true,
+              scopes: ["business_management", "pages_show_list"],
+            },
+          });
+        expect(url.pathname).toMatch(/me\/accounts$/);
+        return Response.json({
+          data: [
+            {
+              id: "111",
+              name: "Studio Page",
+              access_token: "private-page-token",
+              picture: {
+                data: { url: "https://images.example.test/facebook.jpg" },
+              },
+              instagram_business_account: {
+                id: "222",
+                username: "studio_ig",
+                profile_picture_url:
+                  "https://images.example.test/instagram.jpg",
+              },
+            },
+          ],
+        });
+      }),
+    );
+    const { state } = await alice().action(api.integrations.execute, {
+      name: "account.oauth.start",
+      body: { platform: "instagram" },
+    });
+    const result = await alice().action(api.integrations.execute, {
+      name: "account.oauth.exchange",
+      body: { state, code: "one-time-code" },
+    });
+    expect(result).toEqual({ count: 2, platform: "instagram", warnings: [] });
+    const catalog = await alice().query(api.account.catalog, {});
+    expect(catalog.items.map((item: any) => item.pictureUrl)).toEqual([
+      "https://images.example.test/facebook.jpg",
+      "https://images.example.test/instagram.jpg",
+    ]);
+    expect(JSON.stringify(catalog)).not.toMatch(/private-user|private-page/);
+    expect(
+      await t.run((ctx) => ctx.db.query("workspaces").collect()),
+    ).toHaveLength(0);
+    expect(await jobs()).toHaveLength(0);
+  });
+  it("creates a separate workspace for each platform and keeps automations isolated", async () => {
+    await authorize([asset(), asset("instagram", "222")]);
+    provider();
+    const facebook = await connectAccount();
+    const draft = await save({
+      ...rule,
+      platform: "facebook",
+      channelId: "facebook:111",
+    });
+    const instagram = await connectAccount("alice:instagram:222");
+    expect(instagram.workspace.id).not.toBe(facebook.workspace.id);
+    expect(instagram.workspace.name).toBe("studio_ig");
+    expect((await get("channels")).map((c: any) => c.id)).toEqual([
+      "instagram:222",
+    ]);
+    expect(await get("automations")).toEqual([]);
+    expect(
+      (await alice().query(api.account.catalog, {})).items.filter(
+        (i: any) => i.connected,
+      ),
+    ).toHaveLength(2);
+    const second = (fetch as any).mock.calls[1];
+    expect(JSON.parse(second[1].body).subscribed_fields).toEqual([
+      "feed",
+      "messages",
+      "messaging_postbacks",
+      "messaging_optins",
+    ]);
+    await alice().mutation(api.api.update, {
+      name: "workspaces",
+      method: "POST",
+      body: { action: "switch", id: facebook.workspace.id },
+    });
+    expect((await get("automations"))[0].id).toBe(draft.id);
+    expect((await get("channels"))[0].id).toBe("facebook:111");
+    expect(await jobs()).toHaveLength(0);
+  });
+  it("installs Instagram through its linked Page before Facebook is connected", async () => {
+    await authorize([asset(), asset("instagram", "222")]);
+    provider();
+    const instagram = await connectAccount("alice:instagram:222");
+    expect(instagram.channel.accountId).toBe("222");
+    expect(instagram.channel.pageId).toBe("111");
+    expect(instagram.channel.subscription.fields).toEqual(["feed"]);
+    const facebook = await connectAccount();
+    expect(facebook.workspace.id).not.toBe(instagram.workspace.id);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(await jobs()).toHaveLength(0);
+  });
+  it("uses valid Page fields for legacy Instagram selection too", async () => {
+    await create();
+    const { key } = await alice().mutation(internal.api.integrationUpdate, {
+      kind: "savePages",
+      body: {
+        data: encrypt(
+          JSON.stringify({
+            platform: "instagram",
+            pages: [
+              {
+                id: "111",
+                name: "Studio Page",
+                token: "private-page-token",
+                instagram: { id: "222", username: "studio_ig" },
+              },
+            ],
+          }),
+        ),
+      },
+    });
+    provider();
+    await alice().action(api.integrations.execute, {
+      name: "oauth.select",
+      body: { key, pageId: "111" },
+    });
+    const [connected] = await get("channels");
+    expect(connected.id).toBe("instagram:222");
+    expect(connected.pageId).toBe("111");
+    expect(connected.subscription.fields).toEqual(["feed"]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await jobs()).toHaveLength(0);
+  });
+  it("failed subscription creates no workspace and releases the reservation for a deliberate retry", async () => {
+    await authorize();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ success: false })),
+    );
+    await expect(connectAccount()).rejects.toThrow(/did not confirm/);
+    expect(
+      await t.run((ctx) => ctx.db.query("workspaces").collect()),
+    ).toHaveLength(0);
+    expect(
+      await t.run((ctx) => ctx.db.query("channels").collect()),
+    ).toHaveLength(0);
+    provider();
+    await connectAccount();
+    expect(
+      await t.run((ctx) => ctx.db.query("workspaces").collect()),
+    ).toHaveLength(1);
+  });
+  it("reconnects to the original workspace, preserving disabled state and saved history", async () => {
+    await authorize();
+    provider();
+    const first = await connectAccount();
+    const draft = await save({
+      ...rule,
+      platform: "facebook",
+      channelId: "facebook:111",
+    });
+    await alice().mutation(api.api.update, {
+      name: "channels",
+      method: "POST",
+      body: { id: "facebook:111", action: "disable" },
+    });
+    const again = await connectAccount();
+    expect(again.workspace.id).toBe(first.workspace.id);
+    expect(again.channel.enabled).toBe(false);
+    await alice().mutation(api.api.update, {
+      name: "channels",
+      method: "DELETE",
+      body: {},
+      q: { id: "facebook:111" },
+    });
+    const restored = await connectAccount();
+    expect(restored.workspace.id).toBe(first.workspace.id);
+    expect((await get("automations"))[0].id).toBe(draft.id);
+    expect(
+      await t.run((ctx) => ctx.db.query("workspaces").collect()),
+    ).toHaveLength(1);
+  });
+  it("rejects a different second channel through both legacy connection mutations", async () => {
+    await authorize();
+    provider();
+    await connectAccount();
+    await expect(
+      alice().mutation(internal.api.integrationUpdate, {
+        kind: "saveChannel",
+        body: {
+          channel: { ...channel, id: "instagram:another" },
+          token: encrypt("secret"),
+        },
+      }),
+    ).rejects.toThrow(/one channel/);
+    const { key } = await alice().mutation(internal.api.integrationUpdate, {
+      kind: "savePages",
+      body: { data: encrypt("{}") },
+    });
+    await expect(
+      alice().mutation(internal.api.integrationUpdate, {
+        kind: "reservePages",
+        body: { key, channelId: "instagram:another", pageId: "111" },
+      }),
+    ).rejects.toThrow(/one channel/);
+    expect(await get("channels")).toHaveLength(1);
+  });
+  it("prevents foreign-account connects and checks membership again after external I/O", async () => {
+    await authorize();
+    provider();
+    const first = await connectAccount();
+    await expect(
+      bob().action(api.integrations.execute, {
+        name: "account.connect",
+        body: { assetId: "alice:facebook:111" },
+      }),
+    ).rejects.toThrow(/Authorize/);
+    const reserved = await alice().mutation(internal.account.change, {
+      kind: "reserve",
+      body: { assetId: "alice:facebook:111" },
+    });
+    await t.run(async (ctx) => {
+      const member = await new Store(ctx).get(
+        "workspace_memberships",
+        `alice:${first.workspace.id}`,
+      );
+      await ctx.db.delete(member!._id);
+    });
+    await expect(
+      alice().mutation(internal.account.change, {
+        kind: "finish",
+        body: {
+          assetId: reserved.id,
+          attempt: reserved.attempt,
+          fields: ["feed"],
+        },
+      }),
+    ).rejects.toThrow(/another account/);
+    expect(
+      await t.run((ctx) => ctx.db.query("workspaces").collect()),
+    ).toHaveLength(1);
+  });
+  it("serializes connections for the same provider Page and fences replayed completion", async () => {
+    await authorize([asset(), asset("instagram", "222")]);
+    const reserved = await alice().mutation(internal.account.change, {
+      kind: "reserve",
+      body: { assetId: "alice:facebook:111" },
+    });
+    await expect(
+      alice().mutation(internal.account.change, {
+        kind: "reserve",
+        body: { assetId: "alice:instagram:222" },
+      }),
+    ).rejects.toThrow(/being connected/);
+    const body = {
+      assetId: reserved.id,
+      attempt: reserved.attempt,
+      fields: ["feed"],
+    };
+    await alice().mutation(internal.account.change, { kind: "finish", body });
+    await expect(
+      alice().mutation(internal.account.change, { kind: "finish", body }),
+    ).rejects.toThrow(/changed/);
+    expect(
+      await t.run((ctx) => ctx.db.query("workspaces").collect()),
+    ).toHaveLength(1);
+  });
+  it("keeps account OAuth state user-bound, expiring, and single-use without a workspace", async () => {
+    const { state } = await alice().action(api.integrations.execute, {
+      name: "account.oauth.start",
+      body: { platform: "instagram" },
+    });
+    await expect(
+      bob().mutation(internal.account.change, {
+        kind: "consumeState",
+        body: { state },
+      }),
+    ).rejects.toThrow(/expired/);
+    expect(
+      await alice().mutation(internal.account.change, {
+        kind: "consumeState",
+        body: { state },
+      }),
+    ).toEqual({ platform: "instagram" });
+    await expect(
+      alice().mutation(internal.account.change, {
+        kind: "consumeState",
+        body: { state },
+      }),
+    ).rejects.toThrow(/expired/);
+    const later = await alice().action(api.integrations.execute, {
+      name: "account.oauth.start",
+      body: {},
+    });
+    vi.setSystemTime(Date.now() + 600001);
+    await expect(
+      alice().mutation(internal.account.change, {
+        kind: "consumeState",
+        body: { state: later.state },
+      }),
+    ).rejects.toThrow(/expired/);
+  });
+  it("pins account reconnection to an owned workspace through OAuth", async () => {
+    await authorize();
+    provider();
+    await connectAccount();
+    const { state } = await alice().action(api.integrations.execute, {
+      name: "account.oauth.start",
+      body: { platform: "facebook", reconnectId: "facebook:111" },
+    });
+    expect(
+      await alice().mutation(internal.account.change, {
+        kind: "consumeState",
+        body: { state },
+      }),
+    ).toEqual({ platform: "facebook", reconnectId: "facebook:111" });
+    await expect(
+      bob().action(api.integrations.execute, {
+        name: "account.oauth.start",
+        body: { platform: "facebook", reconnectId: "facebook:111" },
+      }),
+    ).rejects.toThrow(/another account/);
+  });
+});
+
 describe("webhook, OAuth and reversible import", () => {
   it("verifies raw webhook signatures in Convex before ingestion", async () => {
     await seed();
@@ -585,6 +1103,85 @@ describe("webhook, OAuth and reversible import", () => {
     expect(text).not.toContain("token");
     expect(text).not.toContain(encrypt("fixture-token"));
   });
+  it("OAuth returns recovered identities and warnings only to the authorizing workspace", async () => {
+    await create();
+    await create(bob(), "Bob");
+    vi.stubEnv("META_APP_ID", "fixture-app");
+    const methods: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+        const url = new URL(String(input));
+        methods.push(init?.method || "GET");
+        if (url.pathname.endsWith("/oauth/access_token"))
+          return Response.json({ access_token: "user-credential" });
+        if (url.pathname.endsWith("/debug_token"))
+          return Response.json({
+            data: {
+              app_id: "fixture-app",
+              is_valid: true,
+              scopes: ["pages_show_list"],
+              granular_scopes: [
+                { scope: "pages_show_list", target_ids: ["777", "888"] },
+              ],
+            },
+          });
+        if (url.pathname.endsWith("/me/accounts"))
+          return Response.json({
+            data: [
+              {
+                id: "777",
+                name: "Without Instagram",
+                access_token: "page-credential-777",
+              },
+            ],
+          });
+        if (url.pathname.endsWith("/888"))
+          return Response.json({
+            id: "888",
+            name: "Recovered",
+            access_token: "page-credential-888",
+            instagram_business_account: {
+              id: "999",
+              username: "recovered_brand",
+            },
+          });
+        throw new Error("Unexpected provider request");
+      }),
+    );
+    const { state } = await alice().action(api.integrations.execute, {
+      name: "oauth.start",
+      body: { platform: "instagram" },
+    });
+    const { key } = await alice().action(api.integrations.execute, {
+      name: "oauth.exchange",
+      body: { state, code: "one-time-code" },
+    });
+    const result = await alice().action(api.integrations.execute, {
+      name: "oauth.pages",
+      body: { key },
+    });
+    expect(result.pages).toEqual([
+      {
+        id: "888",
+        name: "Recovered",
+        instagram: { id: "999", username: "recovered_brand" },
+      },
+    ]);
+    expect(result.warnings.join(" ")).toMatch(/business access/);
+    expect(result.warnings.join(" ")).toMatch(/1 of your accessible/);
+    expect(JSON.stringify(result)).not.toMatch(
+      /credential|ciphertext|one-time-code/,
+    );
+    await expect(
+      bob().action(api.integrations.execute, {
+        name: "oauth.pages",
+        body: { key },
+      }),
+    ).rejects.toThrow(/expired/);
+    expect(methods.every((method) => method === "GET")).toBe(true);
+    expect(await jobs()).toHaveLength(0);
+  });
   it("blocks imports by default and resumes identical batches without replay", async () => {
     const row = {
       id: "job-import",
@@ -618,5 +1215,332 @@ describe("webhook, OAuth and reversible import", () => {
       t.mutation(internal.migration.importBatch, { ...a, digest: "changed" }),
     ).rejects.toThrow(/digest changed/);
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("interactive message delivery", () => {
+  async function interactive() {
+    const { w, draft } = await seed();
+    const body = {
+      ...draft,
+      publicReply: "",
+      replyVariants: [],
+      link: "",
+      dm: "Hi {{first_name}}",
+      messageNodes: [
+        {
+          id: "private-reply",
+          name: "Welcome",
+          blocks: [
+            {
+              id: "intro",
+              type: "text",
+              text: "Hi {{first_name}}",
+              buttons: [],
+            },
+          ],
+          quickReplies: [],
+        },
+        {
+          id: "question",
+          name: "Email",
+          blocks: [
+            {
+              id: "email",
+              type: "collection",
+              prompt: "Your email?",
+              field: "email",
+              retry: "Please enter a valid email.",
+            },
+          ],
+          quickReplies: [],
+        },
+        {
+          id: "thanks",
+          name: "Thanks",
+          blocks: [
+            {
+              id: "thanks-text",
+              type: "text",
+              text: "Thank you {{email}}",
+              buttons: [{ id: "more", title: "More", action: "node", url: "" }],
+            },
+          ],
+          quickReplies: [],
+        },
+        {
+          id: "media",
+          name: "Media",
+          blocks: [
+            { id: "wait", type: "delay", seconds: 5 },
+            {
+              id: "image",
+              type: "image",
+              url: "https://example.com/image.png",
+              name: "Guide",
+            },
+            { id: "pause", type: "delay", seconds: 3 },
+            { id: "final", type: "text", text: "All done", buttons: [] },
+          ],
+          quickReplies: [],
+        },
+      ],
+      graph: {
+        version: 1,
+        positions: {},
+        edges: [
+          { id: "root", source: "comment-trigger", target: "private-reply" },
+          {
+            id: "response",
+            source: "private-reply",
+            sourceHandle: "response",
+            target: "question",
+          },
+          {
+            id: "answer",
+            source: "question",
+            sourceHandle: "next",
+            target: "thanks",
+          },
+          {
+            id: "more",
+            source: "thanks",
+            sourceHandle: "more",
+            target: "media",
+          },
+        ],
+      },
+    };
+    const published = await save({ ...body, intent: "publish" });
+    await t.mutation(internal.delivery.ingest, {
+      events: [{ ...event(), firstName: "Jules" }],
+    });
+    const first = (await jobs()).find((j) => j.data.action === "dm")!;
+    return { w, published, first };
+  }
+  async function sent(id: string, recipientId?: string) {
+    await t.run(async (ctx) => {
+      const s = new Store(ctx),
+        row = await s.get("jobs", id);
+      await s.patch(row!, { status: "processing", attempts: 1 });
+    });
+    await t.mutation(internal.delivery.finish, {
+      id,
+      attempt: 1,
+      outcome: "sent",
+      error: "",
+      providerId: `provider:${id}`,
+      ...(recipientId ? { recipientId } : {}),
+    });
+  }
+  const incoming = (
+    id: string,
+    text: string,
+    payload?: string,
+    senderId = "recipient",
+  ) =>
+    t.mutation(internal.delivery.interact, {
+      events: [
+        {
+          id,
+          text,
+          ...(payload ? { payload } : {}),
+          senderId,
+          accountId: "123",
+          platform: "instagram",
+          timestamp: Date.now(),
+        },
+      ],
+    });
+  it("waits for a confirmed recipient, captures an answer and follows only the selected published branch", async () => {
+    const { first, published } = await interactive();
+    expect(first.data.message).toEqual({ text: "Hi Jules" });
+    await incoming("early", "Hi");
+    expect(await jobs()).toHaveLength(1);
+    await sent(first.id, "recipient");
+    await incoming("foreign", "Hi", undefined, "attacker");
+    expect(await jobs()).toHaveLength(1);
+    await incoming("reply", "Hello");
+    const question = (await jobs()).find((j) => j.data.nodeId === "question")!;
+    expect(question.data.recipientId).toBe("recipient");
+    expect(question.data.message).toEqual({ text: "Your email?" });
+    await sent(question.id);
+    await incoming("invalid", "not an email");
+    expect((await jobs()).find((j) => j.id.endsWith(":retry"))!.data.text).toBe(
+      "Please enter a valid email.",
+    );
+    await incoming("answer", "jules@example.com");
+    await incoming("answer", "jules@example.com");
+    const thanks = (await jobs()).filter((j) => j.data.nodeId === "thanks");
+    expect(thanks).toHaveLength(1);
+    expect(thanks[0].data.message.attachment.payload.text).toBe(
+      "Thank you jules@example.com",
+    );
+    expect((await get("contacts")).items[0].fields.email).toBe(
+      "jules@example.com",
+    );
+    expect((await get("contacts")).items[0].subscription).toBe("unknown");
+    expect(
+      (await jobs()).filter((j) => j.data.nodeId === "media"),
+    ).toHaveLength(0);
+    // Draft edits cannot change the session's published snapshot.
+    const edited = structuredClone(published);
+    edited.messageNodes[3].blocks[1].url = "https://example.com/edited.png";
+    await save({ ...edited, intent: "save" });
+    await sent(thanks[0].id);
+    const payload =
+      thanks[0].data.message.attachment.payload.buttons[0].payload;
+    await incoming("forged", "More", payload, "attacker");
+    expect(
+      (await jobs()).filter((j) => j.data.nodeId === "media"),
+    ).toHaveLength(0);
+    const time = Date.now();
+    await incoming("click", "More", payload);
+    await incoming("click", "More", payload);
+    const media = (await jobs()).filter((j) => j.data.nodeId === "media");
+    expect(media).toHaveLength(2);
+    expect(media[0].data.message.attachment.payload.url).toBe(
+      "https://example.com/image.png",
+    );
+    expect(media[0].due).toBeGreaterThanOrEqual(time + 5000);
+    expect(media[0].due).toBeLessThanOrEqual(Date.now() + 5100);
+    expect(media[1].data.afterJob).toBe(media[0].id);
+    await sent(media[0].id);
+    const final = (await jobs()).find((j) => j.id === media[1].id)!;
+    expect(final.due).toBeGreaterThanOrEqual(Date.now() + 2900);
+    expect(final.due).toBeLessThanOrEqual(Date.now() + 3100);
+  });
+  it("stops continuations when paused, outside the response window, or after uncertain content", async () => {
+    const { first, published } = await interactive();
+    await sent(first.id, "recipient");
+    await save({ ...published, intent: "pause" });
+    await incoming("paused", "Hello");
+    expect(await jobs()).toHaveLength(1);
+    await save({ ...published, intent: "resume" });
+    await t.mutation(internal.delivery.interact, {
+      events: [
+        {
+          id: "old",
+          text: "Hello",
+          senderId: "recipient",
+          accountId: "123",
+          platform: "instagram",
+          timestamp: Date.now() - 25 * 3600000,
+        },
+      ],
+    });
+    expect(await jobs()).toHaveLength(1);
+    await incoming("reply", "Hello");
+    const question = (await jobs()).find((j) => j.data.nodeId === "question")!;
+    await t.run(async (ctx) => {
+      const s = new Store(ctx),
+        row = await s.get("jobs", question.id);
+      await s.patch(row!, { status: "processing", attempts: 1 });
+    });
+    await t.mutation(internal.delivery.finish, {
+      id: question.id,
+      attempt: 1,
+      outcome: "review",
+      error: "Unknown outcome",
+    });
+    await incoming("answer", "jules@example.com");
+    expect(
+      (await jobs()).filter((j) => j.data.nodeId === "thanks"),
+    ).toHaveLength(0);
+  });
+  it("requires explicit activation for dynamic endpoints and Messenger List, and stores only verified consent", async () => {
+    const { w, published, first } = await interactive();
+    const dynamic = structuredClone(published);
+    dynamic.messageNodes[3].blocks = [
+      {
+        id: "dynamic",
+        type: "dynamic",
+        url: "https://content.example.com/offer",
+      },
+    ];
+    await expect(save({ ...dynamic, intent: "publish" })).rejects.toThrow(
+      /DYNAMIC_CONTENT_ALLOWED_ORIGINS/,
+    );
+    vi.stubEnv(
+      "DYNAMIC_CONTENT_ALLOWED_ORIGINS",
+      "https://content.example.com",
+    );
+    await expect(
+      save({ ...dynamic, intent: "publish" }),
+    ).resolves.toMatchObject({ status: "active" });
+    await sent(first.id, "recipient");
+    const before = (await get("contacts")).items[0];
+    expect(before.subscription).toBe("unknown");
+    await t.mutation(internal.delivery.interact, {
+      events: [
+        {
+          id: "optin",
+          accountId: "123",
+          platform: "instagram",
+          senderId: "recipient",
+          text: "",
+          timestamp: Date.now(),
+          optinStatus: "subscribed",
+        },
+      ],
+    });
+    expect((await get("contacts")).items[0].subscription).toBe("subscribed");
+    await t.mutation(internal.delivery.interact, {
+      events: [
+        {
+          id: "stop",
+          accountId: "123",
+          platform: "instagram",
+          senderId: "recipient",
+          text: "",
+          timestamp: Date.now(),
+          optinStatus: "unsubscribed",
+        },
+      ],
+    });
+    expect((await get("contacts")).items[0].fields.subscription_status).toBe(
+      "unsubscribed",
+    );
+    expect((await get("contacts")).items[0].fields.subscribed).toMatch(
+      /^\d{4}-\d{2}-\d{2}T/,
+    );
+    // A separate connected Facebook account is required for its consent widget.
+    await t.run(async (ctx) => {
+      const s = new Store(ctx);
+      await s.remove(await s.get("channels", channel.id));
+      await s.put("channels", {
+        id: "facebook:123",
+        workspace: w.id,
+        pageId: "123",
+        data: {
+          ...channel,
+          id: "facebook:123",
+          platform: "facebook",
+          pageId: "123",
+        },
+        token: encrypt("fixture-token"),
+      });
+    });
+    const widget = {
+      ...dynamic,
+      platform: "facebook",
+      channelId: "facebook:123",
+    };
+    widget.messageNodes[3].blocks = [
+      {
+        id: "subscribe",
+        type: "messenger_list",
+        title: "Get updates",
+        imageUrl: "https://example.com/image.png",
+        timezone: "UTC",
+      },
+    ];
+    await expect(save({ ...widget, intent: "publish" })).rejects.toThrow(
+      /META_MARKETING_MESSAGES_ENABLED/,
+    );
+    vi.stubEnv("META_MARKETING_MESSAGES_ENABLED", "true");
+    await expect(save({ ...widget, intent: "publish" })).resolves.toMatchObject(
+      { status: "active" },
+    );
   });
 });

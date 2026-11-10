@@ -6,15 +6,15 @@ export const channelCapabilities = {
     initialPrivateText: true,
     firstNameFromComment: false,
     commentLikes: false,
-    interactiveContinuation: false,
+    interactiveContinuation: true,
   },
   facebook: {
     label: "Facebook Messenger",
     publicReplyEdge: "comments",
     initialPrivateText: true,
-    firstNameFromComment: false,
+    firstNameFromComment: true,
     commentLikes: false,
-    interactiveContinuation: false,
+    interactiveContinuation: true,
   },
 } as const;
 // Capabilities describe this implementation, not everything the provider supports.
@@ -24,6 +24,8 @@ export function deliveryRequest(job: {
   commentId: string;
   action: "reply" | "dm";
   text: string;
+  recipientId?: string;
+  message?: Record<string, unknown>;
 }) {
   const adapter = channelCapabilities[job.platform];
   if (job.action === "reply")
@@ -34,8 +36,19 @@ export function deliveryRequest(job: {
   return {
     path: `${job.accountId}/messages`,
     body: {
-      recipient: { comment_id: job.commentId },
-      message: { text: job.text },
+      recipient: job.recipientId
+        ? { id: job.recipientId }
+        : { comment_id: job.commentId },
+      ...(job.platform === "facebook" && job.recipientId
+        ? { messaging_type: "RESPONSE" }
+        : {}),
+      ...((
+        job.message?.attachment as
+          { payload?: { template_type?: string } } | undefined
+      )?.payload?.template_type === "notification_messages"
+        ? { page: job.accountId }
+        : {}),
+      message: job.message || { text: job.text },
     },
   };
 }

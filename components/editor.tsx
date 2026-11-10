@@ -1,18 +1,22 @@
 "use client";
 import { formatDate, outcomeLabel } from "@/lib/format";
-import { useCallback, useEffect, useRef, useState, useReducer } from "react";
-import type {
-  Automation,
-  Channel,
-  Media,
-  Platform,
-  FlowMetrics,
-} from "@/lib/types";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useReducer,
+  useMemo,
+} from "react";
+import Link from "next/link";
+import type { Automation, Channel, Media, FlowMetrics } from "@/lib/types";
 import { automationSchema, renderMessage } from "@/lib/automation";
 import { api, PlatformIcon } from "./shared";
 import { Icon } from "./icons";
 import Modal from "./modal";
 import FlowCanvas from "./flow-canvas";
+import NodeInspector, { useMobileNodeEditor } from "./node-inspector";
 import {
   draftContent,
   draftHistoryReducer,
@@ -26,13 +30,19 @@ const emptyKeywordDraft: KeywordDraft = { value: "", editing: null, error: "" };
 type Revision = { id: string; created: string; data: Automation };
 import { commentDraft } from "@/lib/templates";
 import { publicationIssues } from "@/lib/publication";
+import { bindWorkspaceChannel } from "@/lib/workspace-channel";
+import ChannelAvatar from "./channel-avatar";
+import MessageComposer from "./message-composer";
+import VariableTextarea from "./variable-textarea";
+import { messageNodes, nodeSummary, nodeButtons } from "@/lib/message-content";
+import { addMessage, removeMessage } from "@/lib/message-editing";
+import ConversationPreview from "./conversation-preview";
 export const newAutomation = commentDraft;
 export default function Editor({
   initial,
   channels,
   onSave,
   onBack,
-  onConnect,
   onDirty,
   draftStorageKey,
   timezone,
@@ -47,28 +57,34 @@ export default function Editor({
     revisionId?: string,
   ) => Promise<Automation>;
   onBack: () => void;
-  onConnect: (p: Platform) => void;
   onDirty: (dirty: boolean) => void;
   draftStorageKey: string;
   timezone: string;
   initialHistory?: DraftHistory | null;
   onHistoryChange?: (history: DraftHistory) => void;
 }) {
+  const mobile = useMobileNodeEditor();
+  const workspaceChannel = channels.length === 1 ? channels[0] : undefined;
+  const initialDocument = bindWorkspaceChannel(
+    { ...newAutomation, ...initial },
+    workspaceChannel,
+  );
   const [documentHistory, dispatch] = useReducer(
     draftHistoryReducer,
     initialHistory || {
-      present: { ...newAutomation, ...initial },
+      present: initialDocument,
       past: [],
       future: [],
     },
   );
-  const form = documentHistory.present;
+  const form = useMemo(
+    () => bindWorkspaceChannel(documentHistory.present, workspaceChannel),
+    [documentHistory.present, workspaceChannel],
+  );
   useEffect(() => {
     onHistoryChange?.(documentHistory);
   }, [documentHistory, onHistoryChange]);
-  const savedContent = useRef(
-    JSON.stringify(draftContent({ ...newAutomation, ...initial })),
-  );
+  const savedContent = useRef(JSON.stringify(draftContent(initialDocument)));
   const setForm = (
     value:
       Partial<Automation> | ((a: Partial<Automation>) => Partial<Automation>),
@@ -76,6 +92,7 @@ export default function Editor({
   const [builderView, setBuilderView] = useState<"flow" | "basic">("flow"),
     [step, setStep] = useState(0),
     [inspectorOpen, setInspectorOpen] = useState(true),
+    [inspectorRequested, setInspectorRequested] = useState(false),
     [previewOpen, setPreviewOpen] = useState(false),
     [publishReview, setPublishReview] = useState(false),
     [previewSource, setPreviewSource] = useState<"draft" | "published">(
@@ -95,7 +112,7 @@ export default function Editor({
     [after, setAfter] = useState<string | null>(null),
     [loadingPosts, setLoadingPosts] = useState(false),
     [postError, setPostError] = useState(""),
-    [specific, setSpecific] = useState(!!initial.postId),
+    [specific, setSpecific] = useState(!!initialDocument.postId),
     [comment, setComment] = useState("Please send the LINK"),
     [testPost, setTestPost] = useState(initial.postId || ""),
     [nested, setNested] = useState(false),
@@ -106,6 +123,7 @@ export default function Editor({
     [metrics, setMetrics] = useState<FlowMetrics | null>(null),
     [published, setPublished] = useState(false),
     [revisionPreview, setRevisionPreview] = useState<Revision | null>(null);
+  const inspectorVisible = inspectorOpen && (!mobile || inspectorRequested);
   const dirty =
     documentDirty ||
     Object.values(keywordDrafts).some(
@@ -268,6 +286,7 @@ export default function Editor({
   }, [travel]);
   const selectNode = useCallback((selected: number) => {
     setStep(selected);
+    setInspectorRequested(true);
     setInspectorOpen(true);
   }, []);
   const deselectNode = useCallback(() => setInspectorOpen(false), []);
@@ -348,7 +367,11 @@ export default function Editor({
     <div className="editor node-editor">
       <header className="editor-header">
         <div className="editor-identity">
-          <button className="back-link" onClick={onBack}>
+          <button
+            className="back-link"
+            onClick={onBack}
+            aria-label="My automations"
+          >
             <Icon name="back" size={16} />
             My automations
           </button>
@@ -371,42 +394,75 @@ export default function Editor({
           </small>
         </div>
         <div className="editor-header-actions">
-          <button
-            className="button secondary small"
-            onClick={() => {
-              setPreviewSource(published ? "published" : "draft");
-              setResult(null);
-              setPreviewOpen(true);
-            }}
-          >
-            <Icon name="play" size={15} />
-            Preview
-          </button>
-          {metrics && (
+          <div className="editor-tools" role="group" aria-label="Editor tools">
             <button
-              className="icon-button"
-              aria-label="View automation results"
-              onClick={() => setResultsOpen(true)}
+              className="button secondary small"
+              onClick={() => {
+                setPreviewSource(published ? "published" : "draft");
+                setResult(null);
+                setPreviewOpen(true);
+              }}
             >
-              <Icon name="activity" size={18} />
+              <Icon name="play" size={15} />
+              Preview
             </button>
-          )}
-          <button
-            className="button secondary small"
-            disabled={controlsLocked || !documentHistory.past.length}
-            title="Undo (Ctrl/Cmd+Z outside text fields)"
-            onClick={() => travel("undo")}
-          >
-            Undo
-          </button>
-          <button
-            className="button secondary small"
-            disabled={controlsLocked || !documentHistory.future.length}
-            title="Redo (Ctrl/Cmd+Shift+Z)"
-            onClick={() => travel("redo")}
-          >
-            Redo
-          </button>
+            {metrics && (
+              <button
+                className="icon-button"
+                aria-label="View automation results"
+                onClick={() => setResultsOpen(true)}
+              >
+                <Icon name="activity" size={18} />
+              </button>
+            )}
+            <div
+              className="editor-history-controls"
+              role="group"
+              aria-label="Edit history"
+            >
+              <button
+                className="button secondary small"
+                disabled={controlsLocked || !documentHistory.past.length}
+                aria-label="Undo"
+                title="Undo (Ctrl/Cmd+Z outside text fields)"
+                onClick={() => travel("undo")}
+              >
+                <Icon name="undo" size={18} />
+                <span className="action-label">Undo</span>
+              </button>
+              <button
+                className="button secondary small"
+                disabled={controlsLocked || !documentHistory.future.length}
+                aria-label="Redo"
+                title="Redo (Ctrl/Cmd+Shift+Z)"
+                onClick={() => travel("redo")}
+              >
+                <Icon name="redo" size={18} />
+                <span className="action-label">Redo</span>
+              </button>
+            </div>
+            {form.id && (
+              <button
+                className="icon-button"
+                aria-label="Version history"
+                onClick={async () => {
+                  try {
+                    setHistory(
+                      (
+                        await api<{ revisions: Revision[] }>(
+                          `/api/automations?id=${form.id}`,
+                        )
+                      ).revisions,
+                    );
+                  } catch (e) {
+                    setError((e as Error).message);
+                  }
+                }}
+              >
+                <Icon name="clock" />
+              </button>
+            )}
+          </div>
           <span className="save-state" role="status">
             {saving
               ? "Saving…"
@@ -416,76 +472,61 @@ export default function Editor({
                   : "Unsaved changes"
                 : "Saved"}
           </span>
-          {form.published && (
+          <div
+            className="editor-publication-actions"
+            role="group"
+            aria-label="Save and publish"
+          >
             <button
               className="button secondary small"
-              disabled={saving}
-              onClick={() => setPublished(!published)}
+              disabled={controlsLocked}
+              onClick={() => save("save")}
             >
-              {published ? "Edit draft" : "View published"}
+              Save draft
             </button>
-          )}
-          {form.id && (
             <button
-              className="icon-button"
-              aria-label="Version history"
-              onClick={async () => {
-                try {
-                  setHistory(
-                    (
-                      await api<{ revisions: Revision[] }>(
-                        `/api/automations?id=${form.id}`,
-                      )
-                    ).revisions,
-                  );
-                } catch (e) {
-                  setError((e as Error).message);
-                }
+              className="button primary small"
+              disabled={controlsLocked}
+              onClick={() => {
+                setError("");
+                setPublishReview(true);
               }}
             >
-              <Icon name="clock" />
+              Publish{form.published ? " changes" : ""}
             </button>
-          )}
-          <button
-            className="button secondary small"
-            disabled={controlsLocked}
-            onClick={() => save("save")}
-          >
-            Save draft
-          </button>
-          <button
-            className="button primary small"
-            disabled={controlsLocked}
-            onClick={() => {
-              setError("");
-              setPublishReview(true);
-            }}
-          >
-            Publish{form.published ? " changes" : ""}
-          </button>
-          {form.status === "paused" && form.published && (
-            <button
-              className="button secondary small"
-              disabled={saving || dirty}
-              title="Resume the saved published revision"
-              onClick={() => save("resume")}
-            >
-              Resume published
-            </button>
-          )}
-          {form.status === "active" && (
-            <button
-              className="button secondary small"
-              disabled={saving || dirty}
-              title={
-                dirty ? "Save or discard changes before pausing" : undefined
-              }
-              onClick={() => save("pause")}
-            >
-              <Icon name="pause" size={15} />
-              Pause
-            </button>
-          )}
+            {form.published && (
+              <button
+                className="button secondary small"
+                disabled={saving}
+                onClick={() => setPublished(!published)}
+              >
+                {published ? "Edit draft" : "View published"}
+              </button>
+            )}
+            {form.status === "paused" && form.published && (
+              <button
+                className="button secondary small"
+                disabled={saving || dirty}
+                title="Resume the saved published revision"
+                onClick={() => save("resume")}
+              >
+                Resume published
+              </button>
+            )}
+            {form.status === "active" && (
+              <button
+                className="button secondary small"
+                disabled={saving || dirty}
+                title={
+                  dirty ? "Save or discard changes before pausing" : undefined
+                }
+                onClick={() => save("pause")}
+              >
+                <Icon name="pause" size={15} />
+                Pause
+              </button>
+            )}
+          </div>
         </div>
       </header>
       {error && (
@@ -500,6 +541,7 @@ export default function Editor({
             aria-pressed={builderView === "basic"}
             onClick={() => {
               setBuilderView("basic");
+              setInspectorRequested(false);
               setInspectorOpen(true);
             }}
           >
@@ -508,7 +550,10 @@ export default function Editor({
           <button
             className="button secondary small"
             aria-pressed={builderView === "flow"}
-            onClick={() => setBuilderView("flow")}
+            onClick={() => {
+              setBuilderView("flow");
+              setInspectorRequested(false);
+            }}
           >
             Flow builder
           </button>
@@ -520,7 +565,7 @@ export default function Editor({
         </span>
       </div>
       <div
-        className={`node-builder-layout ${inspectorOpen ? "has-inspector" : ""} ${builderView === "basic" ? "basic-builder-layout" : ""}`}
+        className={`node-builder-layout ${inspectorVisible ? "has-inspector" : ""} ${builderView === "basic" ? "basic-builder-layout" : ""}`}
       >
         {builderView === "basic" ? (
           <section
@@ -559,10 +604,27 @@ export default function Editor({
                   {index === 1
                     ? (published ? form.published || form : form).publicReply ||
                       "No public response configured"
-                    : (published ? form.published || form : form).dm}
+                    : nodeSummary(
+                        messageNodes(
+                          published ? form.published || form : form,
+                        )[0],
+                      )}
                 </span>
               </button>
             ))}
+            {messageNodes(published ? form.published || form : form)
+              .filter((n) => n.id !== "private-reply")
+              .map((n, i) => (
+                <button
+                  key={n.id}
+                  className={`basic-step ${step === i + 3 ? "selected" : ""}`}
+                  onClick={() => selectNode(i + 3)}
+                >
+                  <Icon name="send" />
+                  <strong>{n.name}</strong>
+                  <span>{nodeSummary(n)}</span>
+                </button>
+              ))}
             <p className="field-hint">
               Public and private responses start independently from a matching
               comment. Layout and connections are shared with Flow builder.
@@ -578,11 +640,19 @@ export default function Editor({
           <FlowCanvas
             a={published ? form.published || form : form}
             channels={channels}
-            step={inspectorOpen ? step : null}
             readOnly={published || saving}
             onSelect={selectNode}
             onDeselect={deselectNode}
             onGraphChange={changeGraph}
+            onAddMessage={(source, handle) => {
+              const { patch, step } = addMessage(form, source, handle);
+              update(patch);
+              selectNode(step);
+            }}
+            onRemoveMessage={(id) => {
+              update(removeMessage(form, id));
+              deselectNode();
+            }}
             onAddPublic={() => {
               const reply =
                 "Thanks for your comment. Please check your message requests.";
@@ -596,19 +666,47 @@ export default function Editor({
                 update({
                   publicReply: reply,
                   replyVariants: [reply],
-                  graph: { ...form.graph, positions },
+                  graph: {
+                    ...form.graph,
+                    positions,
+                    edges: [
+                      ...form.graph.edges.filter(
+                        (edge) => edge.target !== "public-response",
+                      ),
+                      {
+                        id: "comment-trigger:public-response",
+                        source: "comment-trigger",
+                        target: "public-response",
+                      },
+                    ],
+                  },
                 });
               } else setVariants([reply]);
               selectNode(1);
             }}
             onRemovePublic={() => {
-              setVariants([]);
-              selectNode(0);
+              const graph = commentFlow(form);
+              update({
+                publicReply: "",
+                replyVariants: [],
+                graph: {
+                  version: 1,
+                  positions: Object.fromEntries(
+                    graph.nodes
+                      .filter((node) => node.id !== "public-response")
+                      .map((node) => [node.id, { x: node.x, y: node.y }]),
+                  ),
+                  edges: graph.edges.filter(
+                    (edge) => edge.target !== "public-response",
+                  ),
+                },
+              });
+              deselectNode();
             }}
           />
         )}
-        {inspectorOpen && (
-          <aside className="node-inspector" aria-label="Selected node settings">
+        {inspectorVisible && (
+          <NodeInspector fullScreen={mobile} onClose={deselectNode}>
             <div className="inspector-topbar">
               <span>
                 <Icon
@@ -617,7 +715,13 @@ export default function Editor({
                   }
                   size={18}
                 />
-                {published ? "Published step" : "Edit step"}
+                {mobile
+                  ? step < 2
+                    ? ["Comment trigger", "Public response"][step]
+                    : messageNodes(form)[step - 2]?.name || "Private reply"
+                  : published
+                    ? "Published step"
+                    : "Edit step"}
               </span>
               <button
                 className="icon-button"
@@ -650,19 +754,17 @@ export default function Editor({
                         : "Private message"}
                   </span>
                   <h1>
-                    {
-                      ["Comment trigger", "Public response", "Private reply"][
-                        step
-                      ]
-                    }
+                    {step < 2
+                      ? ["Comment trigger", "Public response"][step]
+                      : messageNodes(form)[step - 2]?.name || "Private reply"}
                   </h1>
                   <p>
                     {
                       [
-                        "Choose an account, publication and matching rules.",
+                        "Choose posts and matching rules for this workspace's account.",
                         "An optional response under the matching comment.",
-                        "Plain text and an optional link. Follow-up messaging is not enabled.",
-                      ][step]
+                        "Add content, buttons and personalized contact fields.",
+                      ][Math.min(step, 2)]
                     }
                   </p>
                 </div>
@@ -695,7 +797,7 @@ export default function Editor({
                     )}
                   </label>
                 )}
-                {step !== 0 && (
+                {step === 1 && (
                   <div className="inspector-connection">
                     <Icon name="link" size={16} />
                     <span>
@@ -740,67 +842,37 @@ export default function Editor({
                 <fieldset disabled={saving} className="editor-fields">
                   {step === 0 && (
                     <>
-                      <label className="field-label" htmlFor="platform">
-                        Channel
-                      </label>
-                      <select
-                        id="platform"
-                        value={platform}
-                        onChange={(e) => {
-                          update({
-                            platform: e.target.value as Platform,
-                            channelId: "",
-                            postId: "",
-                          });
-                          setSpecific(false);
-                        }}
-                      >
-                        <option value="instagram">Instagram</option>
-                        <option value="facebook">Facebook Messenger</option>
-                      </select>
-                      <label className="field-label" htmlFor="account">
-                        Connected account
-                      </label>
-                      <select
-                        id="account"
-                        value={form.channelId || ""}
-                        onChange={(e) =>
-                          update({ channelId: e.target.value, postId: "" })
-                        }
-                      >
-                        <option value="">Select an account</option>
-                        {channels
-                          .filter((c) => c.platform === platform)
-                          .map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name}
-                              {c.enabled === false ? " · Disabled" : ""}
-                              {c.health === "error" ? " · Needs attention" : ""}
-                            </option>
-                          ))}
-                      </select>
-                      <button
-                        className="text-button"
-                        onClick={() => onConnect(platform)}
-                      >
-                        <Icon name="plus" size={16} />
-                        Connect or refresh account
-                      </button>
+                      <p className="field-label">Workspace account</p>
                       {channel && (
                         <div
                           className={`info-note ${channel.health === "error" ? "error-inline" : ""}`}
                         >
-                          <PlatformIcon platform={platform} />
+                          <ChannelAvatar
+                            name={channel.name}
+                            platform={channel.platform}
+                            pictureUrl={channel.pictureUrl}
+                            compact
+                          />
                           <p>
                             <strong>{channel.name}</strong>
                             <br />
                             {channel.enabled === false
-                              ? "This account is disabled. Enable it in channel settings."
+                              ? "This account is disabled. Enable it in Settings → Account."
                               : channel.healthMessage ||
-                                "Connection saved. Permission health and real delivery are not verified."}
+                                "All automations in this workspace use this account."}
                           </p>
                         </div>
                       )}
+                      {!channel && (
+                        <p className="error-inline">
+                          This workspace's account is disconnected. Reconnect it
+                          before publishing.
+                        </p>
+                      )}
+                      <Link className="text-button" href="/settings/channels">
+                        Manage this account
+                        <Icon name="right" size={15} />
+                      </Link>
                       <label className="field-label" htmlFor="scope">
                         Publication scope
                       </label>
@@ -1042,20 +1114,16 @@ export default function Editor({
                       {form.publicReply !== "" &&
                         variants.map((text, i) => (
                           <div key={i} className="variant-editor">
-                            <label
-                              className="field-label"
-                              htmlFor={`reply-${i}`}
-                            >
-                              Reply variant {i + 1}
-                            </label>
-                            <textarea
+                            <VariableTextarea
+                              disabled={saving}
                               id={`reply-${i}`}
+                              label={`Reply variant ${i + 1}`}
                               rows={3}
                               maxLength={1000}
                               value={text}
-                              onChange={(e) => {
+                              onChange={(value) => {
                                 const items = [...variants];
-                                items[i] = e.target.value;
+                                items[i] = value;
                                 update({
                                   replyVariants: items,
                                   publicReply: items[0] || " ",
@@ -1113,85 +1181,35 @@ export default function Editor({
                       </div>
                     </>
                   )}
-                  {step === 2 && (
-                    <>
-                      <label className="field-label" htmlFor="dm">
-                        Private reply text
-                      </label>
-                      <textarea
-                        id="dm"
-                        rows={7}
-                        maxLength={900}
-                        value={form.dm || ""}
-                        onChange={(e) => update({ dm: e.target.value })}
-                      />
-                      <div className="row-actions">
-                        <small className="muted">
-                          {form.dm?.length || 0}/900
-                        </small>
-                        <button
-                          className="text-button"
-                          onClick={() =>
-                            update({ dm: `${form.dm || ""}{{first_name}}` })
-                          }
-                        >
-                          Insert first name
-                        </button>
-                      </div>
-                      <label className="field-label" htmlFor="fallback">
-                        First-name fallback
-                      </label>
-                      <input
-                        id="fallback"
-                        maxLength={60}
-                        value={form.firstNameFallback ?? "there"}
-                        onChange={(e) =>
-                          update({ firstNameFallback: e.target.value })
-                        }
-                      />
-                      <p className="field-hint">
-                        Used when the contact’s verified first name is
-                        unavailable.
-                      </p>
-                      <label className="field-label" htmlFor="link">
-                        Link (optional)
-                      </label>
-                      <input
-                        id="link"
-                        type="url"
-                        maxLength={1000}
-                        value={form.link || ""}
-                        onChange={(e) => update({ link: e.target.value })}
-                      />
-                      <p className="field-hint">
-                        Appears below your message as a plain-text link.
-                      </p>
-                      <div className="info-note">
-                        <Icon name="shield" />
-                        <p>
-                          One initial private reply per matching comment. A
-                          comment does not open permission for broadcast or
-                          follow-up messages. Uncertain sends require review.
-                        </p>
-                      </div>
-                    </>
+                  {step >= 2 && (
+                    <MessageComposer
+                      disabled={saving}
+                      a={form}
+                      nodeId={
+                        messageNodes(form)[step - 2]?.id || "private-reply"
+                      }
+                      onChange={update}
+                      onSelect={selectNode}
+                    />
                   )}
                 </fieldset>
-                <div className="inspector-footer">
-                  <button
-                    className="button primary full"
-                    onClick={() => setInspectorOpen(false)}
-                  >
-                    Done
-                    <Icon name="check" size={16} />
-                  </button>
-                  <small>
-                    Changes are kept in your draft. Publish when ready.
-                  </small>
-                </div>
               </section>
             )}
-          </aside>
+            <div className="inspector-footer">
+              <button
+                className="button primary full"
+                onClick={() => setInspectorOpen(false)}
+              >
+                Done
+                <Icon name="check" size={16} />
+              </button>
+              <small>
+                {published
+                  ? "Published content is read-only."
+                  : "Changes are kept in your draft. Publish when ready."}
+              </small>
+            </div>
+          </NodeInspector>
         )}
       </div>
       {publishReview && (
@@ -1204,7 +1222,7 @@ export default function Editor({
         >
           <p>
             <strong>{form.name}</strong> ·{" "}
-            {channel?.name || "No account selected"} ·{" "}
+            {channel?.name || "Workspace account disconnected"} ·{" "}
             {form.postId ? `Post ${form.postId}` : "All posts"}
           </p>
           <p>
@@ -1300,22 +1318,15 @@ export default function Editor({
               <PlatformIcon
                 platform={previewDocument.platform || "instagram"}
               />
-              <strong>{previewChannel?.name || "Select an account"}</strong>
+              <strong>
+                {previewChannel?.name || "Workspace account disconnected"}
+              </strong>
               <small>Initial private reply</small>
-              <div className="message-bubble">
-                {renderMessage(
-                  previewDocument.dm || "",
-                  testName,
-                  previewDocument.firstNameFallback,
-                )}
-                {previewDocument.link && (
-                  <>
-                    <br />
-                    <br />
-                    {previewDocument.link}
-                  </>
-                )}
-              </div>
+              <ConversationPreview
+                a={previewDocument}
+                firstName={testName}
+                comment={comment}
+              />
               {previewDocument.publicReply && (
                 <div className="public-preview">
                   <small>
@@ -1415,7 +1426,7 @@ export default function Editor({
                     !previewChannel
                       ? "No connected account selected."
                       : previewChannel.enabled === false
-                        ? "Selected channel is disabled."
+                        ? "This workspace's account is disabled."
                         : evaluateCommentFlow(
                             { ...parsed.data, status: "active" } as Automation,
                             {
@@ -1587,12 +1598,24 @@ function Definition({ a }: { a: Partial<Automation> }) {
             )
           : "Off"}
       </dd>
-      <dt>Private reply</dt>
-      <dd>
-        {a.dm}
-        <br />
-        {a.link}
-      </dd>
+      {messageNodes(a).map((n) => (
+        <Fragment key={n.id}>
+          <dt>{n.name}</dt>
+          <dd style={{ whiteSpace: "pre-wrap" }}>
+            {nodeSummary(n)}
+            {nodeButtons(n).map((b) => (
+              <p key={b.id}>
+                Button: {b.title} —{" "}
+                {b.action === "url"
+                  ? b.url
+                  : a.graph?.edges.find(
+                      (e) => e.source === n.id && e.sourceHandle === b.id,
+                    )?.target || "Choose next step"}
+              </p>
+            ))}
+          </dd>
+        </Fragment>
+      ))}
     </dl>
   );
 }

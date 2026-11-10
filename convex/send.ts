@@ -3,6 +3,8 @@ import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { graph, MetaError, redactProviderError } from "../lib/meta";
+import { loadDynamicContent } from "../lib/dynamic-content";
+import { contentMessage } from "../lib/message-content";
 import { decrypt } from "../lib/security";
 import { deliveryRequest } from "../lib/capabilities";
 
@@ -15,13 +17,40 @@ export const deliver = internalAction({
       dispatched = false;
     let outcome: "sent" | "failed" | "review" | "pending" = "failed",
       error = "",
-      providerId: string | undefined;
+      providerId: string | undefined,
+      recipientId: string | undefined;
     try {
       token = decrypt(prepared.token);
+      if (prepared.data.dynamicUrl) {
+        const block = await loadDynamicContent(
+          prepared.data.dynamicUrl,
+          prepared.data.variables,
+        );
+        block.id = prepared.data.contentBlockId;
+        const message = contentMessage(
+          block,
+          prepared.data.contentNode,
+          prepared.data.sessionId,
+          prepared.data.variables,
+          prepared.data.fallback,
+        );
+        await ctx.runMutation(internal.delivery.freezeDynamic, {
+          id: a.id,
+          attempt: a.attempt,
+          message,
+        });
+        prepared.data.message = message;
+      }
       const req = deliveryRequest(prepared.data);
       dispatched = true;
-      const result = await graph(req.path, token, "POST", req.body);
-      const id = result?.message_id || result?.id;
+      const result = await graph<{
+        message_id?: string;
+        id?: string;
+        recipient_id?: string;
+        recipient?: { id?: string; message_id?: string };
+      }>(req.path, token, "POST", req.body);
+      const id =
+        result?.message_id || result?.id || result?.recipient?.message_id;
       if (typeof id !== "string" || !id) {
         outcome = "review";
         error =
@@ -29,6 +58,10 @@ export const deliver = internalAction({
       } else {
         outcome = "sent";
         providerId = id;
+        if (typeof result?.recipient_id === "string")
+          recipientId = result.recipient_id;
+        else if (typeof result?.recipient?.id === "string")
+          recipientId = result.recipient.id;
       }
     } catch (e) {
       outcome =
@@ -49,6 +82,7 @@ export const deliver = internalAction({
       outcome,
       error,
       ...(providerId ? { providerId } : {}),
+      ...(recipientId ? { recipientId } : {}),
     });
   },
 });

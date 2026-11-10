@@ -1,12 +1,13 @@
 "use client";
 import { formatDate } from "@/lib/format";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import type { Contact } from "@/lib/types";
 import { api, PlatformIcon } from "./shared";
 import { Icon } from "./icons";
 import Modal from "./modal";
+import { messageVariables } from "@/lib/message-variables";
 type Tag = { id: string; name: string; usage: number };
 export default function Contacts({
   id,
@@ -200,7 +201,7 @@ export default function Contacts({
               key={search}
               defaultValue={search}
               maxLength={100}
-              placeholder="Search name or channel ID"
+              placeholder="Search contacts"
               aria-label="Search contacts"
             />
             <button className="text-button">Search</button>
@@ -317,6 +318,21 @@ export default function Contacts({
             </dd>
             <dt>First observed</dt>
             <dd>{date(detail.createdAt)}</dd>
+          </dl>
+          <h3>Contact fields</h3>
+          <dl className="detail-grid">
+            {messageVariables.map((v) => (
+              <Fragment key={v.key}>
+                <dt>{v.label}</dt>
+                <dd>
+                  {v.key === "contact_id"
+                    ? detail.id
+                    : v.key === "subscription_status"
+                      ? detail.subscription
+                      : detail.fields?.[v.key] || "Not collected"}
+                </dd>
+              </Fragment>
+            ))}
           </dl>
           <h3>Tags</h3>
           <div className="tag-controls">

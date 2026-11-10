@@ -104,6 +104,31 @@ try {
     "Content-Type": "application/json",
     Origin: origin,
   };
+  assert.equal(
+    (await fetch(`${origin}/api/account/channels`, { headers })).status,
+    401,
+    "Legacy workspace credentials must not grant account-level access",
+  );
+  assert.equal(
+    (
+      await fetch(`${origin}/api/account/channels`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ assetId: "foreign" }),
+      })
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await fetch(`${origin}/api/account/channels`, {
+        method: "POST",
+        headers: { ...headers, Origin: "https://untrusted.invalid" },
+        body: JSON.stringify({ assetId: "foreign" }),
+      })
+    ).status,
+    403,
+  );
   assert.deepEqual(
     await (await fetch(`${origin}/api/automations`, { headers })).json(),
     [],

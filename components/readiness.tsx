@@ -40,6 +40,18 @@ export function ReadinessSummary({
       <div>
         {readiness ? (
           <>
+            <p>
+              <strong>
+                {readiness.delivery.enabled
+                  ? readiness.delivery.developmentTesting
+                    ? "Live testing enabled"
+                    : "Live delivery enabled"
+                  : "Live delivery disabled"}
+              </strong>
+              {readiness.delivery.enabled
+                ? " · Published automations can send real replies."
+                : " · No messages will be sent until delivery is enabled."}
+            </p>
             <DeliveryEvidence
               evidence={readiness.evidence}
               timezone={timezone}

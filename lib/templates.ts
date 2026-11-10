@@ -28,7 +28,7 @@ export const templates = [
     dm: "Hi {{first_name}}, here is the link you requested.",
     publicReply: "",
     prerequisites:
-      "A destination URL. Select an eligible channel and post before publishing. Links are plain text; click tracking and buttons are unavailable.",
+      "A destination URL. Uses this workspace's account; choose the posts that should trigger it before publishing. Links are plain text; click tracking and buttons are unavailable.",
   },
   {
     id: "guide",
@@ -56,7 +56,7 @@ export const templates = [
     dm: "Hi {{first_name}}, thanks for your comment.",
     publicReply: "Thanks for your comment. Please check your message requests.",
     prerequisites:
-      "Select an eligible channel and post before publication. Exclusions, duplicate suppression and overlap protection still apply.",
+      "Uses this workspace's account. Choose its posts before publication. Exclusions, duplicate suppression and overlap protection still apply.",
   },
 ] as const;
 export function recipeDraft(

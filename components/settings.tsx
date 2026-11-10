@@ -12,7 +12,7 @@ export function SettingsNav({ tab }: { tab: string }) {
       <h2>Settings</h2>
       {[
         { id: "general", label: "General" },
-        { id: "channels", label: "Channels" },
+        { id: "channels", label: "Account" },
         { id: "templates", label: "Installed templates" },
         { id: "logs", label: "Logs" },
         { id: "access", label: "Workspace access" },
@@ -148,7 +148,7 @@ export function WorkspaceAccess({
       <div className="page-heading">
         <div>
           <h1>Workspace access</h1>
-          <p>Access model and service readiness for this testing release.</p>
+          <p>This workspace's access and delivery status.</p>
         </div>
       </div>
       <ReadinessSummary readiness={readiness} timezone={timezone} />
@@ -164,8 +164,8 @@ export function WorkspaceAccess({
               <>
                 Email verification code or Facebook through Clerk. This
                 workspace is linked to your personal account.{" "}
-                <Link href="/onboarding">Switch or link a workspace</Link>. Team
-                invitations are not available yet.
+                <Link href="/account">Manage Accounts</Link> to open another
+                workspace. Team invitations are not available yet.
               </>
             ) : (
               <>

@@ -31,9 +31,7 @@ export default function Home({
       <div className="page-heading">
         <div>
           <h1>Welcome to {data.setup.workspaceName}</h1>
-          <p>
-            Connect an account and turn matching comments into conversations.
-          </p>
+          <p>Automate comments and messages for this workspace's account.</p>
         </div>
         <Link className="button primary" href="/automation/new">
           <Icon name="plus" size={17} />
@@ -76,18 +74,18 @@ export default function Home({
           <li>
             <Icon name="success" />
             <span>
-              Workspace created
-              <small>Your data is isolated from other testers.</small>
+              Account workspace
+              <small>Contacts and automations stay with this account.</small>
             </span>
           </li>
           <li>
             <Icon name={data.channels.length ? "success" : "channels"} />
             <span>
-              Connect a channel
+              Workspace account
               <small>
                 {data.channels.length
-                  ? `${plural(data.channels.length, "saved connection")}. Check identity and subscription status in Channels.`
-                  : "Authorize with Meta and select an account."}
+                  ? `${data.channels[0].name}. Manage its connection in Settings → Account.`
+                  : "Reconnect the account to this workspace from Manage Accounts."}
               </small>
             </span>
           </li>
@@ -131,7 +129,7 @@ export default function Home({
       <div className="home-columns">
         <section className="panel">
           <div className="section-heading">
-            <h2>Connected channels</h2>
+            <h2>Workspace account</h2>
             <Link className="text-button" href="/settings/channels">
               Manage
               <Icon name="arrow" size={15} />
@@ -157,9 +155,9 @@ export default function Home({
           ) : (
             <div className="empty-state compact">
               <Icon name="channels" size={28} />
-              <p>No channels connected.</p>
-              <Link href="/settings/channels" className="text-button">
-                Connect a channel
+              <p>This workspace's account is disconnected.</p>
+              <Link href="/account" className="text-button">
+                Manage Accounts
               </Link>
             </div>
           )}

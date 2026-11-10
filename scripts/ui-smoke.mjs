@@ -85,6 +85,20 @@ try {
   const page = await context.newPage(),
     pageErrors = [];
   page.on("pageerror", (e) => pageErrors.push(e.message));
+  const nodeIds = {
+    "Comment trigger": "comment-trigger",
+    "Public response": "public-response",
+    "Private reply": "private-reply",
+  };
+  const editNode = async (title) => {
+    await page
+      .locator(`.react-flow__node[data-id="${nodeIds[title]}"] .node-card`)
+      .click();
+    await page
+      .getByRole("button", { name: `Edit ${title}`, exact: true })
+      .click();
+  };
+
   page.setDefaultTimeout(15000);
   page.setDefaultNavigationTimeout(15000);
   page.on("dialog", (dialog) => dialog.accept());
@@ -130,15 +144,26 @@ try {
   await expect(
     page.getByRole("button", { name: "Flow view", exact: true }),
   ).toHaveCount(0);
+  await expect(page.locator(".node-actions")).toHaveCount(0);
+  await page
+    .locator('.react-flow__node[data-id="comment-trigger"] .node-card')
+    .click();
   await expect(
     page.getByRole("button", { name: "Edit Comment trigger", exact: true }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Delete Comment trigger", exact: true }),
+  ).toBeDisabled();
   await page
     .getByRole("textbox", { name: "Automation name", exact: true })
     .fill("UI regression flow");
-  await page
-    .getByLabel("Connected account", { exact: true })
-    .selectOption(channel.id);
+  await expect(
+    page.getByRole("combobox", { name: "Connected account", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("combobox", { name: "Channel", exact: true }),
+  ).toHaveCount(0);
+  await expect(canvas.getByText(/UI fixture account/)).toBeVisible();
   await page.getByRole("textbox", { name: /Excluded keywords/ }).fill("STOP");
   await page.getByRole("textbox", { name: /Excluded keywords/ }).press("Enter");
   await page.getByRole("button", { name: "Preview", exact: true }).click();
@@ -164,9 +189,7 @@ try {
     .locator(".node-palette")
     .getByRole("button", { name: /Public response/ })
     .click();
-  await page
-    .getByRole("button", { name: "Edit Public response", exact: true })
-    .click();
+  await editNode("Public response");
   await page
     .getByRole("textbox", { name: "Reply variant 1", exact: true })
     .fill("First public variant");
@@ -222,11 +245,11 @@ try {
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(
     page.getByRole("textbox", { name: "Private reply text", exact: true }),
-  ).not.toHaveValue("A basic-view edit");
+  ).not.toHaveAttribute("data-value", "A basic-view edit");
   await page.getByRole("button", { name: "Redo", exact: true }).click();
   await expect(
     page.getByRole("textbox", { name: "Private reply text", exact: true }),
-  ).toHaveValue("A basic-view edit");
+  ).toHaveAttribute("data-value", "A basic-view edit");
   await page.getByRole("button", { name: "Flow builder", exact: true }).click();
   await expect(page.locator(".automation-node.dm .node-message")).toHaveText(
     "A basic-view edit",
@@ -257,9 +280,7 @@ try {
   await modal
     .getByRole("button", { name: "Keep editing", exact: true })
     .click();
-  await page
-    .getByRole("button", { name: "Edit Private reply", exact: true })
-    .click();
+  await editNode("Private reply");
   await page
     .getByRole("button", { name: "Fit flow to screen", exact: true })
     .click();
@@ -325,8 +346,15 @@ try {
   );
   await publicNode.focus();
   await publicNode.press("Enter");
-  await publicNode.press("Delete");
+  await expect(
+    page.getByRole("button", { name: "Delete Public response", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Delete Public response", exact: true })
+    .click();
   await expect(publicNode).toHaveCount(0);
+  await expect(page.locator(".node-inspector")).toHaveCount(0);
+  await expect(page.locator(".flow-warning")).toHaveCount(0);
   await page.getByRole("button", { name: "Add step", exact: true }).click();
   await page
     .locator(".node-palette")
@@ -344,9 +372,7 @@ try {
     JSON.stringify((await backend.rows("automations"))[0].data),
   );
   assert.ok(before.publishedRevisionId);
-  await page
-    .getByRole("button", { name: "Edit Private reply", exact: true })
-    .click();
+  await editNode("Private reply");
   await page
     .getByRole("textbox", { name: "Private reply text", exact: true })
     .fill("A saved draft must not change the published message.");
@@ -384,9 +410,7 @@ try {
   await page
     .getByRole("button", { name: "Fit flow to screen", exact: true })
     .click();
-  await page
-    .getByRole("button", { name: "Edit Private reply", exact: true })
-    .click();
+  await editNode("Private reply");
   await page
     .getByRole("textbox", { name: "Private reply text", exact: true })
     .fill("Recover this unsaved draft after navigation.");
@@ -407,12 +431,13 @@ try {
   await page
     .getByRole("button", { name: "Recover draft", exact: true })
     .click();
-  await page
-    .getByRole("button", { name: "Edit Private reply", exact: true })
-    .click();
+  await editNode("Private reply");
   await expect(
     page.getByRole("textbox", { name: "Private reply text", exact: true }),
-  ).toHaveValue("Recover this unsaved draft after navigation.");
+  ).toHaveAttribute(
+    "data-value",
+    "Recover this unsaved draft after navigation.",
+  );
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   // Inspect the actual desktop and phone builder layout using fixture data only.
@@ -422,9 +447,61 @@ try {
     });
   }
   await page.setViewportSize({ width: 390, height: 844 });
+  const mobileInspector = page.getByRole("dialog", {
+    name: "Selected node settings",
+  });
+  await expect(mobileInspector).toBeVisible();
+  const inspectorBounds = await mobileInspector.boundingBox();
+  assert.deepEqual(inspectorBounds, { x: 0, y: 0, width: 390, height: 844 });
   await expect(
     page.getByRole("textbox", { name: "Private reply text", exact: true }),
   ).toBeVisible();
+  const mobileDraft = "A reply edited on mobile and retained after Done.";
+  await mobileInspector
+    .getByLabel("Private reply text", { exact: true })
+    .fill(mobileDraft);
+  await expect(
+    mobileInspector.getByRole("button", { name: "Done", exact: true }),
+  ).toBeInViewport();
+  await mobileInspector.locator(".builder-form").evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect(
+    mobileInspector.getByRole("button", {
+      name: "Close node settings",
+      exact: true,
+    }),
+  ).toBeInViewport();
+  await expect(
+    mobileInspector.getByRole("button", { name: "Done", exact: true }),
+  ).toBeInViewport();
+  if (process.env.UI_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(process.env.UI_ARTIFACT_DIR, "mobile-node-fullscreen.png"),
+    });
+  await mobileInspector
+    .getByRole("button", { name: "Done", exact: true })
+    .click();
+  await expect(mobileInspector).toHaveCount(0);
+  await editNode("Private reply");
+  await expect(
+    mobileInspector.getByLabel("Private reply text", { exact: true }),
+  ).toHaveAttribute("data-value", mobileDraft);
+  // A short viewport checks that the scroll region shrinks while both actions stay reachable.
+  await page.setViewportSize({ width: 390, height: 480 });
+  await expect(mobileInspector).toHaveCSS("height", "480px");
+  await expect(
+    mobileInspector.getByRole("button", { name: "Done", exact: true }),
+  ).toBeInViewport();
+  await mobileInspector
+    .getByLabel("Private reply text", { exact: true })
+    .fill("Recover this unsaved draft after navigation.");
+  await page.keyboard.press("Escape");
+  await expect(mobileInspector).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Edit Private reply", exact: true }),
+  ).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -432,9 +509,6 @@ try {
     true,
     "Node editor overflows the narrow screen",
   );
-  await page
-    .getByRole("button", { name: "Close node settings", exact: true })
-    .click();
   await expect(page.locator(".node-inspector")).toHaveCount(0);
   await expect(canvas).toBeVisible();
   await expect
@@ -448,6 +522,35 @@ try {
       path: join(process.env.UI_ARTIFACT_DIR, "automation-mobile.png"),
     });
   }
+  for (const width of [320, 390, 760]) {
+    await page.setViewportSize({ width, height: 844 });
+    const toolbar = page.locator(".editor-header-actions");
+    const preview = await toolbar
+      .getByRole("button", { name: "Preview", exact: true })
+      .boundingBox();
+    const undo = await toolbar
+      .getByRole("button", { name: "Undo", exact: true })
+      .boundingBox();
+    const redo = await toolbar
+      .getByRole("button", { name: "Redo", exact: true })
+      .boundingBox();
+    const save = await toolbar
+      .getByRole("button", { name: "Save draft", exact: true })
+      .boundingBox();
+    const publish = await toolbar
+      .getByRole("button", { name: /^Publish/ })
+      .boundingBox();
+    assert.equal(preview.y, undo.y);
+    assert.equal(undo.y, redo.y);
+    assert.equal(save.y, publish.y);
+    assert.equal(save.height, publish.height);
+    for (const bounds of [preview, undo, redo, save, publish]) {
+      assert.ok(bounds.height >= 44);
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width);
+    }
+  }
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 1000 });
   // Browser back/forward must restore the saved flow URL and content.
   await page.getByRole("link", { name: "Contacts", exact: true }).click();
@@ -504,13 +607,23 @@ try {
   await expect(
     page.getByRole("status").filter({ hasText: "Workspace settings saved." }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Channels", exact: true }).click();
+  await page.getByRole("link", { name: "Account", exact: true }).click();
   await expect(
-    page.getByText("UI fixture account", { exact: true }),
+    page
+      .locator(".workspace-account-settings")
+      .getByText("UI fixture account", { exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Disable", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Account settings", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Connect in a new workspace", { exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Disable account", exact: true })
+    .click();
   await modal
-    .getByRole("button", { name: "Disable channel", exact: true })
+    .getByRole("button", { name: "Disable account", exact: true })
     .click();
   await expect(page.getByText("Disabled", { exact: true })).toBeVisible();
   assert.equal(
@@ -531,6 +644,12 @@ try {
   await modal
     .getByRole("button", { name: "Preview and set up", exact: true })
     .click();
+  await expect(
+    modal.getByRole("combobox", { name: /Account|Template channel/ }),
+  ).toHaveCount(0);
+  await expect(
+    modal.getByText("UI fixture account", { exact: true }),
+  ).toBeVisible();
   await modal
     .getByRole("textbox", { name: "Draft name", exact: true })
     .fill("Installed guide draft");
@@ -621,6 +740,385 @@ try {
   await expect(
     page.getByRole("heading", { name: "Welcome to Regression workspace" }),
   ).toBeVisible();
+  // Facebook workspaces also inherit their account without any channel picker.
+  const registered = await page.request.post(`${origin}/api/session`, {
+    data: { mode: "register", workspace: "facebook-ui", password },
+  });
+  assert.equal(registered.status(), 200);
+  const facebookWorkspace = (await backend.rows("workspaces")).find(
+    (workspace) => workspace.slug === "facebook-ui",
+  );
+  assert.ok(facebookWorkspace);
+  const facebookChannel = {
+    ...channel,
+    id: "facebook:777",
+    platform: "facebook",
+    accountId: "777",
+    pageId: "777",
+    name: "Facebook workspace fixture",
+  };
+  await backend.seed("channels", [
+    {
+      id: facebookChannel.id,
+      workspace: facebookWorkspace.id,
+      pageId: "777",
+      data: facebookChannel,
+      token: "unusable-fixture-token",
+    },
+  ]);
+  await page.goto(`${origin}/automation/new`);
+  await expect(
+    page.getByRole("combobox", { name: "Channel", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("combobox", { name: "Connected account", exact: true }),
+  ).toHaveCount(0);
+  await expect(page.locator(".automation-node.trigger")).toContainText(
+    "Facebook workspace fixture",
+  );
+  await page
+    .getByRole("textbox", { name: "Automation name", exact: true })
+    .fill("Facebook automatic binding");
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page).toHaveURL(/\/automation\/[0-9a-f-]{36}$/);
+  const facebookDraft = (await backend.rows("automations")).find(
+    (row) => row.workspace === facebookWorkspace.id,
+  ).data;
+  assert.equal(facebookDraft.channelId, facebookChannel.id);
+  assert.equal(facebookDraft.platform, "facebook");
+  // Use real browser touch events, including an unreleased hold, rather than
+  // mouse emulation: selecting must never open the full-screen editor.
+  const touchContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    storageState: await context.storageState(),
+    serviceWorkers: "block",
+  });
+  await touchContext.route("**/*", (route) => {
+    if (new URL(route.request().url()).origin !== origin) return route.abort();
+    return route.continue();
+  });
+  const touchPage = await touchContext.newPage();
+  touchPage.on("pageerror", (error) => pageErrors.push(error.message));
+  await touchPage.goto(page.url());
+  const touchNode = touchPage.locator(
+    '.react-flow__node[data-id="private-reply"]',
+  );
+  await expect(touchNode).toBeVisible();
+  await expect(touchPage.locator(".node-inspector")).toHaveCount(0);
+  await expect(touchPage.locator(".node-actions")).toHaveCount(0);
+  await touchNode.locator(".node-card").tap();
+  const touchActions = touchPage.getByRole("group", {
+    name: "Private reply actions",
+    exact: true,
+  });
+  await expect(touchActions).toBeVisible();
+  await expect(
+    touchActions.getByRole("button", {
+      name: "Edit Private reply",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    touchActions.getByRole("button", {
+      name: "Delete Private reply",
+      exact: true,
+    }),
+  ).toBeDisabled();
+  assert.equal(
+    (await touchActions.innerText()).trim(),
+    "",
+    "Node actions should have icons without visible text",
+  );
+  await expect(touchPage.locator(".node-inspector")).toHaveCount(0);
+  const touchSession = await touchContext.newCDPSession(touchPage);
+  const bounds = await touchNode.locator(".node-card").boundingBox();
+  const start = {
+    x: bounds.x + bounds.width / 2,
+    y: bounds.y + bounds.height / 2,
+  };
+  const originalPosition = await touchNode.evaluate(
+    (element) => element.style.transform,
+  );
+  await touchSession.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ ...start, id: 1 }],
+  });
+  await touchPage.waitForTimeout(400);
+  await expect(touchPage.locator(".node-inspector")).toHaveCount(0);
+  for (let i = 1; i <= 5; i++) {
+    await touchSession.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: start.x - i * 8, y: start.y - i * 10, id: 1 }],
+    });
+  }
+  await expect(touchPage.locator(".node-inspector")).toHaveCount(0);
+  await touchSession.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await expect
+    .poll(() => touchNode.evaluate((element) => element.style.transform))
+    .not.toBe(originalPosition);
+  await expect(touchPage.locator(".node-inspector")).toHaveCount(0);
+  await touchNode.locator(".node-card").tap();
+  await expect(touchActions).toBeVisible();
+  if (process.env.UI_ARTIFACT_DIR)
+    await touchPage.screenshot({
+      path: join(process.env.UI_ARTIFACT_DIR, "touch-node-actions.png"),
+    });
+  await touchActions
+    .getByRole("button", { name: "Edit Private reply", exact: true })
+    .tap();
+  const touchInspector = touchPage.getByRole("dialog", {
+    name: "Selected node settings",
+    exact: true,
+  });
+  await expect(touchInspector).toBeVisible();
+  await touchInspector.getByRole("button", { name: "Done", exact: true }).tap();
+  await touchPage
+    .getByRole("button", { name: "Save draft", exact: true })
+    .tap();
+  await expect(touchPage.getByText("Saved.", { exact: true })).toBeVisible();
+  const movedTouchDraft = (await backend.rows("automations")).find(
+    (row) => row.data.id === facebookDraft.id,
+  ).data;
+  assert.notEqual(movedTouchDraft.graph.positions["private-reply"].x, 510);
+  await touchPage.reload();
+  await expect(touchPage.locator(".node-inspector")).toHaveCount(0);
+  await expect(touchNode).toHaveCSS(
+    "transform",
+    new RegExp(String(movedTouchDraft.graph.positions["private-reply"].x)),
+  );
+  await touchSession.detach();
+  await touchContext.close();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  // Build two independent Facebook button branches and verify the same saved
+  // definition drives canvas outputs, rich blocks, variable insertion and preview.
+  await page.goto(`${origin}/automation/${facebookDraft.id}`);
+  await editNode("Private reply");
+  const privateText = page.getByLabel("Private reply text", { exact: true });
+  await privateText.fill("Hello ");
+  await privateText.press("End");
+  await page
+    .getByRole("button", {
+      name: "Insert variable into Private reply text",
+      exact: true,
+    })
+    .click();
+  await page
+    .getByRole("textbox", { name: "Search variables", exact: true })
+    .fill("First Name");
+  await page
+    .locator(".variable-options")
+    .getByRole("button", { name: /First Name/ })
+    .click();
+  await expect(privateText).toHaveAttribute(
+    "data-value",
+    "Hello {{first_name}}",
+  );
+  await expect(privateText.locator(".variable-chip")).toHaveText("First Name");
+  await expect(privateText.locator(".variable-chip")).toHaveAttribute(
+    "contenteditable",
+    "false",
+  );
+  const canvasVariable = page.locator(
+    '.react-flow__node[data-id="private-reply"] .node-message .variable-chip',
+  );
+  await expect(canvasVariable).toHaveText("First Name");
+  await expect(canvasVariable).toHaveCSS(
+    "background-color",
+    "rgb(8, 104, 215)",
+  );
+  await expect(canvasVariable).toHaveCSS("color", "rgb(255, 255, 255)");
+  await privateText.press("End");
+  await privateText.press("Backspace");
+  await expect(privateText).toHaveAttribute("data-value", "Hello ");
+  await expect(privateText.locator(".variable-chip")).toHaveCount(0);
+  await privateText.press("Control+z");
+  await expect(privateText).toHaveAttribute(
+    "data-value",
+    "Hello {{first_name}}",
+  );
+  await privateText.press("End");
+  await privateText.pressSequentially("!");
+  await expect(privateText).toHaveAttribute(
+    "data-value",
+    "Hello {{first_name}}!",
+  );
+  // Inserting at an existing caret keeps both surrounding text and tokens.
+  await privateText.evaluate((element) => {
+    const range = document.createRange();
+    range.setStart(element.firstChild, 6);
+    range.collapse(true);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await page
+    .getByRole("button", {
+      name: "Insert variable into Private reply text",
+      exact: true,
+    })
+    .click();
+  await page
+    .locator(".variable-options")
+    .getByRole("button", { name: /^Email/ })
+    .click();
+  await expect(privateText).toHaveAttribute(
+    "data-value",
+    "Hello {{email}}{{first_name}}!",
+  );
+  await expect(privateText.locator(".variable-chip")).toHaveCount(2);
+  await privateText.press("Control+z");
+  await expect(privateText).toHaveAttribute(
+    "data-value",
+    "Hello {{first_name}}!",
+  );
+  // Pasted rich HTML never becomes executable content. Arabic direction and
+  // newlines coexist with isolated, LTR variable labels.
+  await privateText.press("Control+a");
+  const pastedMessage = "Hi {{email}}\nإزيك {{first_name}} ❤️";
+  await privateText.evaluate((element, text) => {
+    const clipboard = new DataTransfer();
+    clipboard.setData("text/plain", text);
+    clipboard.setData(
+      "text/html",
+      '<img src=x onerror="window.chipPasteError=true">',
+    );
+    element.dispatchEvent(
+      new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: clipboard,
+      }),
+    );
+  }, pastedMessage);
+  await expect(privateText).toHaveAttribute("data-value", pastedMessage);
+  await expect(privateText.locator("img")).toHaveCount(0);
+  await expect(privateText.locator(".variable-chip")).toHaveText([
+    "Email",
+    "First Name",
+  ]);
+  await privateText.press("Control+a");
+  const copied = await privateText.evaluate((element) => {
+    const clipboard = new DataTransfer();
+    element.dispatchEvent(
+      new ClipboardEvent("copy", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: clipboard,
+      }),
+    );
+    return clipboard.getData("text/plain");
+  });
+  assert.equal(copied, pastedMessage);
+  await privateText.fill("Hello ");
+  await privateText.press("End");
+  await privateText.pressSequentially("{{first_name}}");
+  await expect(privateText.locator(".variable-chip")).toHaveText("First Name");
+  await expect(privateText).toHaveAttribute(
+    "data-value",
+    "Hello {{first_name}}",
+  );
+  if (process.env.UI_ARTIFACT_DIR) {
+    await page.screenshot({
+      path: join(process.env.UI_ARTIFACT_DIR, "variable-chips-desktop.png"),
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(privateText.locator(".variable-chip")).toBeVisible();
+    await expect(privateText).toHaveText("Hello First Name");
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await page.screenshot({
+      path: join(process.env.UI_ARTIFACT_DIR, "variable-chips-mobile.png"),
+    });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+
+  await page.getByRole("button", { name: /^Add Button/ }).click();
+  await page
+    .getByRole("textbox", { name: "Button 1 label", exact: true })
+    .fill("Products");
+  await page
+    .getByRole("combobox", { name: "Next step for Products", exact: true })
+    .selectOption("new");
+  await page
+    .getByLabel("Message name", { exact: true })
+    .fill("Products message");
+  await page
+    .getByLabel("Message text", { exact: true })
+    .fill("Browse our products.");
+  await page
+    .getByRole("button", { name: "Add content block", exact: true })
+    .click();
+  await page
+    .locator(".content-type-picker")
+    .getByRole("button", { name: /^Image/ })
+    .click();
+  await page
+    .getByLabel("image URL", { exact: true })
+    .fill("https://example.com/products.png");
+  await page.getByLabel("Display name", { exact: true }).fill("Products image");
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await editNode("Private reply");
+  await page.getByRole("button", { name: /^Add Button/ }).click();
+  await page
+    .getByRole("textbox", { name: "Button 2 label", exact: true })
+    .fill("Help");
+  await page
+    .getByRole("combobox", { name: "Next step for Help", exact: true })
+    .selectOption("new");
+  await page.getByLabel("Message name", { exact: true }).fill("Help message");
+  await page
+    .getByLabel("Message text", { exact: true })
+    .fill("How can we help?");
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  const richDraft = (await backend.rows("automations")).find(
+    (row) => row.data.id === facebookDraft.id,
+  ).data;
+  assert.equal(richDraft.messageNodes.length, 3);
+  assert.equal(richDraft.messageNodes[1].blocks[1].type, "image");
+  assert.equal(
+    richDraft.graph.edges.filter((edge) => edge.source === "private-reply")
+      .length,
+    2,
+  );
+  const rootOutputs = page.locator(
+    '.react-flow__node[data-id="private-reply"] .node-output',
+  );
+  await expect(rootOutputs).toHaveCount(2);
+  await expect(rootOutputs.nth(0)).toContainText("Products");
+  await expect(rootOutputs.nth(1)).toContainText("Help");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await modal
+    .getByLabel("Simulated verified first name (optional)", { exact: true })
+    .fill("Jules");
+  await expect(modal.locator(".message-bubble").first()).toHaveText(
+    "Hello Jules",
+  );
+  await modal.getByRole("button", { name: "Help", exact: true }).click();
+  await expect(modal.locator(".message-bubble").last()).toHaveText(
+    "How can we help?",
+  );
+  await modal
+    .getByRole("button", { name: "Restart preview", exact: true })
+    .click();
+  await modal.getByRole("button", { name: "Products", exact: true }).click();
+  await expect(modal.locator(".message-bubble").last()).toHaveText(
+    "Browse our products.",
+  );
+  await expect(
+    modal.getByRole("img", { name: "Products image", exact: true }),
+  ).toHaveAttribute("src", "https://example.com/products.png");
+  await page.keyboard.press("Escape");
   assert.deepEqual(pageErrors, [], "Browser runtime errors");
   await context.close();
   console.log(

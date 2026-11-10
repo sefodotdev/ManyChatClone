@@ -8,9 +8,11 @@ import {
   Handle,
   Position,
   MarkerType,
+  NodeToolbar,
   applyNodeChanges,
   useReactFlow,
   useViewport,
+  useUpdateNodeInternals,
   type Node,
   type NodeProps,
   type Edge,
@@ -20,12 +22,16 @@ import {
 import type { Automation, Channel } from "@/lib/types";
 import type { CommentGraph, CommentNodeId } from "@/lib/comment-graph";
 import { commentGraphIssue } from "@/lib/comment-graph";
+import { messageNodes, nodeButtons } from "@/lib/message-content";
 import { commentFlow } from "@/lib/flow";
 import { Icon } from "./icons";
 import { PlatformIcon } from "./shared";
+import VariableText from "./variable-text";
 
 type FlowNode = Node<
   {
+    outputs: { id: string; title: string }[];
+    onAddFrom: (handle: string) => void;
     kind: "trigger" | "reply" | "dm";
     title: string;
     text: string;
@@ -35,17 +41,61 @@ type FlowNode = Node<
     keywords: string[];
     variants: number;
     onEdit: () => void;
+    onDelete: () => void;
+    canDelete: boolean;
+    deleteHint: string;
   },
   "automation"
 >;
 const AutomationNode = memo(function AutomationNode({
+  id,
   data,
   selected,
+  dragging,
 }: NodeProps<FlowNode>) {
+  const updateInternals = useUpdateNodeInternals();
+  const handles = data.outputs.map((o) => o.id).join(":");
+  const previousHandles = useRef(handles);
+  useEffect(() => {
+    // Initial measurement must retain React Flow’s own fit-on-mount pass.
+    if (previousHandles.current === handles) return;
+    previousHandles.current = handles;
+    updateInternals(id);
+  }, [id, handles, updateInternals]);
   return (
     <article
       className={`automation-node ${data.kind} ${selected ? "is-selected" : ""} ${!data.connected ? "is-disconnected" : ""}`}
     >
+      <NodeToolbar
+        isVisible={selected && !dragging}
+        position={Position.Top}
+        offset={12}
+        className="node-actions nodrag nopan"
+        role="group"
+        aria-label={`${data.title} actions`}
+        onClick={(event) => event.stopPropagation()}
+        onPointerDown={(event) => event.stopPropagation()}
+      >
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={`Edit ${data.title}`}
+          title={`Edit ${data.title}`}
+          onClick={data.onEdit}
+        >
+          <Icon name="edit" size={18} />
+        </button>
+        <button
+          type="button"
+          className="icon-button danger-text"
+          aria-label={`Delete ${data.title}`}
+          title={data.deleteHint}
+          disabled={!data.canDelete}
+          onClick={data.onDelete}
+        >
+          <Icon name="trash" size={18} />
+        </button>
+      </NodeToolbar>
       {data.kind !== "trigger" && (
         <Handle
           type="target"
@@ -53,12 +103,7 @@ const AutomationNode = memo(function AutomationNode({
           aria-label={`Connect ${data.title}`}
         />
       )}
-      <button
-        type="button"
-        className="node-edit"
-        onClick={data.onEdit}
-        aria-label={`Edit ${data.title}`}
-      >
+      <div className="node-card">
         <span className="node-type">
           <span className="node-kind-icon">
             <Icon
@@ -73,7 +118,6 @@ const AutomationNode = memo(function AutomationNode({
             />
           </span>
           <strong>{data.title}</strong>
-          <Icon name="edit" size={14} />
         </span>
         <span className="node-body">
           {data.kind === "trigger" ? (
@@ -91,10 +135,42 @@ const AutomationNode = memo(function AutomationNode({
               </span>
             </>
           ) : (
-            <span className="node-message">{data.text}</span>
+            <span className="node-message" dir="auto">
+              <VariableText text={data.text} />
+            </span>
           )}
           <span className="node-detail">{data.detail}</span>
         </span>
+        {data.outputs.length > 0 && (
+          <div className="node-output-list">
+            {data.outputs.map((output) => (
+              <div key={output.id} className="node-output">
+                <span>{output.title}</span>
+                <button
+                  type="button"
+                  className="nodrag nopan"
+                  aria-label={`Add message from ${output.title}`}
+                  disabled={
+                    !data.canDelete &&
+                    data.deleteHint === "Published content is read-only"
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    data.onAddFrom(output.id);
+                  }}
+                >
+                  <Icon name="plus" size={13} />
+                </button>
+                <Handle
+                  id={output.id}
+                  type="source"
+                  position={Position.Right}
+                  aria-label={`${output.title} output`}
+                />
+              </div>
+            ))}
+          </div>
+        )}
         <span className="node-footer">
           <span
             className={`node-state-dot ${data.connected ? "" : "warning"}`}
@@ -102,13 +178,13 @@ const AutomationNode = memo(function AutomationNode({
           {data.kind === "trigger"
             ? "Starts this automation"
             : data.connected
-              ? "Connected to comment trigger"
+              ? "Connected to flow"
               : "Connect to trigger"}
           {data.variants > 1 && (
             <span className="node-variant-count">{data.variants} variants</span>
           )}
         </span>
-      </button>
+      </div>
       {data.kind === "trigger" && (
         <Handle
           type="source"
@@ -123,13 +199,14 @@ const nodeTypes = { automation: AutomationNode };
 type Props = {
   a: Partial<Automation>;
   channels: Channel[];
-  step: number | null;
   readOnly?: boolean;
   onSelect: (step: number) => void;
   onDeselect: () => void;
   onGraphChange: (graph: CommentGraph) => void;
   onAddPublic: () => void;
   onRemovePublic: () => void;
+  onAddMessage: (source?: string, handle?: string) => void;
+  onRemoveMessage: (id: string) => void;
 };
 export default function FlowCanvas(props: Props) {
   return (
@@ -141,16 +218,18 @@ export default function FlowCanvas(props: Props) {
 function Canvas({
   a,
   channels,
-  step,
   readOnly = false,
   onSelect,
   onDeselect,
   onGraphChange,
   onAddPublic,
   onRemovePublic,
+  onAddMessage,
+  onRemoveMessage,
 }: Props) {
   const [adding, setAdding] = useState(false),
     [selectedEdge, setSelectedEdge] = useState<string | null>(null),
+    [selectedNode, setSelectedNode] = useState<string | null>(null),
     [notice, setNotice] = useState("");
   const workspace = useRef<HTMLElement>(null),
     interacting = useRef(false);
@@ -200,31 +279,62 @@ function Canvas({
         id: n.id,
         type: "automation",
         position: { x: n.x, y: n.y },
-        selected: step === n.step,
-        deletable: !readOnly && n.kind === "reply",
+        selected: selectedNode === n.id,
+        deletable: !readOnly && (n.kind === "reply" || n.step > 2),
         draggable: !readOnly,
         ariaLabel: n.label,
         data: {
+          outputs:
+            n.kind !== "dm"
+              ? []
+              : (() => {
+                  const message = messageNodes(a).find((m) => m.id === n.id);
+                  const buttons = message
+                    ? nodeButtons(message).filter((b) => b.action === "node")
+                    : [];
+                  return buttons.length
+                    ? buttons.map((b) => ({ id: b.id, title: b.title }))
+                    : [
+                        {
+                          id: n.id === "private-reply" ? "response" : "next",
+                          title:
+                            n.id === "private-reply"
+                              ? "After contact replies"
+                              : message?.blocks.some(
+                                    (b) => b.type === "collection",
+                                  )
+                                ? "After valid answer"
+                                : "Next step",
+                        },
+                      ];
+                })(),
+          onAddFrom: (handle) => {
+            if (!readOnly) onAddMessage(n.id, handle);
+          },
           kind: n.kind,
           title:
             n.kind === "trigger"
               ? "Comment trigger"
               : n.kind === "reply"
                 ? "Public response"
-                : "Private reply",
+                : n.id === "private-reply"
+                  ? "Private reply"
+                  : n.label,
           platform: a.platform || "instagram",
           text:
             n.kind === "reply"
               ? a.replyVariants?.[0] ||
                 a.publicReply ||
                 "Write your public response"
-              : `${a.dm || "Write your private reply"}${a.link ? `\n${a.link}` : ""}`,
+              : n.summary || "Write your private reply",
           detail:
             n.kind === "trigger"
-              ? `${channel?.name || "Select an account"} · ${a.postId ? "Selected post" : "All posts"}`
+              ? `${channel?.name || "Workspace account disconnected"} · ${a.postId ? "Selected post" : "All posts"}`
               : n.kind === "reply"
                 ? "Reply under the matching comment"
-                : "One initial private message",
+                : n.id === "private-reply"
+                  ? "One initial private message"
+                  : "Continues after contact interaction",
           connected:
             n.kind === "trigger" || graph.edges.some((e) => e.target === n.id),
           keywords:
@@ -233,16 +343,45 @@ function Canvas({
               : [],
           variants: n.kind === "reply" ? a.replyVariants?.length || 1 : 0,
           onEdit: () => onSelect(n.step),
+          onDelete: () => {
+            if (readOnly) return;
+            setSelectedNode(null);
+            if (n.kind === "reply") onRemovePublic();
+            else if (n.step > 2) onRemoveMessage(n.id);
+          },
+          canDelete: !readOnly && (n.kind === "reply" || n.step > 2),
+          deleteHint: readOnly
+            ? "Published content is read-only"
+            : n.kind === "reply"
+              ? "Delete public response"
+              : n.step > 2
+                ? "Delete message"
+                : `${n.kind === "trigger" ? "Comment trigger" : "Private reply"} is required`,
         },
       })),
-    [graph, a, channel, step, readOnly, onSelect],
+    [
+      graph,
+      a,
+      channel,
+      selectedNode,
+      readOnly,
+      onSelect,
+      onRemovePublic,
+      onAddMessage,
+      onRemoveMessage,
+    ],
   );
   const [nodes, setNodes] = useState<FlowNode[]>(flowNodes);
   useEffect(() => setNodes(flowNodes), [flowNodes]);
   const edges: Edge[] = graph.edges.map((e) => ({
     ...e,
     type: "smoothstep",
-    label: e.target === "public-response" ? "Public reply" : "Private reply",
+    label:
+      e.source === "comment-trigger"
+        ? e.target === "public-response"
+          ? "Public reply"
+          : "Private reply"
+        : undefined,
     selected: e.id === selectedEdge,
     markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
     style: {
@@ -265,14 +404,24 @@ function Canvas({
   }
   function connect(connection: Connection) {
     if (readOnly || !validConnection(connection)) return;
-    const target = connection.target as "public-response" | "private-reply";
+    const target = connection.target;
     onGraphChange(
       documentWith({
         edges: [
-          ...graph.edges.filter((e) => e.target !== target),
+          ...graph.edges.filter((e) =>
+            connection.source === "comment-trigger"
+              ? !(e.source === connection.source && e.target === target)
+              : !(
+                  e.source === connection.source &&
+                  e.sourceHandle === connection.sourceHandle
+                ),
+          ),
           {
-            id: `comment-trigger:${target}`,
-            source: "comment-trigger",
+            id: `${connection.source}:${connection.sourceHandle || target}`,
+            source: connection.source,
+            ...(connection.sourceHandle
+              ? { sourceHandle: connection.sourceHandle }
+              : {}),
             target,
           },
         ],
@@ -281,11 +430,32 @@ function Canvas({
     setNotice("Connection added. Publish when your flow is ready.");
   }
   function validConnection(connection: Connection | Edge) {
-    return (
-      connection.source === "comment-trigger" &&
-      ["public-response", "private-reply"].includes(connection.target) &&
-      graph.nodes.some((n) => n.id === connection.target)
-    );
+    if (
+      !graph.nodes.some((n) => n.id === connection.target) ||
+      connection.source === connection.target
+    )
+      return false;
+    if (connection.source === "comment-trigger")
+      return ["public-response", "private-reply"].includes(connection.target);
+    if (
+      ["comment-trigger", "public-response", "private-reply"].includes(
+        connection.target,
+      )
+    )
+      return false;
+    const source = flowNodes.find((n) => n.id === connection.source);
+    if (!source?.data.outputs.some((o) => o.id === connection.sourceHandle))
+      return false;
+    const visited = new Set<string>();
+    const reachesSource = (id: string): boolean => {
+      if (id === connection.source) return true;
+      if (visited.has(id)) return false;
+      visited.add(id);
+      return graph.edges
+        .filter((e) => e.source === id)
+        .some((e) => reachesSource(e.target));
+    };
+    return !reachesSource(connection.target);
   }
   function removeConnections(ids: string[]) {
     if (readOnly) return;
@@ -306,8 +476,16 @@ function Canvas({
     );
     if (selected?.type === "select") {
       setSelectedEdge(null);
-      const node = graph.nodes.find((n) => n.id === selected.id);
-      if (node && node.step !== step) onSelect(node.step);
+      setSelectedNode(selected.id);
+    } else if (
+      changes.some(
+        (change) =>
+          change.type === "select" &&
+          !change.selected &&
+          change.id === selectedNode,
+      )
+    ) {
+      setSelectedNode(null);
     }
 
     const positions = changes.filter(
@@ -371,6 +549,19 @@ function Canvas({
                     </small>
                   </span>
                 </button>
+                <button
+                  className="palette-item"
+                  onClick={() => {
+                    onAddMessage();
+                    setAdding(false);
+                  }}
+                >
+                  <Icon name="send" size={19} />
+                  <span>
+                    <strong>Send Message</strong>
+                    <small>Add a message and connect a button to it</small>
+                  </span>
+                </button>
                 <div className="palette-info">
                   <Icon name="info" size={15} />
                   <span>
@@ -390,10 +581,12 @@ function Canvas({
         onNodesChange={changeNodes}
         onNodeClick={(_, node) => {
           setSelectedEdge(null);
-          onSelect(graph.nodes.find((n) => n.id === node.id)!.step);
+          setSelectedNode(node.id);
         }}
+        onNodeContextMenu={(event) => event.preventDefault()}
         onPaneClick={() => {
           onDeselect();
+          setSelectedNode(null);
           setSelectedEdge(null);
           setAdding(false);
         }}
@@ -411,10 +604,14 @@ function Canvas({
         }}
         onEdgesDelete={(deleted) => removeConnections(deleted.map((e) => e.id))}
         onNodesDelete={(deleted) => {
-          if (deleted.some((n) => n.id === "public-response")) onRemovePublic();
+          if (deleted.some((n) => n.id === "public-response")) {
+            setSelectedNode(null);
+            onRemovePublic();
+          }
         }}
         onEdgeClick={(_, edge) => {
           setSelectedEdge(edge.id);
+          setSelectedNode(null);
           onDeselect();
         }}
         onNodeDragStop={(_, node) => {
@@ -429,6 +626,9 @@ function Canvas({
           );
         }}
         nodesDraggable={!readOnly}
+        selectNodesOnDrag={false}
+        nodeDragThreshold={6}
+        nodeClickDistance={6}
         nodesConnectable={!readOnly}
         edgesReconnectable={false}
         deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
@@ -498,6 +698,17 @@ function Canvas({
                     "comment-trigger": { x: 80, y: 220 },
                     "public-response": { x: 510, y: 50 },
                     "private-reply": { x: 510, y: a.publicReply ? 360 : 220 },
+                    ...Object.fromEntries(
+                      messageNodes(a)
+                        .filter((n) => n.id !== "private-reply")
+                        .map((n, i) => [
+                          n.id,
+                          {
+                            x: 940 + Math.floor(i / 4) * 430,
+                            y: 40 + (i % 4) * 320,
+                          },
+                        ]),
+                    ),
                   },
                 }),
               );

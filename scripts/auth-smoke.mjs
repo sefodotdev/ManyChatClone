@@ -221,19 +221,79 @@ try {
     .getByRole("button", { name: "Verify and continue", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Set up your workspace", exact: true }),
+    page.getByRole("heading", { name: "Manage Accounts", exact: true }),
   ).toBeVisible();
   assert.equal(
     (await page.request.get(`${origin}/api/automations`)).status(),
     401,
     "Unlinked identity must not inherit owner access",
   );
+  await expect(
+    page.getByText("No connected accounts yet", { exact: true }),
+  ).toBeVisible();
+  const testUser = (await clerk.users.getUserList({ emailAddress: [email] }))
+    .data[0];
+  await backend.seed(
+    "account_assets",
+    ["facebook", "instagram"].map((platform) => ({
+      id: `${testUser.id}:${platform}:authorized-fixture`,
+      user_id: testUser.id,
+      platform,
+      account_id: "authorized-fixture",
+      pageId: "fixture-page",
+      token: "unusable-fixture-ciphertext",
+      updated: new Date().toISOString(),
+      data: {
+        name: "Authorized fixture",
+        username: "authorized_fixture",
+        pictureUrl: "https://images.example.test/profile.jpg",
+      },
+    })),
+  );
   await page
-    .getByRole("textbox", { name: "Workspace name", exact: true })
-    .fill("Clerk test workspace");
-  await page
-    .getByRole("button", { name: "Create workspace", exact: true })
+    .locator(".account-page-heading")
+    .getByRole("link", { name: "New Account", exact: true })
     .click();
+  await expect(
+    page.getByRole("heading", { name: /Where would you/ }),
+  ).toBeVisible();
+  await page
+    .getByRole("link", { name: /Instagram Connect a professional/ })
+    .click();
+  await expect(
+    page.getByRole("button", {
+      name: "Connect Authorized fixture on Instagram",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("img", { name: "Instagram", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /on Facebook/ })).toHaveCount(
+    0,
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  );
+  if (process.env.AUTH_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(process.env.AUTH_ARTIFACT_DIR, "new-account-mobile.png"),
+      fullPage: true,
+    });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`${origin}/account`);
+  await expect(
+    page.getByText("No connected accounts yet", { exact: true }),
+  ).toBeVisible();
+  // Compatibility fixture for existing saved work; new-user UI creates workspaces only by connecting a channel.
+  const created = await page.request.post(`${origin}/api/workspaces`, {
+    data: { action: "create", name: "Clerk test workspace" },
+  });
+  assert.equal(created.status(), 200);
+  await page.goto(`${origin}/automation?folder=all`);
   await expect(page).toHaveURL(`${origin}/automation?folder=all`);
   const workspaces = await (
     await page.request.get(`${origin}/api/workspaces`)
@@ -258,10 +318,7 @@ try {
     ).status(),
     403,
   );
-  await page.goto(`${origin}/onboarding`);
-  await page
-    .getByRole("button", { name: "Link existing workspace", exact: true })
-    .click();
+  await page.goto(`${origin}/onboarding?legacy=1`);
   await page
     .getByLabel("Existing workspace password", { exact: true })
     .fill(password);
@@ -281,6 +338,34 @@ try {
       .length,
     2,
   );
+  await page.locator("summary").filter({ hasText: "My Profile" }).click();
+  if (process.env.AUTH_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(process.env.AUTH_ARTIFACT_DIR, "profile-menu.png"),
+      fullPage: true,
+    });
+  await page
+    .getByRole("link", { name: "Manage Accounts", exact: true })
+    .click();
+  await expect(
+    page.getByRole("table", { name: "Connected accounts" }).getByRole("row"),
+  ).toHaveCount(2);
+  await expect(
+    page.getByRole("button", { name: /Open workspace for/ }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole("button", { name: /Connect Authorized fixture/ }),
+  ).toHaveCount(0);
+  if (process.env.AUTH_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(process.env.AUTH_ARTIFACT_DIR, "manage-accounts.png"),
+      fullPage: true,
+    });
+  await page.getByRole("button", { name: /Open workspace for/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Welcome to My workspace", exact: true }),
+  ).toBeVisible();
+  await page.locator("summary").filter({ hasText: "My Profile" }).click();
   const [logoutResponse] = await Promise.all([
     page.waitForResponse(
       (response) =>
@@ -315,8 +400,70 @@ try {
   await expect(
     page.getByRole("heading", { name: "Welcome to My workspace", exact: true }),
   ).toBeVisible();
-  await page.goto(`${origin}/onboarding`);
+  const workspaceTrigger = page.locator(".workspace-selector");
+  const dropdown = page.getByRole("region", { name: "Switch workspace" });
+  for (const viewport of [
+    { width: 1440, height: 1000 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    if (viewport.width < 760)
+      await page.getByRole("button", { name: "Toggle navigation" }).click();
+    await workspaceTrigger.click();
+    await expect(dropdown).toBeVisible();
+    await expect(workspaceTrigger).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(dropdown.getByLabel("Search workspaces")).toBeFocused();
+    const triggerBounds = await workspaceTrigger.boundingBox();
+    const dropdownBounds = await dropdown.boundingBox();
+    assert.ok(
+      Math.abs(dropdownBounds.y - (triggerBounds.y + triggerBounds.height)) < 2,
+    );
+    assert.ok(Math.abs(dropdownBounds.x - triggerBounds.x) < 2);
+    assert.ok(dropdownBounds.x + dropdownBounds.width <= viewport.width);
+    await dropdown.getByLabel("Search workspaces").fill("no-such-workspace");
+    await expect(
+      dropdown.getByText("No workspaces match this search."),
+    ).toBeVisible();
+    await dropdown.getByLabel("Search workspaces").fill("Clerk test");
+    await expect(
+      dropdown.getByRole("button", {
+        name: /Clerk test workspace Open workspace/,
+      }),
+    ).toBeVisible();
+    if (process.env.AUTH_ARTIFACT_DIR)
+      await page.screenshot({
+        path: join(
+          process.env.AUTH_ARTIFACT_DIR,
+          `workspace-dropdown-${viewport.width}.png`,
+        ),
+      });
+    await page.keyboard.press("Escape");
+    await expect(dropdown).toHaveCount(0);
+    await expect(workspaceTrigger).toBeFocused();
+    await workspaceTrigger.click();
+    await page.locator(".breadcrumb > strong").click();
+    await expect(dropdown).toHaveCount(0);
+    await workspaceTrigger.click();
+    await workspaceTrigger.click();
+    await expect(workspaceTrigger).toHaveAttribute("aria-expanded", "false");
+    if (viewport.width < 760)
+      await page.getByRole("button", { name: "Toggle navigation" }).click();
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page
+    .getByRole("button", { name: "Collapse navigation", exact: true })
+    .click();
+  await workspaceTrigger.click();
+  await expect(dropdown).toBeVisible();
+  const collapsedBounds = await workspaceTrigger.boundingBox();
+  const collapsedDropdownBounds = await dropdown.boundingBox();
+  assert.ok(
+    Math.abs(
+      collapsedDropdownBounds.y - (collapsedBounds.y + collapsedBounds.height),
+    ) < 2,
+  );
+  await dropdown
     .getByRole("button", { name: /Clerk test workspace Open workspace/ })
     .click();
   await expect(
@@ -325,6 +472,7 @@ try {
       exact: true,
     }),
   ).toBeVisible();
+  await page.locator("summary").filter({ hasText: "My Profile" }).click();
   const [secondLogoutResponse] = await Promise.all([
     page.waitForResponse(
       (response) =>

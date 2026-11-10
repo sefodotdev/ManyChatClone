@@ -215,7 +215,8 @@ test("exclusions win over inclusions and any-comment matching, including normali
 });
 test("message variable validation rejects unsupported fields and expanded overflow", () => {
   assert.equal(
-    automationSchema.safeParse({ ...rule, dm: "Hi {{email}}" }).success,
+    automationSchema.safeParse({ ...rule, dm: "Hi {{unsupported_field}}" })
+      .success,
     false,
   );
   assert.equal(

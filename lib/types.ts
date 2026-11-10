@@ -21,6 +21,7 @@ export type Automation = {
   publishedRevisionId?: string;
   publishedAt?: string;
   graph?: CommentGraph;
+  messageNodes?: import("./message-content").MessageNode[];
   folderId?: string;
   deletedAt?: string;
   createdAt: string;
@@ -39,6 +40,7 @@ export type Channel = {
   checkedAt?: string;
   subscription?: { fields: string[]; checkedAt: string };
   connectedAt: string;
+  pictureUrl?: string;
 };
 export type Activity = {
   id: string;
@@ -74,7 +76,8 @@ export type Media = {
 export type Candidate = {
   id: string;
   name: string;
-  instagram?: { id: string; username?: string };
+  pictureUrl?: string;
+  instagram?: { id: string; username?: string; profile_picture_url?: string };
   token: string;
 };
 export type Setup = {
@@ -113,6 +116,7 @@ export type Contact = {
   subscription: "unknown" | "subscribed" | "unsubscribed";
   createdAt: string;
   updatedAt: string;
+  fields?: import("./message-variables").VariableValues;
   tags: { id: string; name: string }[];
 };
 export type Folder = { id: string; name: string };

@@ -8,8 +8,10 @@
  * @module
  */
 
+import type * as account from "../account.js";
 import type * as api_ from "../api.js";
 import type * as automations from "../automations.js";
+import type * as conversation from "../conversation.js";
 import type * as crons from "../crons.js";
 import type * as delivery from "../delivery.js";
 import type * as identity from "../identity.js";
@@ -28,8 +30,10 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  account: typeof account;
   api: typeof api_;
   automations: typeof automations;
+  conversation: typeof conversation;
   crons: typeof crons;
   delivery: typeof delivery;
   identity: typeof identity;

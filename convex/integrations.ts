@@ -1,4 +1,6 @@
 "use node";
+import { nameVariables } from "../lib/message-variables";
+import { extractMessaging } from "../lib/messaging-events";
 import { action } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
@@ -9,6 +11,8 @@ import {
   exchangeCode,
   discoverPages,
   redactProviderError,
+  safeProfilePicture,
+  MetaError,
 } from "../lib/meta";
 import {
   hashPassword,
@@ -40,14 +44,116 @@ export const execute = action({
         body: clean(body),
         ...(a.credential ? { credential: a.credential } : {}),
       });
+    const account = (kind: string, body: any = {}): Promise<any> =>
+      ctx.runMutation(internal.account.change, { kind, body: clean(body) });
+    if (a.name === "account.oauth.start")
+      return account("state", {
+        platform: b.platform,
+        reconnectId: b.reconnectId,
+      });
+    if (a.name === "account.oauth.exchange") {
+      const selection = await account("consumeState", {
+        state: String(b.state || ""),
+      });
+      if (b.cancelled)
+        fail("Connection cancelled. Your existing workspaces are unchanged.");
+      if (typeof b.code !== "string" || !b.code)
+        fail("Meta did not return an authorization code.");
+      const { pages, warnings } = await discoverPages(
+        await exchangeCode(b.code),
+      );
+      const items = pages.flatMap((p) => [
+        {
+          platform: "facebook",
+          accountId: p.id,
+          pageId: p.id,
+          name: p.name,
+          username: p.name,
+          pictureUrl: p.pictureUrl,
+          token: encrypt(p.token),
+        },
+        ...(p.instagram?.id
+          ? [
+              {
+                platform: "instagram",
+                accountId: p.instagram.id,
+                pageId: p.id,
+                name: p.instagram.username || p.name,
+                username: p.instagram.username || "",
+                pictureUrl: safeProfilePicture(p.instagram.profile_picture_url),
+                token: encrypt(p.token),
+              },
+            ]
+          : []),
+      ]);
+      if (!items.length)
+        fail(
+          ["Meta did not return any accessible accounts.", ...warnings].join(
+            " ",
+          ),
+        );
+      await account("saveAssets", { items });
+      return {
+        count: items.length,
+        warnings,
+        platform: selection.platform,
+        ...(selection.reconnectId
+          ? { reconnectId: selection.reconnectId }
+          : {}),
+      };
+    }
+    if (a.name === "account.connect") {
+      const asset = await account("reserve", {
+        assetId: String(b.assetId || ""),
+      });
+      // Facebook Login installs the app on the linked Page for both platforms.
+      // Instagram's `comments` field belongs to the app dashboard's Instagram
+      // object, never this Page edge. Meta requires any valid Page field here.
+      const fields = [
+        ...new Set([
+          ...(asset.subscribedFields || []),
+          "feed",
+          ...(asset.platform === "facebook"
+            ? ["messages", "messaging_postbacks", "messaging_optins"]
+            : []),
+        ]),
+      ];
+      try {
+        const result = await graph<{ success?: boolean }>(
+          `${asset.pageId}/subscribed_apps`,
+          decrypt(asset.token),
+          "POST",
+          { subscribed_fields: fields },
+        );
+        if (result.success !== true)
+          fail(
+            "Meta did not confirm the connection. Reauthorize your accounts and try again.",
+            502,
+          );
+        return await account("finish", {
+          assetId: asset.id,
+          attempt: asset.attempt,
+          fields,
+        });
+      } catch (error) {
+        await account("release", {
+          assetId: asset.id,
+          attempt: asset.attempt,
+        }).catch(() => {});
+        if (error instanceof MetaError) fail(error.message, 502);
+        throw error;
+      }
+    }
     if (a.name === "webhook") {
       if (typeof b.raw !== "string" || b.raw.length > 1000000)
         fail("Payload too large.", 413);
       if (!validSignature(b.raw, b.signature || null))
         fail("Invalid signature.", 401);
-      let events;
+      let events, messages;
       try {
-        events = extractComments(JSON.parse(b.raw));
+        const payload = JSON.parse(b.raw);
+        events = extractComments(payload);
+        messages = extractMessaging(payload);
       } catch {
         fail("Invalid webhook JSON.");
       }
@@ -56,6 +162,51 @@ export const execute = action({
       for (let offset = 0; offset < events.length; offset += 50)
         await ctx.runMutation(internal.delivery.ingest, {
           events: events.slice(offset, offset + 50),
+        });
+      for (const event of messages) {
+        if (!/^\d+$/u.test(event.senderId) || event.optinStatus) continue;
+        try {
+          const context = await ctx.runQuery(internal.delivery.profileContext, {
+            platform: event.platform,
+            accountId: event.accountId,
+            senderId: event.senderId,
+          });
+          if (!context) continue;
+          const fields =
+            event.platform === "instagram"
+              ? "name,username"
+              : "first_name,last_name" +
+                (process.env.META_USER_LOCALE_ENABLED === "true"
+                  ? ",locale"
+                  : "");
+          const profile = await graph<Record<string, unknown>>(
+            `${event.senderId}?fields=${fields}`,
+            decrypt(context.token),
+          );
+          const field = (key: string, max = 100) =>
+            typeof profile[key] === "string"
+              ? (profile[key] as string).slice(0, max).trim()
+              : "";
+          const fullName =
+            field("name") ||
+            [field("first_name"), field("last_name")].filter(Boolean).join(" ");
+          event.variables = Object.fromEntries(
+            Object.entries({
+              ...nameVariables(fullName),
+              ...(field("first_name")
+                ? { first_name: field("first_name") }
+                : {}),
+              ...(field("last_name") ? { last_name: field("last_name") } : {}),
+              ...(field("locale", 30) ? { locale: field("locale", 30) } : {}),
+            }).filter(([, value]) => !!value),
+          );
+        } catch {
+          /* Missing profile permissions do not prevent a conversation. */
+        }
+      }
+      for (let offset = 0; offset < messages.length; offset += 50)
+        await ctx.runMutation(internal.delivery.interact, {
+          events: messages.slice(offset, offset + 50),
         });
       return { received: true };
     }
@@ -71,7 +222,9 @@ export const execute = action({
         fail("Connection cancelled. You can reconnect whenever you are ready.");
       if (typeof b.code !== "string" || !b.code)
         fail("Meta did not return an authorization code.");
-      const pages = await discoverPages(await exchangeCode(b.code));
+      const { pages, warnings } = await discoverPages(
+        await exchangeCode(b.code),
+      );
       const eligible =
         state.platform === "instagram"
           ? pages.filter((p) => p.instagram?.id)
@@ -79,13 +232,27 @@ export const execute = action({
       if (!eligible.length)
         fail(
           state.platform === "instagram"
-            ? "No eligible Instagram accounts found. Link a professional Instagram account to a Facebook Page you manage."
-            : "No Facebook Pages found. Grant access to at least one Page you manage.",
+            ? [
+                "No eligible Instagram accounts found. This connection requires a professional Instagram account linked to an accessible Facebook Page.",
+                ...warnings,
+              ].join(" ")
+            : [
+                "No Facebook Pages found. Grant access to at least one Page you manage.",
+                ...warnings,
+              ].join(" "),
+        );
+      if (state.platform === "instagram" && eligible.length < pages.length)
+        warnings.push(
+          `${pages.length - eligible.length} of your accessible Facebook Pages did not return a linked Instagram account. Instagram access selected in Meta still requires an accessible Page link for this connection method.`,
         );
       return update("savePages", {
         workspace: state.workspace,
         data: encrypt(
-          JSON.stringify({ platform: state.platform, pages: eligible }),
+          JSON.stringify({
+            platform: state.platform,
+            pages: eligible,
+            warnings,
+          }),
         ),
       });
     }
@@ -95,6 +262,7 @@ export const execute = action({
       if (a.name === "oauth.pages")
         return clean({
           platform: data.platform,
+          warnings: data.warnings || [],
           pages: data.pages.map((p: any) => ({
             id: p.id,
             name: p.name,
@@ -111,11 +279,17 @@ export const execute = action({
         channelId: id,
         pageId: p.id,
       });
-      const platforms = new Set([data.platform, ...reserved.platforms]),
-        fields = [
-          ...(platforms.has("facebook") ? ["feed"] : []),
-          ...(platforms.has("instagram") ? ["comments"] : []),
-        ];
+      // The legacy Facebook Login path uses the same linked-Page installation.
+      // Instagram comments are subscribed separately in the app dashboard.
+      const fields = [
+        ...new Set([
+          ...(reserved.subscribedFields || []),
+          "feed",
+          ...(data.platform === "facebook"
+            ? ["messages", "messaging_postbacks", "messaging_optins"]
+            : []),
+        ]),
+      ];
       const subscription = await graph(
         `${p.id}/subscribed_apps`,
         p.token,
@@ -138,6 +312,10 @@ export const execute = action({
             ? p.instagram.username || p.name
             : p.name,
         connectedAt: new Date().toISOString(),
+        pictureUrl:
+          data.platform === "instagram"
+            ? safeProfilePicture(p.instagram.profile_picture_url)
+            : p.pictureUrl,
         subscription: { fields, checkedAt: new Date().toISOString() },
       };
       return update("saveChannel", {

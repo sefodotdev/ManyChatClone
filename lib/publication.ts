@@ -17,7 +17,7 @@ export function publicationIssues(
       const key = String(issue.path[0] || "");
       issues.push({
         message: issue.message,
-        step: ["dm", "link", "firstNameFallback"].includes(key)
+        step: ["dm", "link", "firstNameFallback", "messageNodes"].includes(key)
           ? 2
           : ["publicReply", "replyVariants"].includes(key)
             ? 1
@@ -31,12 +31,13 @@ export function publicationIssues(
   );
   if (!channel)
     issues.push({
-      message: "Select a connected account before publishing.",
+      message: "Reconnect this workspace's account before publishing.",
       step: 0,
     });
   else if (channel.enabled === false)
     issues.push({
-      message: "The selected channel is disabled. Enable it in Channels first.",
+      message:
+        "This workspace's account is disabled. Enable it in Settings → Account first.",
       step: 0,
     });
   else if (channel.health === "error")

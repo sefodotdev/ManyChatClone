@@ -24,6 +24,18 @@ Both Meta callback subscriptions are active. The public HTTPS verification chall
 
 Meta accepted Live mode, but the requested permissions remain at Standard Access. Live mode does not grant Advanced Access or approval to use other people's business assets. Advanced Access requires a verified business portfolio and the relevant review. The owner chose to leave the business unassigned, so unrestricted third-party account authorization remains blocked by Meta’s access requirements. Testers need eligible app roles/access until those requirements are completed.
 
+## Selected accounts missing after authorization
+
+Selecting assets in Meta's consent dialog and obtaining usable Page credentials are separate steps. The reported consent screens selected 24 Pages and 20 Instagram accounts; the final Facebook picker displayed only Opulent AI and Golden Bull. The previous backend relied only on `/me/accounts` and discarded entries without Page tokens. It did not compare the list against Meta's granular Page grants. The documented login configuration above also omits `business_management`; Meta documents that business-linked Pages require that permission and a role in the linked business to appear in `/me/accounts`.
+
+The discovery repair inspects the same user's token with `/debug_token`, deduplicates the paginated Page list, and attempts direct Page reads for missing IDs explicitly granted under Page permissions. Each recovered Page still requires a Page token returned by Meta; selecting an asset does not bypass provider authorization. Instagram permission target IDs are never treated as Page IDs. Partial results include warnings, and only warnings and public account identities reach the browser. Tokens remain in the encrypted, expiring workspace-bound pending record.
+
+**Required operator configuration:** add `business_management` to the existing **Facebook Login for Business → Configurations → Comment to DM** configuration, preserving its user-token type and existing permissions/assets. The fallback OAuth scope now requests it, but a `config_id` login uses the permissions saved in Meta, so changing code alone does not update that configuration. Appropriate access/review and the user's business role are still required. Reconnect after the configuration and backend/frontend deployment changes; an existing pending selection is a snapshot and will not expand automatically. This repair has local regression coverage, but the full 24/20 account result requires a fresh real authorization to verify.
+
+The Facebook picker intentionally shows Facebook Pages. Use the Instagram channel to select professional Instagram accounts linked to accessible Pages; this method does not support standalone Instagram login.
+
+References: [Meta User Accounts change](https://developers.facebook.com/docs/graph-api/changelog/non-versioned-changes/nvc-2023), [token inspection](https://developers.facebook.com/docs/graph-api/reference/debug_token), [Page fields](https://developers.facebook.com/docs/graph-api/reference/page).
+
 ## Previous Quick Tunnel (historical)
 
 The commands in this section describe the earlier Cloudflare setup. The current LocalTunnel launcher below supersedes them.

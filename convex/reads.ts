@@ -1,6 +1,7 @@
 import type { Automation, Channel, FlowMetrics, Contact } from "../lib/types";
 import { Store, fail, now, type Row } from "./store";
 import { operationQuery, OperationError } from "../lib/operation-filters";
+import { deliveryMode } from "../lib/delivery-mode";
 
 export function deliveryRow(r: Row) {
   const j = r.data;
@@ -66,6 +67,7 @@ export async function contact(s: Store, ws: string, r: Row): Promise<Contact> {
     authorId: r.author_id,
     name: r.name,
     subscription: r.subscription,
+    fields: r.fields || {},
     createdAt: r.created,
     updatedAt: r.updated,
     tags,
@@ -113,6 +115,7 @@ export async function readiness(s: Store, ws: string) {
       healthy:
         !!heartbeat && Date.now() - Date.parse(heartbeat.updated) < 120000,
     },
+    delivery: deliveryMode(),
     evidence: evidence(),
     channels: (await s.all("channels", ws)).map((r) => {
       const c = r.data as Channel;

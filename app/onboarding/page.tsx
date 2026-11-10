@@ -12,6 +12,7 @@ export default async function Page({
   const userId = await clerkIdentity();
   if (!userId) redirect("/sign-in");
   const params = await searchParams;
+  if (params.legacy !== "1") redirect("/account");
   return (
     <WorkspaceOnboarding
       workspaces={await identityWorkspaces(userId)}

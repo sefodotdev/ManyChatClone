@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import Modal from "./modal";
 import { api } from "./shared";
 import type { IdentityWorkspace } from "@/lib/identity";
+import ChannelAvatar from "./channel-avatar";
 export default function WorkspaceSwitcher({
   destination,
   beforeSwitch,
@@ -39,12 +39,10 @@ export default function WorkspaceSwitcher({
     w.name.toLowerCase().includes(search.toLowerCase()),
   );
   return (
-    <Modal
-      title="Switch workspace"
-      subtitle="Only workspaces linked to your signed-in account appear here."
-      onClose={() => {
-        if (!busy) onClose();
-      }}
+    <section
+      id="workspace-dropdown"
+      className="workspace-dropdown"
+      aria-label="Switch workspace"
     >
       <label className="field-label" htmlFor="workspace-search">
         Search workspaces
@@ -95,7 +93,16 @@ export default function WorkspaceSwitcher({
                 }
               }}
             >
-              <span className="workspace-avatar">{w.name[0]}</span>
+              {w.channel ? (
+                <ChannelAvatar
+                  name={w.channel.name}
+                  platform={w.channel.platform}
+                  pictureUrl={w.channel.pictureUrl}
+                  compact
+                />
+              ) : (
+                <span className="workspace-avatar">{w.name[0]}</span>
+              )}
               <span>
                 <strong>{w.name}</strong>
                 <small>
@@ -109,11 +116,14 @@ export default function WorkspaceSwitcher({
           {!rows?.length && <p>No workspaces match this search.</p>}
         </div>
       )}
-      <div className="modal-buttons">
-        <Link className="text-button" href="/onboarding">
-          Create or link a workspace
+      <div className="workspace-dropdown-actions">
+        <Link className="text-button" href="/account">
+          Manage Accounts
+        </Link>
+        <Link className="button primary small" href="/account/new">
+          + New Account
         </Link>
       </div>
-    </Modal>
+    </section>
   );
 }

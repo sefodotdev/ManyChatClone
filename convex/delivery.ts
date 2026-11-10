@@ -1,4 +1,8 @@
-import { internalMutation } from "./_generated/server";
+import { enqueueNode, deliveredNode, ingestInteraction } from "./conversation";
+import { nameVariables } from "../lib/message-variables";
+import type { MessagingEvent } from "../lib/messaging-events";
+import { internalMutation, internalQuery } from "./_generated/server";
+import { deliveryMode } from "../lib/delivery-mode";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { Store, now, uuid, type Row } from "./store";
@@ -42,6 +46,12 @@ export const ingest = internalMutation({
       );
       if (!flow) continue;
       let contactId: string | null = null;
+      let variables = {
+        ...nameVariables(e.fullName),
+        ...(e.firstName ? { first_name: e.firstName } : {}),
+        ...e.variables,
+        last_text_input: e.text,
+      };
       if (e.authorId) {
         const people = await s.indexed("contacts", "by_person", {
           workspace: ws,
@@ -50,8 +60,21 @@ export const ingest = internalMutation({
           author_id: e.authorId,
         });
         contactId = people[0]?.id || uuid();
+        variables = {
+          ...people[0]?.fields,
+          ...Object.fromEntries(
+            Object.entries(variables).filter(([, v]) => !!v),
+          ),
+          contact_id: contactId,
+          subscribed: people[0]?.fields?.subscribed || "",
+          subscription_status: people[0]?.subscription || "unknown",
+        };
         if (people[0])
-          await s.patch(people[0], { name: e.username, updated: now() });
+          await s.patch(people[0], {
+            name: e.fullName || people[0].name,
+            fields: variables,
+            updated: now(),
+          });
         else
           await s.insert("contacts", {
             id: contactId,
@@ -61,6 +84,7 @@ export const ingest = internalMutation({
             author_id: e.authorId,
             name: e.username,
             subscription: "unknown",
+            fields: variables,
             created: now(),
             updated: now(),
           });
@@ -74,7 +98,7 @@ export const ingest = internalMutation({
         contact_id: contactId,
         created: now(),
       });
-      const evaluated = evaluateCommentFlow(flow, e, (max) =>
+      const evaluated = evaluateCommentFlow(flow, { ...e, variables }, (max) =>
         Math.floor(Math.random() * max),
       );
       for (const { action, text, nodeId } of evaluated.messages) {
@@ -93,6 +117,36 @@ export const ingest = internalMutation({
           nodeId,
           eventTime: e.timestamp,
         };
+        if (action === "dm") {
+          const session = {
+            id: uuid(),
+            workspace: ws,
+            channelId: c.id,
+            recipientId: "",
+            updated: Date.now(),
+            expires: Date.now() + 7 * 86400000,
+            data: {
+              flow,
+              base: data,
+              variables,
+              contactId,
+              lastInteraction: 0,
+              currentNodeId: "private-reply",
+              ready: false,
+              waiting: null,
+            },
+          };
+          await s.insert("message_sessions", session);
+          await enqueueNode(
+            s,
+            ctx,
+            (await s.get("message_sessions", session.id))!,
+            "private-reply",
+            eventKey,
+            true,
+          );
+          continue;
+        }
         await s.insert("jobs", {
           id: `${eventKey}:${action}`,
           workspace: ws,
@@ -108,6 +162,15 @@ export const ingest = internalMutation({
       }
     }
     await ctx.scheduler.runAfter(0, internal.delivery.pump, {});
+  },
+});
+
+export const interact = internalMutation({
+  args: { events: v.array(v.any()) },
+  handler: async (ctx, a) => {
+    const s = new Store(ctx);
+    for (const event of a.events as MessagingEvent[])
+      await ingestInteraction(s, ctx, event);
   },
 });
 
@@ -170,6 +233,20 @@ export const pump = internalMutation({
       .take(100);
     for (const row of pending) {
       if (active >= MAX_IN_FLIGHT) break;
+      if (row.data.afterJob) {
+        const previous = await s.get("jobs", row.data.afterJob, row.workspace);
+        if (
+          !previous ||
+          ["failed", "review", "cancelled"].includes(previous.status)
+        ) {
+          await s.patch(row, {
+            status: "cancelled",
+            error: "Previous content was not confirmed sent.",
+          });
+          continue;
+        }
+        if (previous.status !== "sent") continue;
+      }
       const lane = await s.get("delivery_lanes", row.channelId);
       if (lane?.job || lane?.nextAt > Date.now()) continue;
       const attempt = row.attempts + 1;
@@ -257,19 +334,55 @@ export const prepare = internalMutation({
       );
       return null;
     }
-    if (Date.now() - r.data.eventTime > 7 * 86400000) {
+    if (
+      r.data.afterJob &&
+      (await s.get("jobs", r.data.afterJob, r.workspace))?.status !== "sent"
+    ) {
       await settle(
         s,
         r,
-        "failed",
-        "The seven-day private reply window has expired.",
+        "cancelled",
+        "Previous content was not confirmed sent.",
       );
       return null;
     }
     if (
-      process.env.DELIVERY_MODE !== "live" ||
-      process.env.APP_ENVIRONMENT !== "production"
+      Date.now() - r.data.eventTime >
+      (r.data.recipientId ? 24 * 3600000 : 7 * 86400000)
     ) {
+      await settle(
+        s,
+        r,
+        "failed",
+        r.data.recipientId
+          ? "The 24-hour conversation window has expired."
+          : "The seven-day private reply window has expired.",
+      );
+      return null;
+    }
+    if (
+      r.data.message?.attachment?.payload?.template_type ===
+        "notification_messages" &&
+      process.env.META_MARKETING_MESSAGES_ENABLED !== "true"
+    ) {
+      await settle(
+        s,
+        r,
+        "failed",
+        "Messenger List is not enabled for this backend.",
+      );
+      return null;
+    }
+    if (r.data.action === "reply" && r.data.text.length > 1000) {
+      await settle(
+        s,
+        r,
+        "failed",
+        "Public reply exceeds 1,000 characters after personalization.",
+      );
+      return null;
+    }
+    if (!deliveryMode().enabled) {
       await settle(
         s,
         r,
@@ -312,6 +425,7 @@ export const finish = internalMutation({
     ),
     error: v.string(),
     providerId: v.optional(v.string()),
+    recipientId: v.optional(v.string()),
   },
   handler: async (ctx, a) => {
     const s = new Store(ctx),
@@ -322,6 +436,25 @@ export const finish = internalMutation({
     const outcome =
       a.outcome === "pending" && r.attempts >= 5 ? "failed" : a.outcome;
     await settle(s, r, outcome, a.error, a.providerId || null);
+    if (outcome === "sent") {
+      await deliveredNode(s, ctx, r, a.recipientId);
+      const following = (
+        await s.indexed("jobs", "by_after", {
+          workspace: r.workspace,
+          afterJob: r.id,
+        })
+      ).filter((j) => j.status === "pending" && j.data.afterJob === r.id);
+      for (const job of following) {
+        const due = Date.now() + (job.data.delayMs || 0);
+        await s.patch(job, { due });
+        if (job.data.delayMs)
+          await ctx.scheduler.runAfter(
+            job.data.delayMs,
+            internal.delivery.pump,
+            {},
+          );
+      }
+    }
     if (outcome === "pending") {
       const delay = 2 ** r.attempts * 15000;
       await s.patch(r, { due: Date.now() + delay });
@@ -332,5 +465,45 @@ export const finish = internalMutation({
       internal.delivery.pump,
       {},
     );
+  },
+});
+
+// Persist resolved content before the provider request so safe retries reuse it.
+export const freezeDynamic = internalMutation({
+  args: { id: v.string(), attempt: v.number(), message: v.any() },
+  handler: async (ctx, a) => {
+    const s = new Store(ctx),
+      row = await s.get("jobs", a.id);
+    if (!row || row.status !== "processing" || row.attempts !== a.attempt)
+      throw new Error("Delivery is no longer processing.");
+    const { dynamicUrl, ...data } = row.data;
+    void dynamicUrl;
+    await s.patch(row, { data: { ...data, message: a.message } });
+  },
+});
+
+// Called only after raw webhook signature verification, and only for a person
+// already bound to a delivered conversation in this account.
+export const profileContext = internalQuery({
+  args: { platform: v.string(), accountId: v.string(), senderId: v.string() },
+  handler: async (ctx, a) => {
+    const s = new Store(ctx),
+      channel = await s.get("channels", `${a.platform}:${a.accountId}`);
+    if (!channel || channel.data.enabled === false) return null;
+    const sessions = await s.indexed("message_sessions", "by_recipient", {
+      channelId: channel.id,
+      recipientId: a.senderId,
+    });
+    const session = sessions
+      .filter((r) => r.expires > Date.now())
+      .sort((a, b) => b.updated - a.updated)[0];
+    if (!session) return null;
+    const fields = session.data.variables;
+    if (
+      fields.full_name &&
+      (process.env.META_USER_LOCALE_ENABLED !== "true" || fields.locale)
+    )
+      return null;
+    return { token: channel.token };
   },
 });

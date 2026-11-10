@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import type { Activity } from "@/lib/types";
+import type { Activity, Channel } from "@/lib/types";
 import type { DeliveryDetail, OperationsHistory } from "@/lib/backend-types";
 import {
   dayBoundary,
@@ -19,14 +19,17 @@ type Detail = DeliveryDetail;
 export default function Operations({
   timezone,
   logsOnly = false,
+  channel,
 }: {
   timezone: string;
   logsOnly?: boolean;
+  channel?: Channel;
 }) {
   const q = useSearchParams(),
     router = useRouter(),
     pathname = usePathname();
   const query = new URLSearchParams(q.toString());
+  if (channel) query.delete("platform");
   query.set("view", logsOnly ? "logs" : "deliveries");
   const queryString = query.toString();
   const [data, setData] = useState<OperationsData | null>(null),
@@ -233,15 +236,17 @@ export default function Operations({
                 </option>
               ))}
             </select>
-            <select
-              name="platform"
-              aria-label="Channel"
-              defaultValue={q.get("platform") || "all"}
-            >
-              <option value="all">All channels</option>
-              <option value="instagram">Instagram</option>
-              <option value="facebook">Facebook</option>
-            </select>
+            {!channel && (
+              <select
+                name="platform"
+                aria-label="Channel"
+                defaultValue={q.get("platform") || "all"}
+              >
+                <option value="all">All channels</option>
+                <option value="instagram">Instagram</option>
+                <option value="facebook">Facebook</option>
+              </select>
+            )}
             <input
               name="automation"
               aria-label="Automation ID"

@@ -15,7 +15,7 @@ export default async function Page({ returnTo = "/" }: { returnTo?: string }) {
     const target = safeAuthReturn(returnTo);
     redirect(
       (await clerkIdentity())
-        ? `/onboarding?next=${encodeURIComponent(target)}`
+        ? "/account"
         : `/sign-in?redirect_url=${encodeURIComponent(target)}`,
     );
   }

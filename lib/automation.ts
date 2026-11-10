@@ -1,3 +1,10 @@
+import { messageNodeSchema, contentIssue } from "./message-content";
+import {
+  nameVariables,
+  renderVariables,
+  unknownVariables,
+  type VariableValues,
+} from "./message-variables";
 import { commentGraphSchema } from "./comment-graph";
 import { z } from "zod";
 import type { Automation, Platform } from "./types";
@@ -5,6 +12,7 @@ export const automationSchema = z
   .object({
     id: z.string().uuid().optional(),
     graph: commentGraphSchema.optional(),
+    messageNodes: z.array(messageNodeSchema).max(50).optional(),
     name: z.string().trim().min(1).max(100),
     platform: z.enum(["instagram", "facebook"]),
     channelId: z.string().max(100).default(""),
@@ -49,12 +57,15 @@ export const automationSchema = z
   })
   .superRefine((a, ctx) => {
     const messages = [a.dm, a.publicReply, ...a.replyVariants];
-    if (messages.some((text) => /\{\{(?!first_name\}\})[^}]*\}\}/u.test(text)))
+    if (messages.some((text) => unknownVariables(text).length))
       ctx.addIssue({
         code: "custom",
         path: ["dm"],
-        message: "Only {{first_name}} is supported as a message variable.",
+        message: "Use a supported contact variable from the variable picker.",
       });
+    const issue = contentIssue(a);
+    if (issue)
+      ctx.addIssue({ code: "custom", path: ["messageNodes"], message: issue });
     const expanded =
       renderMessage(a.dm, undefined, a.firstNameFallback) +
       (a.link ? `\n\n${a.link}` : "");
@@ -88,6 +99,8 @@ export type CommentEvent = {
   authorId: string;
   parentId?: string;
   firstName?: string;
+  fullName?: string;
+  variables?: VariableValues;
   timestamp: number;
 };
 export function containsKeyword(text: string, keyword: string) {
@@ -126,8 +139,13 @@ export function renderMessage(
   text: string,
   firstName: string | undefined,
   fallback = "there",
+  values: VariableValues = {},
 ) {
-  return text.replaceAll("{{first_name}}", firstName?.trim() || fallback);
+  return renderVariables(
+    text,
+    { ...values, first_name: firstName?.trim() || values.first_name },
+    fallback,
+  );
 }
 export function extractComments(payload: unknown): CommentEvent[] {
   if (!payload || typeof payload !== "object") return [];
@@ -186,6 +204,8 @@ export function extractComments(payload: unknown): CommentEvent[] {
           postId: String(v.post_id || ""),
           text: v.message,
           username: from?.name || "Facebook user",
+          fullName: from?.name,
+          firstName: nameVariables(from?.name).first_name,
           authorId: from?.id || "",
           timestamp:
             typeof v.created_time === "number"

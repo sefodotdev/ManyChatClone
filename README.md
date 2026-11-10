@@ -23,13 +23,13 @@ cp .env.example .env.local
 
 ## Shared testing
 
-Send testers the app origin. They sign in through Clerk with an **email verification code** or **Facebook**, then create an isolated workspace. Existing users choose **Link existing workspace** and verify their previous workspace name/password once. New identities never inherit the owner workspace. Connect eligible messaging accounts separately from **Settings → Channels**. `ALLOW_SIGNUP` controls only the explicit legacy password mode; Clerk registration is controlled by its instance settings.
+Send testers the app origin. They sign in through Clerk with an **email verification code** or **Facebook**, then open **Manage Accounts → New Account**. Choose Instagram or Facebook Messenger, authorize with Meta, and connect a specific account to create its own isolated workspace. **My Profile → Manage Accounts** lists connected accounts with profile photos and platform badges. Existing users can **Link a previous workspace** with their earlier workspace name/password. New identities never inherit the owner workspace. `ALLOW_SIGNUP` controls only the explicit legacy password mode; Clerk registration is controlled by its instance settings. See [account and channel workspaces](docs/account-workspaces.md).
 
 Meta Live mode and Meta permission approval are separate. Public app signup does not grant Facebook/Instagram access. Standard Access is limited by Meta; unrestricted account connections require the appropriate App Review and business verification. See [the current Meta configuration](docs/meta-development-setup.md) for this installation’s status and temporary URL.
 
 ## What works in this release
 
-- Clerk personal accounts with email OTP and Facebook only, workspace creation/linking/switching, and server-side session revocation. The split login layout follows the supplied reference with independent branding.
+- Clerk personal accounts with email OTP and Facebook only, an account manager, one-channel workspace creation/linking/switching, and server-side session revocation. The split login layout follows the supplied reference with independent branding.
 - Existing official Facebook Login for Business, Page discovery/selection, encrypted credentials, subscriptions and signed comment webhooks for Instagram linked through Facebook and Facebook Pages.
 - Any-comment or NFKC case-insensitive whole-word/phrase included/excluded keywords. Exclusion wins. Top-level comments remain the default; received nested comments can be enabled. Own-account comments are suppressed.
 - Publication thumbnails/captions/dates/permalinks, cursor pagination and manual IDs. IDs outside loaded pages are labeled unverified rather than declared deleted.
@@ -69,7 +69,7 @@ Instagram accounts must be professional, public, and linked to a Facebook Page y
 | `SESSION_SECRET`            | An independent random secret, at least 32 characters; required for legacy password sessions and retained for rate-limit identifiers.                                         |
 | `OWNER_PASSWORD`            | Previous `owner` password, at least 12 characters, for explicitly linking existing data to a Clerk identity; also used in legacy mode.                                       |
 | `ALLOW_SIGNUP`              | Legacy mode only: allow separate workspace/password registrations. Does not control Clerk registration.                                                                      |
-| `DATABASE_PATH`             | Offline SQLite migration/backup source only. Never used by the running app.                                                                                                                   |
+| `DATABASE_PATH`             | Offline SQLite migration/backup source only. Never used by the running app.                                                                                                  |
 
 Generate independent values for the encryption key, session secret, verification token, and workspace password, using a password manager or `openssl rand -hex 32`. Do not reuse your Meta app secret as an encryption key.
 
@@ -81,7 +81,7 @@ Add this exact valid OAuth redirect URI:
 https://YOUR-DOMAIN/api/meta/callback
 ```
 
-Set `APP_URL` to that same origin, configure your app domains, and use the same hostname when opening the workspace. OAuth uses an expiring, one-time state value bound to an HTTP-only browser cookie. The callback discovers authorized Pages and sends you back to select an account. Tokens are exchanged and stored only on the server.
+Set `APP_URL` to that same origin, configure your app domains, and use the same hostname when opening the workspace. From **New Account**, choose Instagram or Facebook Messenger. OAuth uses an expiring, one-time state value bound to an HTTP-only browser cookie and the signed-in identity. The callback discovers authorized Pages and linked Instagram accounts. Connecting a listed account creates its workspace. Tokens are exchanged and stored only on the server.
 
 ### 4. Configure permissions
 
@@ -119,25 +119,35 @@ Use `META_WEBHOOK_VERIFY_TOKEN` as the verify token. Enable webhook values, not 
 
 - Subscribe the **Instagram object** to **comments**.
 - Subscribe the **Page object** to **feed** for Facebook comment events.
-- With the implemented **Facebook Login** approach, the app enables account notifications through the linked **Page ID** `/subscribed_apps` edge. It preserves the fields needed by both connected channels on that Page. An Instagram-ID subscription is used by other Instagram login approaches, not this one.
+- With the implemented **Facebook Login** approach, the app enables account notifications through the linked **Page ID** `/subscribed_apps` edge with `subscribed_fields=["feed"]` for both platforms. Instagram `comments` belongs to the app-level Instagram object and must never be sent to the Page edge. See [Meta's Instagram webhook setup](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/webhooks-for-instagram/).
 
 The endpoint responds to Meta’s verification challenge and requires a valid `X-Hub-Signature-256` for event notifications. Signed events are committed to Convex before acknowledgment; scheduled actions perform delivery independently, with live sending disabled by default.
 
 ### 6. Connect and test
 
-1. Restart with your settings, sign in, and open **Settings → Channels**.
-2. Click **Connect Instagram** or **Connect Facebook**.
-3. Authorize access in Facebook, return to the app, and choose a Page/account.
-4. Create a draft, select the connected account and post scope, and write its trigger and messages.
+1. Restart with your settings, sign in, and open the account's workspace. **Settings → Account** manages only that account.
+2. If you need a new account, open **Manage Accounts → New Account** and choose Instagram or Facebook Messenger.
+3. Authorize with Meta and connect a listed account to create its workspace.
+4. Create a draft in that workspace. Its account is automatic; choose all posts or a specific post, then write its trigger and messages.
 5. Use **Run local test** to check keyword matching locally.
 6. Click **Publish**, then have another eligible account leave a new top-level comment on the selected post.
 7. Check the public reply, the recipient’s inbox/message requests, and **Delivery activity**. Meta’s sample webhook may contain placeholder account IDs and will be ignored unless they match a connected account.
 
 A real Meta authorization and live message delivery cannot be verified until credentials, approved access, and eligible accounts are provided. The automated suite verifies request construction and local processing with mocked Meta sends.
 
+## Message content and variables
+
+The message editor supports text with up to three buttons, up to 13 quick replies, image/audio/video/file URLs, delays, email/phone/name/text collection, cards, and galleries of up to 10 cards. Each button has its own output and next message. Text fields have a searchable `{ }` picker. Variables appear as blue labeled chips in the editor and canvas, remain atomic when editing, and retain their original placeholders when saved or copied. Available fields are first/last/full name, email, phone, last text input, subscription date, subscription status, contact ID, and locale. `Subscribed` stores the first verified opt-in date, following the date semantics in [Manychat’s System Fields reference](https://help.manychat.com/en/articles/17741980-system-fields). Names are captured from Facebook comment identity where available, then enriched from Meta’s profile API after a user response when permissions allow; missing first names use the configured fallback and other missing values render empty. Collected fields appear in Contact details and CSV exports. Facebook locale enrichment additionally requires `pages_user_locale` and `META_USER_LOCALE_ENABLED=true` in Convex. A comment, response or button click never establishes marketing consent.
+
+Facebook initial private replies support templates. Instagram comment private replies use plain text; connect **After contact replies** to send interactive follow-ups. Instagram does not support file attachments or Messenger List widgets. Reconnect Facebook Pages to install `messages`, `messaging_postbacks`, and `messaging_optins` subscriptions; retain the app dashboard Instagram `messages` and `messaging_postbacks` subscriptions alongside `comments`.
+
+**Messenger List** requests Meta marketing-message consent. Enable `META_MARKETING_MESSAGES_ENABLED=true` in Convex only after Meta approval. Verified opt-in and stop/resume webhook events update subscription status. This editor does not send marketing campaigns.
+
+**Dynamic** blocks fetch one content block from an HTTPS endpoint. Add its exact origin to the comma-separated Convex variable `DYNAMIC_CONTENT_ALLOWED_ORIGINS` before publishing. The endpoint receives available contact variables as query parameters and returns `application/json`, for example `{ "id": "offer", "type": "text", "text": "Hello {{first_name}}", "buttons": [] }`. Supported responses are text, image/audio/video/file, card and gallery blocks; dynamic buttons may open HTTPS websites. Branches remain configured in the editor. Requests refuse private addresses, IP-literal hosts, redirects, embedded credentials, responses above 64 KB and requests longer than eight seconds. Resolved content is stored before sending so a safe retry uses the same payload. Local preview never fetches dynamic endpoints.
+
 ## Delivery behavior
 
-- One initial private reply per qualifying comment. The worker conservatively enforces a seven-day maximum age for comment jobs; that guard is not a guarantee of provider eligibility. Further conversation requires the recipient to respond, and subsequent messaging is governed by Meta’s messaging window. Follow-up sends are not implemented here.
+- One initial private reply per qualifying comment. The worker conservatively enforces a seven-day maximum age for comment jobs; that guard is not a guarantee of provider eligibility. Further conversation requires the recipient to respond, and subsequent messaging is governed by Meta’s messaging window. Published button branches, quick replies and typed responses continue the conversation within 24 hours of the user interaction. The initial private reply always waits for a user interaction before continuing.
 - The public reply and private DM are independent delivery jobs. An explicit failure of one does not prevent the other from being attempted.
 - Repeated webhook deliveries create no duplicate jobs. Overlapping active automations on the same account/post scope are rejected to avoid multiple initial DMs.
 - Explicit transient API errors retry with exponential backoff, up to five attempts. Permanent errors appear in Activity.
@@ -150,7 +160,7 @@ A real Meta authorization and live message delivery cannot be verified until cre
 
 Deploy the existing Next.js app on **Vercel** and its backend/database on **Convex**. `npm start` runs only Next.js; there is no polling worker or persistent application database file. Clerk identity and authenticated workspace membership are retained. See [deployment environments and commands](docs/vercel-deployment.md).
 
-The migration provisioned a new Convex project in the user-verified team `seif-kh0304`, preserving public IDs and encrypted credentials. Production and preview use separate backends. Actual sending requires both `DELIVERY_MODE=live` and `APP_ENVIRONMENT=production` on Convex; delivery remains disabled during deployment verification. Never enable automatic action retries for message sends.
+The app uses the development Convex deployment in the user-verified team `seif-kh0304`. Actual sending requires `DELIVERY_MODE=live` and either production mode or the explicit development opt-in: `APP_ENVIRONMENT=development` plus `ALLOW_DEVELOPMENT_DELIVERY=true`. The owner has authorized live testing on development. Local previews still send nothing, and earlier blocked or uncertain jobs are never replayed automatically. Never enable automatic action retries for message sends.
 
 ## Backup, migration and recovery
 

@@ -4,7 +4,13 @@ export const expire = internalMutation({
   args: {},
   handler: async (ctx) => {
     const s = new Store(ctx);
-    for (const table of ["pending", "sessions", "limits"] as const) {
+    for (const table of [
+      "pending",
+      "message_sessions",
+      "account_pending",
+      "sessions",
+      "limits",
+    ] as const) {
       const field = table === "limits" ? "reset" : "expires";
       const rows = await ctx.db
         .query(table)

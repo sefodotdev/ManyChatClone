@@ -34,7 +34,7 @@ export default function Library({
     trash = q.get("trash") === "1";
   const search = q.get("search") || "",
     status = q.get("status") || "all",
-    platform = q.get("platform") || "all",
+    platform = channels.length === 1 ? "all" : q.get("platform") || "all",
     trigger = q.get("trigger") || "all",
     sort = q.get("sort") || "updated",
     direction = q.get("direction") || (sort === "name" ? "asc" : "desc"),
@@ -55,6 +55,7 @@ export default function Library({
     router.push(`/automation?${next}`);
   }
   const params = new URLSearchParams(q.toString());
+  if (channels.length === 1) params.delete("platform");
   params.set("view", "library");
   const queryString = params.toString();
   const [folders, setFolders] = useState<Folder[]>([]),
@@ -368,15 +369,17 @@ export default function Library({
               </option>
             ))}
           </select>
-          <select
-            aria-label="Filter by channel"
-            value={platform}
-            onChange={(e) => filter({ platform: e.target.value })}
-          >
-            <option value="all">All channels</option>
-            <option value="instagram">Instagram</option>
-            <option value="facebook">Facebook</option>
-          </select>
+          {channels.length !== 1 && (
+            <select
+              aria-label="Filter by channel"
+              value={platform}
+              onChange={(e) => filter({ platform: e.target.value })}
+            >
+              <option value="all">All channels</option>
+              <option value="instagram">Instagram</option>
+              <option value="facebook">Facebook</option>
+            </select>
+          )}
           <select
             aria-label="Filter by trigger state"
             value={trigger}

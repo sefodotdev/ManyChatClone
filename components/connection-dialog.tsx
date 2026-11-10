@@ -20,8 +20,9 @@ export function ConnectionDetails({
         <li>
           <strong>Authorize through Meta</strong>
           <p>
-            Continue to Facebook Login for Business. This app never receives
-            your Facebook password.
+            {setup.authProvider === "clerk"
+              ? "Choose an account from New Account. Connecting creates a workspace for that channel."
+              : "Continue to Facebook Login for Business. This app never receives your Facebook password."}
           </p>
         </li>
         <li>
@@ -51,10 +52,16 @@ export function ConnectionDetails({
       {setup.configured ? (
         <a
           className="button primary full"
-          href={`/api/meta/connect?platform=${platform}`}
+          href={
+            setup.authProvider === "clerk"
+              ? `/account/new?platform=${platform}`
+              : `/api/meta/connect?platform=${platform}`
+          }
         >
           <Icon name="facebook" size={20} />
-          Continue with Meta
+          {setup.authProvider === "clerk"
+            ? "Choose an account"
+            : "Continue with Meta"}
           <Icon name="external" size={17} />
         </a>
       ) : (

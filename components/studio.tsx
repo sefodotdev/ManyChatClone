@@ -19,11 +19,12 @@ import Contacts from "./contacts";
 import Operations from "./operations";
 import InstalledTemplates from "./installed-templates";
 import WorkspaceSwitcher from "./workspace-switcher";
+import ProfileMenu from "./profile-menu";
+import ChannelAvatar from "./channel-avatar";
 import { SettingsNav, GeneralSettings, WorkspaceAccess } from "./settings";
 import { api } from "./shared";
 import AccountSignOut from "./account-sign-out";
 import WorkspaceLogin from "./workspace-login";
-import { ConnectionDialog } from "./connection-dialog";
 import { recipeDraft } from "@/lib/templates";
 import type { DraftHistory } from "@/lib/draft-history";
 const navigation: { href: string; label: string; icon: IconName }[] = [
@@ -50,12 +51,13 @@ export default function Studio({
     [contactCount, setContactCount] = useState(initialContactCount),
     [collapsed, setCollapsed] = useState(initialSettings.collapsedNav),
     [mobile, setMobile] = useState(false),
-    [connect, setConnect] = useState<Platform | null>(null),
     [help, setHelp] = useState(false),
     [switcher, setSwitcher] = useState(false),
     [toast, setToast] = useState(""),
     [error, setError] = useState("");
-  const dirty = useRef(false),
+  const workspaceDisclosure = useRef<HTMLDivElement>(null),
+    workspaceTrigger = useRef<HTMLButtonElement>(null),
+    dirty = useRef(false),
     newlySavedFlow = useRef<string | null>(null),
     currentHistory = useRef<DraftHistory | null>(null),
     savedHistory = useRef<DraftHistory | null>(null),
@@ -125,7 +127,29 @@ export default function Studio({
   }, [data.setup.authenticated, refresh]);
   useEffect(() => {
     setMobile(false);
+    setSwitcher(false);
   }, [pathname]);
+  useEffect(() => {
+    if (!switcher) return;
+    const outside = (event: Event) => {
+      if (!workspaceDisclosure.current?.contains(event.target as Node))
+        setSwitcher(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSwitcher(false);
+        workspaceTrigger.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [switcher]);
   // Confirm in-app link navigation while preserving native Link and history behavior.
   useEffect(() => {
     const click = (event: MouseEvent) => {
@@ -222,23 +246,79 @@ export default function Studio({
           </span>
           <strong>Comment Studio</strong>
         </Link>
-        <button
-          className="workspace-selector"
-          onClick={() =>
-            data.setup.authProvider === "clerk"
-              ? setSwitcher(true)
-              : go("/settings/access")
-          }
-          title={`Workspace: ${settings.name}`}
-        >
-          <span className="workspace-avatar">
-            {settings.name[0]?.toUpperCase() || "W"}
-          </span>
-          <span>
-            <strong>{settings.name}</strong>
-            <small>Workspace account</small>
-          </span>
-        </button>
+        <div className="workspace-disclosure" ref={workspaceDisclosure}>
+          <button
+            ref={workspaceTrigger}
+            className="workspace-selector"
+            aria-expanded={
+              data.setup.authProvider === "clerk" ? switcher : undefined
+            }
+            aria-controls={
+              data.setup.authProvider === "clerk"
+                ? "workspace-dropdown"
+                : undefined
+            }
+            onClick={() =>
+              data.setup.authProvider === "clerk"
+                ? setSwitcher((open) => !open)
+                : go("/settings/access")
+            }
+            title={`Workspace: ${settings.name}`}
+          >
+            {data.channels.length === 1 ? (
+              <ChannelAvatar
+                name={data.channels[0].name}
+                platform={data.channels[0].platform}
+                pictureUrl={data.channels[0].pictureUrl}
+                compact
+              />
+            ) : (
+              <span className="workspace-avatar">
+                {settings.name[0]?.toUpperCase() || "W"}
+              </span>
+            )}
+            <span className="workspace-selector-label">
+              <strong>
+                {data.channels.length === 1
+                  ? data.channels[0].name
+                  : settings.name}
+              </strong>
+              <small>
+                {data.channels.length === 1
+                  ? data.channels[0].platform === "instagram"
+                    ? "Instagram"
+                    : "Facebook Messenger"
+                  : "Workspace account"}
+              </small>
+            </span>
+            <Icon name="down" size={14} />
+          </button>
+          {switcher && (
+            <WorkspaceSwitcher
+              destination={
+                module === "automation"
+                  ? "/automation"
+                  : module === "contacts"
+                    ? "/contacts"
+                    : module === "activity"
+                      ? "/activity"
+                      : module === "settings"
+                        ? `/settings/${settingsTab}`
+                        : "/"
+              }
+              beforeSwitch={() =>
+                !dirty.current ||
+                window.confirm(
+                  "Switch workspaces and leave unsaved edits? If browser storage is available, this tab retains a separate draft for recovery.",
+                )
+              }
+              onClose={() => {
+                setSwitcher(false);
+                workspaceTrigger.current?.focus();
+              }}
+            />
+          )}
+        </div>
         <nav aria-label="Main navigation">
           {navigation.map((item) => {
             const selected =
@@ -270,6 +350,7 @@ export default function Studio({
             title={collapsed ? "Expand navigation" : "Collapse navigation"}
             aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
             onClick={() => {
+              setSwitcher(false);
               setCollapsed(!collapsed);
               try {
                 localStorage.setItem(
@@ -284,6 +365,16 @@ export default function Studio({
               {collapsed ? "Expand navigation" : "Collapse navigation"}
             </span>
           </button>
+          {data.setup.authProvider === "clerk" && (
+            <ProfileMenu
+              slug={data.setup.workspaceSlug}
+              beforeLeave={() =>
+                !dirty.current ||
+                window.confirm("Sign out and discard unsaved changes?")
+              }
+              onError={setError}
+            />
+          )}
           <button
             className="nav-item"
             title="Help"
@@ -293,15 +384,17 @@ export default function Studio({
             <Icon name="help" />
             <span>Help</span>
           </button>
-          <AccountSignOut
-            provider={data.setup.authProvider}
-            slug={data.setup.workspaceSlug}
-            beforeSignOut={() =>
-              !dirty.current ||
-              window.confirm("Sign out and discard unsaved changes?")
-            }
-            onError={setError}
-          />
+          {data.setup.authProvider !== "clerk" && (
+            <AccountSignOut
+              provider={data.setup.authProvider}
+              slug={data.setup.workspaceSlug}
+              beforeSignOut={() =>
+                !dirty.current ||
+                window.confirm("Sign out and discard unsaved changes?")
+              }
+              onError={setError}
+            />
+          )}
         </div>
       </aside>
       <div className="main-shell">
@@ -377,7 +470,6 @@ export default function Studio({
               channels={data.channels}
               onSave={save}
               onBack={() => go("/automation")}
-              onConnect={setConnect}
               draftStorageKey={`comment-studio:${data.setup.workspaceSlug}:${flowId}`}
               timezone={settings.timezone}
               onDirty={markDirty}
@@ -397,7 +489,14 @@ export default function Studio({
           {module === "contacts" && (
             <Contacts id={route[1]} timezone={settings.timezone} />
           )}
-          {module === "activity" && <Operations timezone={settings.timezone} />}
+          {module === "activity" && (
+            <Operations
+              timezone={settings.timezone}
+              channel={
+                data.channels.length === 1 ? data.channels[0] : undefined
+              }
+            />
+          )}
           {module === "settings" && (
             <div className="module-layout">
               <SettingsNav tab={settingsTab} />
@@ -443,47 +542,27 @@ export default function Studio({
                 />
               )}
               {settingsTab === "logs" && (
-                <Operations timezone={settings.timezone} logsOnly />
+                <Operations
+                  timezone={settings.timezone}
+                  logsOnly
+                  channel={
+                    data.channels.length === 1 ? data.channels[0] : undefined
+                  }
+                />
               )}
             </div>
           )}
         </main>
       </div>
-      {switcher && (
-        <WorkspaceSwitcher
-          destination={
-            module === "automation"
-              ? "/automation"
-              : module === "contacts"
-                ? "/contacts"
-                : module === "activity"
-                  ? "/activity"
-                  : module === "settings"
-                    ? `/settings/${settingsTab}`
-                    : "/"
-          }
-          beforeSwitch={() =>
-            !dirty.current ||
-            window.confirm(
-              "Switch workspaces and leave unsaved edits? If browser storage is available, this tab retains a separate draft for recovery.",
-            )
-          }
-          onClose={() => setSwitcher(false)}
-        />
-      )}
-      {connect && (
-        <ConnectionDialog
-          platform={connect}
-          setup={data.setup}
-          onClose={() => setConnect(null)}
-        />
-      )}{" "}
       {help && (
         <Modal title="Getting started" onClose={() => setHelp(false)}>
           <ol className="connection-instructions">
             <li>
-              <strong>Connect an eligible account</strong>
-              <p>Open Settings → Channels and authorize with Meta.</p>
+              <strong>Open the account's workspace</strong>
+              <p>
+                Use My Profile → Manage Accounts to open an account. Add another
+                account with New Account.
+              </p>
             </li>
             <li>
               <strong>Create and test a draft</strong>

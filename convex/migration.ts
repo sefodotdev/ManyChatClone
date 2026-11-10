@@ -11,6 +11,7 @@ export const tables = [
   "channels",
   "revisions",
   "contacts",
+  "message_sessions",
   "tags",
   "contact_tags",
   "runs",
@@ -23,6 +24,8 @@ export const tables = [
   "delivery_reviews",
   "template_installations",
   "pending",
+  "account_assets",
+  "account_pending",
   "sessions",
   "limits",
 ] as const;
@@ -88,7 +91,7 @@ export const importBatch = internalMutation({
           "Migration quarantine: interrupted provider outcome requires review.";
       }
       // Invalidate one-time OAuth material instead of resurrecting an old grant.
-      if (a.table === "pending")
+      if (a.table === "pending" || a.table === "account_pending")
         row.expires = Math.min(row.expires, Date.now() - 1);
       await s.insert(a.table as TableNames, row);
     }
