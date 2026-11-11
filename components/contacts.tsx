@@ -1,12 +1,14 @@
 "use client";
 import { formatDate } from "@/lib/format";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useState } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import type { Contact } from "@/lib/types";
-import { api, PlatformIcon } from "./shared";
+import { PlatformIcon } from "./shared";
+import { useApi, useCachedQuery } from "./data-cache";
 import { Icon } from "./icons";
 import Modal from "./modal";
+import { LIVE_REFRESH_MS } from "@/lib/client-cache";
 import { messageVariables } from "@/lib/message-variables";
 type Tag = { id: string; name: string; usage: number };
 export default function Contacts({
@@ -16,98 +18,60 @@ export default function Contacts({
   id?: string;
   timezone: string;
 }) {
+  const api = useApi();
   const router = useRouter(),
     q = useSearchParams(),
     search = q.get("search") || "",
     tag = q.get("tag") || "",
     page = Math.max(1, Number(q.get("page")) || 1);
-  const [data, setData] = useState<{
-      items: Contact[];
-      total: number;
-      page: number;
-    } | null>(null),
-    [tags, setTags] = useState<Tag[]>([]),
-    [error, setError] = useState(""),
-    [loading, setLoading] = useState(true),
+  const listQuery = useCachedQuery<{
+    items: Contact[];
+    total: number;
+    page: number;
+  }>(
+    `/api/contacts?search=${encodeURIComponent(search)}&page=${page}&tag=${encodeURIComponent(tag)}`,
+    LIVE_REFRESH_MS,
+  );
+  const tagsQuery = useCachedQuery<Tag[]>("/api/tags");
+  const detailQuery = useCachedQuery<{
+    contact: Contact;
+    runs: {
+      id: string;
+      automationId: string;
+      revisionId: string;
+      created: string;
+    }[];
+  }>(id ? `/api/contacts?id=${encodeURIComponent(id)}` : null, LIVE_REFRESH_MS);
+  const data = listQuery.data,
+    tags = tagsQuery.data ?? [],
+    runs = detailQuery.data?.runs ?? [],
+    detail = detailQuery.data?.contact ?? null,
+    loading = !data && listQuery.isLoading;
+  const [actionError, setError] = useState(""),
     [tagOpen, setTagOpen] = useState(false),
     [tagName, setTagName] = useState(""),
-    [busy, setBusy] = useState(false),
-    [runs, setRuns] = useState<
-      {
-        id: string;
-        automationId: string;
-        revisionId: string;
-        created: string;
-      }[]
-    >([]),
-    [detail, setDetail] = useState<Contact | null>(null);
+    [busy, setBusy] = useState(false);
+  const error =
+    actionError ||
+    listQuery.error?.message ||
+    tagsQuery.error?.message ||
+    detailQuery.error?.message;
   function filter(patch: Record<string, string>) {
     const p = new URLSearchParams(q.toString());
     for (const [key, value] of Object.entries(patch)) {
       if (value) p.set(key, value);
       else p.delete(key);
     }
-    router.replace(`/contacts?${p}`);
+    window.history.replaceState(null, "", `/contacts?${p}`);
   }
   async function refresh() {
-    const [list, allTags] = await Promise.all([
-      api<typeof data>(
+    await Promise.all([
+      api(
         `/api/contacts?search=${encodeURIComponent(search)}&page=${page}&tag=${encodeURIComponent(tag)}`,
       ),
-      api<Tag[]>("/api/tags"),
+      api("/api/tags"),
     ]);
-    setData(list);
-    setTags(allTags);
   }
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError("");
-    Promise.all([
-      api<typeof data>(
-        `/api/contacts?search=${encodeURIComponent(search)}&page=${page}&tag=${encodeURIComponent(tag)}`,
-      ),
-      api<Tag[]>("/api/tags"),
-    ])
-      .then(([list, allTags]) => {
-        if (active) {
-          setData(list);
-          setTags(allTags);
-        }
-      })
-      .catch((e) => {
-        if (active) setError(e.message);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [search, page, tag]);
-  useEffect(() => {
-    if (!id) {
-      setDetail(null);
-      return;
-    }
-    let active = true;
-    setError("");
-    api<{ contact: Contact; runs: typeof runs }>(
-      `/api/contacts?id=${encodeURIComponent(id)}`,
-    )
-      .then((r) => {
-        if (active) {
-          setDetail(r.contact);
-          setRuns(r.runs);
-        }
-      })
-      .catch((e) => {
-        if (active) setError(e.message);
-      });
-    return () => {
-      active = false;
-    };
-  }, [id]);
   async function tagContact(contact: Contact, tagId: string, remove: boolean) {
     setBusy(true);
     try {
@@ -115,10 +79,6 @@ export default function Contacts({
         method: "POST",
         body: JSON.stringify({ id: contact.id, tagId, remove }),
       });
-      const r = await api<{ contact: Contact }>(
-        `/api/contacts?id=${contact.id}`,
-      );
-      setDetail(r.contact);
       await refresh();
     } catch (e) {
       setError((e as Error).message);

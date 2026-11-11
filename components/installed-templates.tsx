@@ -1,27 +1,14 @@
 "use client";
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { InstalledTemplate } from "@/lib/backend-types";
 import { formatDate } from "@/lib/format";
-import { api } from "./shared";
+import { useCachedQuery } from "./data-cache";
 export default function InstalledTemplates({ timezone }: { timezone: string }) {
-  const [items, setItems] = useState<InstalledTemplate[] | null>(null),
-    [error, setError] = useState(""),
-    [generation, setGeneration] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setError("");
-    api<InstalledTemplate[]>("/api/templates")
-      .then((r) => {
-        if (active) setItems(r);
-      })
-      .catch((e) => {
-        if (active) setError(e.message);
-      });
-    return () => {
-      active = false;
-    };
-  }, [generation]);
+  const {
+    data: items,
+    error,
+    refresh,
+  } = useCachedQuery<InstalledTemplate[]>("/api/templates");
   return (
     <section className="module-content">
       <div className="page-heading">
@@ -38,11 +25,8 @@ export default function InstalledTemplates({ timezone }: { timezone: string }) {
       </div>
       {error && (
         <p className="error-inline" role="alert">
-          {error}{" "}
-          <button
-            className="text-button"
-            onClick={() => setGeneration((g) => g + 1)}
-          >
+          {error.message}{" "}
+          <button className="text-button" onClick={() => void refresh()}>
             Retry
           </button>
         </p>

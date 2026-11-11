@@ -22,7 +22,8 @@ import WorkspaceSwitcher from "./workspace-switcher";
 import ProfileMenu from "./profile-menu";
 import ChannelAvatar from "./channel-avatar";
 import { SettingsNav, GeneralSettings, WorkspaceAccess } from "./settings";
-import { api } from "./shared";
+import { useApi, useCachedQuery } from "./data-cache";
+import { LIVE_REFRESH_MS } from "@/lib/client-cache";
 import AccountSignOut from "./account-sign-out";
 import WorkspaceLogin from "./workspace-login";
 import { recipeDraft } from "@/lib/templates";
@@ -46,10 +47,8 @@ export default function Studio({
   const pathname = usePathname(),
     router = useRouter(),
     q = useSearchParams();
-  const [data, setData] = useState(initial),
-    [settings, setSettings] = useState(initialSettings),
-    [contactCount, setContactCount] = useState(initialContactCount),
-    [collapsed, setCollapsed] = useState(initialSettings.collapsedNav),
+  const api = useApi();
+  const [collapsed, setCollapsed] = useState(initialSettings.collapsedNav),
     [mobile, setMobile] = useState(false),
     [help, setHelp] = useState(false),
     [switcher, setSwitcher] = useState(false),
@@ -67,6 +66,59 @@ export default function Studio({
     flowId = module === "automation" ? route[1] : undefined,
     settingsTab = module === "settings" ? route[1] || "general" : "",
     onboarding = route[2] === "connect" ? (route[3] as Platform) : undefined;
+  const authenticated = initial.setup.authenticated;
+  const automationsQuery = useCachedQuery<Automation[]>(
+    authenticated ? "/api/automations" : null,
+    module === "home" || (module === "automation" && !flowId)
+      ? LIVE_REFRESH_MS
+      : 0,
+  );
+  const channelsQuery = useCachedQuery<Channel[]>(
+    authenticated ? "/api/channels" : null,
+  );
+  const settingsQuery = useCachedQuery<WorkspaceSettings>(
+    authenticated ? "/api/settings" : null,
+  );
+  const readinessQuery = useCachedQuery<DashboardData["readiness"]>(
+    authenticated ? "/api/readiness" : null,
+    module === "home" ||
+      (module === "settings" && ["channels", "access"].includes(settingsTab))
+      ? LIVE_REFRESH_MS
+      : 0,
+  );
+  const statsQuery = useCachedQuery<DashboardData["stats"]>(
+    authenticated && module === "home" ? "/api/stats" : null,
+    LIVE_REFRESH_MS,
+  );
+  const activityQuery = useCachedQuery<DashboardData["activity"]>(
+    authenticated && module === "home" ? "/api/activity" : null,
+    LIVE_REFRESH_MS,
+  );
+  const contactCountQuery = useCachedQuery<{ total: number }>(
+    authenticated && module === "home" ? "/api/contacts?count=1" : null,
+    LIVE_REFRESH_MS,
+  );
+  const queryError =
+    automationsQuery.error ||
+    channelsQuery.error ||
+    settingsQuery.error ||
+    readinessQuery.error ||
+    statsQuery.error ||
+    activityQuery.error ||
+    contactCountQuery.error;
+  useEffect(() => {
+    if (queryError) setError(queryError.message);
+  }, [queryError]);
+  const data: DashboardData = {
+    ...initial,
+    automations: automationsQuery.data ?? initial.automations,
+    channels: channelsQuery.data ?? initial.channels,
+    readiness: readinessQuery.data ?? initial.readiness,
+    stats: statsQuery.data ?? initial.stats,
+    activity: activityQuery.data ?? initial.activity,
+  };
+  const settings = settingsQuery.data ?? initialSettings;
+  const contactCount = contactCountQuery.data?.total ?? initialContactCount;
   const draft =
     flowId && flowId !== "new"
       ? data.automations.find(
@@ -74,7 +126,7 @@ export default function Studio({
         )
       : undefined;
   const loadingFlow =
-    !!data.setup.authenticated &&
+    !!authenticated &&
     !!flowId &&
     flowId !== "new" &&
     !draft &&
@@ -89,15 +141,13 @@ export default function Studio({
     )
       .then(({ automation }) => {
         if (active)
-          setData((current) => ({
-            ...current,
-            automations: [
+          void automationsQuery.mutate(
+            (current = []) => [
               automation,
-              ...current.automations.filter(
-                (item) => item.id !== automation.id,
-              ),
+              ...current.filter((item) => item.id !== automation.id),
             ],
-          }));
+            { revalidate: false },
+          );
       })
       .catch(() => {
         /* The existing unavailable state handles missing or inaccessible records. */
@@ -108,7 +158,7 @@ export default function Studio({
     return () => {
       active = false;
     };
-  }, [flowId, loadingFlow]);
+  }, [flowId, loadingFlow, api, automationsQuery.mutate]);
   useEffect(() => {
     try {
       const stored = localStorage.getItem(
@@ -126,48 +176,27 @@ export default function Studio({
   }, []);
   const notify = useCallback((message: string) => setToast(message), []);
   const refresh = useCallback(async () => {
-    const [automations, channels, activity, stats, readiness] =
-      await Promise.all([
-        api<Automation[]>("/api/automations"),
-        api<Channel[]>("/api/channels"),
-        api<DashboardData["activity"]>("/api/activity"),
-        api<DashboardData["stats"]>("/api/stats"),
-        api<DashboardData["readiness"]>("/api/readiness"),
-      ]);
-    setData((d) => ({
-      ...d,
-      automations,
-      channels,
-      activity,
-      stats,
-      readiness,
-    }));
-    const contacts = await api<{ total: number }>("/api/contacts");
-    setContactCount(contacts.total);
-  }, []);
+    // Writes already invalidate their dependents; this only resolves the shared
+    // account and automation data required by the action's next screen.
+    await Promise.all([
+      api<Automation[]>("/api/automations"),
+      api<Channel[]>("/api/channels"),
+      api<DashboardData["readiness"]>("/api/readiness"),
+    ]);
+  }, [api]);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(""), 4500);
     return () => clearTimeout(timer);
   }, [toast]);
   useEffect(() => {
-    if (!data.setup.authenticated) return;
-    const interval = setInterval(() => {
-      if (document.visibilityState === "visible")
-        refresh()
-          .then(() =>
-            setError((e) =>
-              e.startsWith("Workspace refresh failed.") ? "" : e,
-            ),
-          )
-          .catch(() =>
-            setError(
-              "Workspace refresh failed. Your saved data is retained. Refresh the page or sign in again.",
-            ),
-          );
-    }, 15000);
-    return () => clearInterval(interval);
-  }, [data.setup.authenticated, refresh]);
+    // First-save history only bridges /new to its saved URL. Once that editor
+    // is left, returning must initialize from the latest cached saved draft.
+    if (flowId !== newlySavedFlow.current) {
+      newlySavedFlow.current = null;
+      savedHistory.current = null;
+    }
+  }, [flowId]);
   useEffect(() => {
     setMobile(false);
     setSwitcher(false);
@@ -231,10 +260,10 @@ export default function Studio({
       method: "POST",
       body: JSON.stringify({ ...a, intent, revisionId }),
     });
-    setData((d) => ({
-      ...d,
-      automations: [result, ...d.automations.filter((x) => x.id !== result.id)],
-    }));
+    await automationsQuery.mutate(
+      (current = []) => [result, ...current.filter((x) => x.id !== result.id)],
+      { revalidate: false },
+    );
     if (flowId === "new" && window.location.pathname === "/automation/new") {
       newlySavedFlow.current = result.id;
       savedHistory.current = currentHistory.current
@@ -500,7 +529,6 @@ export default function Studio({
           {module === "automation" && !flowId && (
             <Library
               automations={data.automations}
-              counts={data.stats.byAutomation}
               preferenceKey={`comment-studio:${data.setup.workspaceSlug}`}
               channels={data.channels}
               timezone={settings.timezone}
@@ -590,7 +618,7 @@ export default function Studio({
                 <GeneralSettings
                   settings={settings}
                   onSaved={(s) => {
-                    setSettings(s);
+                    void settingsQuery.mutate(s, { revalidate: false });
                     setCollapsed(s.collapsedNav);
                     try {
                       localStorage.setItem(
@@ -598,10 +626,6 @@ export default function Studio({
                         JSON.stringify(s.collapsedNav),
                       );
                     } catch {}
-                    setData((d) => ({
-                      ...d,
-                      setup: { ...d.setup, workspaceName: s.name },
-                    }));
                   }}
                 />
               )}

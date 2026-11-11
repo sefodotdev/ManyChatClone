@@ -33,6 +33,8 @@ export function apiHandler(name: string, method: string) {
         );
       if (name === "channels" && method === "POST" && body.action === "check")
         return Response.json(await backend("channels.check", "action", body));
+      if (name === "contacts" && method === "GET" && q.count === "1")
+        return Response.json({ total: await backend("contactCount") });
       if (name === "contacts" && method === "GET" && q.format === "csv") {
         const { items, timezone } = (await backend(
           "contacts",

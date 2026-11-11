@@ -1,5 +1,7 @@
 import { notFound, redirect } from "next/navigation";
-import WorkspacePage from "@/components/workspace-page";
+import { currentWorkspace, clerkIdentity } from "@/lib/auth";
+import { authProvider } from "@/lib/auth-config";
+import { safeAuthReturn } from "@/lib/auth-navigation";
 export const dynamic = "force-dynamic";
 export default async function Page({
   params,
@@ -45,7 +47,13 @@ export default async function Page({
   const q = new URLSearchParams();
   for (const [key, value] of Object.entries(search))
     if (typeof value === "string") q.set(key, value);
-  return (
-    <WorkspacePage returnTo={`/${path.join("/")}${q.size ? `?${q}` : ""}`} />
-  );
+  if (authProvider() === "clerk" && !(await currentWorkspace())) {
+    const target = safeAuthReturn(`/${path.join("/")}${q.size ? `?${q}` : ""}`);
+    redirect(
+      (await clerkIdentity())
+        ? "/account"
+        : `/sign-in?redirect_url=${encodeURIComponent(target)}`,
+    );
+  }
+  return null;
 }

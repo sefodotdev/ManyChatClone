@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import type { Setup, WorkspaceSettings } from "@/lib/types";
-import { api } from "./shared";
+import { useApi } from "./data-cache";
 import { Icon } from "./icons";
 import { ReadinessSummary } from "./readiness";
 import type { WorkspaceReadiness } from "@/lib/readiness";
@@ -35,6 +35,7 @@ export function GeneralSettings({
   settings: WorkspaceSettings;
   onSaved: (s: WorkspaceSettings) => void;
 }) {
+  const api = useApi();
   const [form, setForm] = useState(settings),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),

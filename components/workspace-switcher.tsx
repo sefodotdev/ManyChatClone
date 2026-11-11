@@ -1,7 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { api } from "./shared";
+import { useApi, useCachedQuery } from "./data-cache";
 import type { IdentityWorkspace } from "@/lib/identity";
 import ChannelAvatar from "./channel-avatar";
 export default function WorkspaceSwitcher({
@@ -13,28 +13,19 @@ export default function WorkspaceSwitcher({
   beforeSwitch: () => boolean;
   onClose: () => void;
 }) {
-  const [data, setData] = useState<{
-      items: IdentityWorkspace[];
-      active: IdentityWorkspace | null;
-    } | null>(null),
-    [search, setSearch] = useState(""),
+  const api = useApi();
+  const {
+    data,
+    error: loadError,
+    refresh,
+  } = useCachedQuery<{
+    items: IdentityWorkspace[];
+    active: IdentityWorkspace | null;
+  }>("/api/workspaces");
+  const [search, setSearch] = useState(""),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [generation, setGeneration] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setError("");
-    api<NonNullable<typeof data>>("/api/workspaces")
-      .then((d) => {
-        if (active) setData(d);
-      })
-      .catch((e) => {
-        if (active) setError(e.message);
-      });
-    return () => {
-      active = false;
-    };
-  }, [generation]);
+    [actionError, setError] = useState("");
+  const error = actionError || loadError?.message;
   const rows = data?.items.filter((w) =>
     w.name.toLowerCase().includes(search.toLowerCase()),
   );
@@ -56,10 +47,7 @@ export default function WorkspaceSwitcher({
       {error && (
         <p className="error-inline" role="alert">
           {error}{" "}
-          <button
-            className="text-button"
-            onClick={() => setGeneration((g) => g + 1)}
-          >
+          <button className="text-button" onClick={() => void refresh()}>
             Retry
           </button>
         </p>

@@ -8,17 +8,16 @@ import type { Platform } from "@/lib/types";
 import { Icon } from "./icons";
 import ChannelAvatar from "./channel-avatar";
 import ProfileMenu from "./profile-menu";
-import { api } from "./shared";
+import { useApi, useCachedQuery } from "./data-cache";
 
 export default function AccountManager({
-  initial,
   creating,
   configured,
 }: {
-  initial: AccountCatalog;
   creating: boolean;
   configured: boolean;
 }) {
+  const api = useApi();
   const { user } = useUser(),
     q = useSearchParams();
   const platform: Platform | null =
@@ -30,7 +29,13 @@ export default function AccountManager({
   const [search, setSearch] = useState(""),
     [busy, setBusy] = useState(""),
     [error, setError] = useState("");
-  const rows = initial.items.filter(
+  const catalogQuery = useCachedQuery<AccountCatalog>("/api/account/channels");
+  const catalog = catalogQuery.data ?? {
+    items: [],
+    workspaces: [],
+    active: null,
+  };
+  const rows = catalog.items.filter(
     (item) =>
       (creating ? platform === item.platform : item.connected) &&
       (!creating || !q.get("reconnect") || item.id === q.get("reconnect")) &&
@@ -76,10 +81,10 @@ export default function AccountManager({
           <ProfileMenu beforeLeave={() => true} onError={setError} />
         </div>
       </header>
-      {(error || q.get("error")) && (
+      {(error || catalogQuery.error || q.get("error")) && (
         <div className="account-global-feedback">
           <p role="alert" className="error-inline">
-            {error || q.get("error")}
+            {error || catalogQuery.error?.message || q.get("error")}
           </p>
         </div>
       )}
@@ -291,11 +296,11 @@ export default function AccountManager({
               </div>
             )}
           </div>
-          {!creating && initial.workspaces.length > 0 && (
+          {!creating && catalog.workspaces.length > 0 && (
             <details className="previous-workspaces">
               <summary>Previous workspaces without a connected channel</summary>
               <p>Your saved work is still available.</p>
-              {initial.workspaces.map((w) => (
+              {catalog.workspaces.map((w) => (
                 <button
                   key={w.id}
                   className="text-button"

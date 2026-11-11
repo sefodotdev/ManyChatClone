@@ -6,12 +6,12 @@ Next.js runs on Vercel, Convex runs the backend/database/background jobs, and Cl
 
 ## Environment separation
 
-| Environment | Backend | Sending |
-| --- | --- | --- |
-| Isolated tests/smoke | Disposable official local Convex backend | Disabled; no live credentials |
-| Local development/Vercel preview | `dapper-gecko-449` or a dedicated branch preview deployment | Disabled |
-| Current stable Vercel hostname | Development `dapper-gecko-449` | Live development testing, with explicit opt-in |
-| Reserved Convex production | `brainy-goldfish-703`, empty and unused | Disabled |
+| Environment                      | Backend                                                     | Sending                                        |
+| -------------------------------- | ----------------------------------------------------------- | ---------------------------------------------- |
+| Isolated tests/smoke             | Disposable official local Convex backend                    | Disabled; no live credentials                  |
+| Local development/Vercel preview | `dapper-gecko-449` or a dedicated branch preview deployment | Disabled                                       |
+| Current stable Vercel hostname   | Development `dapper-gecko-449`                              | Live development testing, with explicit opt-in |
+| Reserved Convex production       | `brainy-goldfish-703`, empty and unused                     | Disabled                                       |
 
 The existing Clerk app is retained, including its user IDs. Its `convex` JWT template uses audience `convex`. Configure `CLERK_JWT_ISSUER_DOMAIN` on each Convex deployment to that Clerk instance's HTTPS frontend issuer. Never accept a user/workspace ID from a browser as authorization. Production Clerk keys, domain configuration and enabled email/Facebook methods remain Clerk instance responsibilities; the current installation uses its existing development Clerk instance rather than silently creating new identities.
 
@@ -144,3 +144,35 @@ The owner requested real automation testing without moving the backend to produc
 Keep the active deployment at `dapper-gecko-449`. Do not relabel it as production or enable the reserved production backend. Current-account settings and readiness expose the actual live-testing state. Local editor previews remain simulations; published automations can process new eligible real comments once the gate is enabled. Existing blocked or uncertain jobs are never automatically retried. This update preserves the user's connected account, published automation and recorded blocked attempt; it performs no database reset or migration.
 
 The matching frontend is deployed as `dpl_EcGjCsF9zM2TYtVGRGvsjwo1a7XP` (`manychat-clone-iyhqir6ge-seif-khaleds-projects-3ddbd0bd.vercel.app`), **READY** on the existing stable hostname. The deployed workspace-readiness query confirmed `{ enabled: true, environment: "development", developmentTesting: true }`. The earlier blocked job remains in review; no pending jobs were replayed. Reserved production still reports `DELIVERY_MODE=disabled`. Validation passed 75 tests, typecheck, local/cloud production builds, isolated API and editor browser smoke (including automatic Facebook binding), and hosted sign-in/account routing checks. Verification itself did not send Meta messages; a fresh matching comment is required to test actual provider acceptance.
+
+### Shared browser caching — 11 November 2026
+
+The workspace/account shells now preserve a scoped SWR cache during navigation.
+Workspace menus, folders/tags, contacts, delivery history, templates, settings,
+media pages and automation details reuse fetched data. Server-rendered data
+seeds the cache. The former 15-second dashboard polling cascade is replaced by
+silent refreshes for mounted live views, with hidden/offline tab suppression and
+mutation invalidation. Static fonts have public cache headers; private API data
+remains no-store outside browser memory. See [the complete cache audit](client-caching.md).
+
+Validation passed 124 tests, typecheck, the production build, isolated API smoke,
+and the complete desktop/mobile UI smoke. Added browser assertions verify no
+requests during the old polling window, presentation-only List/Grid reuse, and
+navigation cache retention. API smoke verifies count-only reads, font/private
+cache headers, and rejection of mismatched workspace headers.
+
+Vercel deployment `dpl_5KcD1Aa89QVgesBWY7QLzkgD8vSr`
+(`manychat-clone-2f3blb2x9-seif-khaleds-projects-3ddbd0bd.vercel.app`) is **READY**
+on `https://manychat-clone-lilac.vercel.app`. Hosted checks passed for sign-in,
+protected APIs, deep-link redirects, font cache headers and invalid webhook
+signature rejection. The bounded runtime error scan returned no entries.
+The frontend retains development Convex `dapper-gecko-449` and
+`APP_ENVIRONMENT=development`; no Convex functions or delivery settings changed.
+
+The Clerk development integration smoke also passed new/existing email OTP,
+account-catalog rendering, desktop/mobile workspace menus, workspace switching,
+legacy ownership linking and session revocation. Its out-of-band asset fixture
+now simulates the full-document OAuth return before expecting newly authorized
+accounts. Disposable test identities were removed; all workspace fixtures used
+an isolated local Convex backend. An initial menu-opening timing failure did
+not recur on the diagnostic rerun.

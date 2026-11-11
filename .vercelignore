@@ -4,3 +4,4 @@ data/
 .next-validation/
 convex-tests/
 tests/
+client-tests/

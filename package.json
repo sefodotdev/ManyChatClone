@@ -30,6 +30,7 @@
     "next": "^16.2.9",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "swr": "^2.5.1",
     "zod": "^4.1.0"
   },
   "devDependencies": {
@@ -38,6 +39,7 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "convex-test": "^0.0.67",
+    "jsdom": "^29.1.1",
     "prettier": "^3.9.10",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0",

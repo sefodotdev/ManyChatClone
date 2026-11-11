@@ -39,10 +39,20 @@ export function checkOrigin(request: Request) {
   );
 }
 export async function guard(req: Request, mutate = false) {
-  if (!(await authorized()))
+  const workspace = await currentWorkspace();
+  if (!workspace)
     return Response.json(
       { error: "Sign in to your workspace to continue." },
       { status: 401 },
+    );
+  const expectedWorkspace = req.headers.get("X-Workspace-Id");
+  if (expectedWorkspace && expectedWorkspace !== workspace.id)
+    return Response.json(
+      {
+        error:
+          "Your active workspace changed in another tab. Reload to continue.",
+      },
+      { status: 409 },
     );
   if (mutate && !checkOrigin(req))
     return Response.json({ error: "Invalid request origin." }, { status: 403 });

@@ -12,7 +12,8 @@ import {
 import Link from "next/link";
 import type { Automation, Channel, Media, FlowMetrics } from "@/lib/types";
 import { automationSchema, renderMessage } from "@/lib/automation";
-import { api, PlatformIcon } from "./shared";
+import { PlatformIcon } from "./shared";
+import { useApi, useCachedQuery } from "./data-cache";
 import { Icon } from "./icons";
 import Modal from "./modal";
 import FlowCanvas from "./flow-canvas";
@@ -76,6 +77,7 @@ export default function Editor({
   initialHistory?: DraftHistory | null;
   onHistoryChange?: (history: DraftHistory) => void;
 }) {
+  const api = useApi();
   const mobile = useMobileNodeEditor();
   const automationTitle = useRef<HTMLInputElement>(null);
   const [confirmation, setConfirmation] = useState<"delete" | "revert" | null>(
@@ -136,10 +138,10 @@ export default function Editor({
     [recovery, setRecovery] = useState<Partial<Automation> | null>(null),
     [storageReady, setStorageReady] = useState(false),
     [error, setError] = useState(""),
-    [posts, setPosts] = useState<Media[]>([]),
-    [after, setAfter] = useState<string | null>(null),
-    [loadingPosts, setLoadingPosts] = useState(false),
-    [postError, setPostError] = useState(""),
+    [morePosts, setMorePosts] = useState<Media[]>([]),
+    [moreAfter, setAfter] = useState<string | null | undefined>(undefined),
+    [loadingMorePosts, setLoadingPosts] = useState(false),
+    [morePostError, setPostError] = useState(""),
     [specific, setSpecific] = useState(!!initialDocument.postId),
     [comment, setComment] = useState("Please send the LINK"),
     [testPost, setTestPost] = useState(initial.postId || ""),
@@ -148,9 +150,31 @@ export default function Editor({
     [previewVariant, setPreviewVariant] = useState(0),
     [result, setResult] = useState<string | null>(null),
     [history, setHistory] = useState<Revision[] | null>(null),
-    [metrics, setMetrics] = useState<FlowMetrics | null>(null),
     [published, setPublished] = useState(false),
     [revisionPreview, setRevisionPreview] = useState<Revision | null>(null);
+  const mediaQuery = useCachedQuery<{ data: Media[]; after: string | null }>(
+    form.channelId
+      ? `/api/channels?media=${encodeURIComponent(form.channelId)}`
+      : null,
+  );
+  const posts = [
+    ...(mediaQuery.data?.data ?? []),
+    ...morePosts.filter(
+      (post) => !mediaQuery.data?.data.some((item) => item.id === post.id),
+    ),
+  ];
+  const after =
+    moreAfter === undefined ? (mediaQuery.data?.after ?? null) : moreAfter;
+  const loadingPosts =
+    loadingMorePosts || (!mediaQuery.data && mediaQuery.isLoading);
+  const postError = morePostError || mediaQuery.error?.message;
+  const metricsQuery = useCachedQuery<{ metrics: FlowMetrics }>(
+    initial.id ? `/api/automations?id=${encodeURIComponent(initial.id)}` : null,
+  );
+  const metrics = metricsQuery.data?.metrics;
+  useEffect(() => {
+    if (metricsQuery.error) setError(metricsQuery.error.message);
+  }, [metricsQuery.error]);
   useEffect(() => {
     if (!previewOpen) return;
     const previous = document.activeElement as HTMLElement | null;
@@ -251,46 +275,15 @@ export default function Editor({
     };
   }, [dirty, onDirty]);
   useEffect(() => {
-    const generation = ++mediaGeneration.current;
-    setPosts([]);
-    setAfter(null);
+    mediaGeneration.current++;
+    setMorePosts([]);
+    setAfter(undefined);
     setPostError("");
     setLoadingPosts(false);
-    if (!form.channelId) return;
-    setLoadingPosts(true);
-    api<{ data: Media[]; after: string | null }>(
-      `/api/channels?media=${encodeURIComponent(form.channelId)}`,
-    )
-      .then((r) => {
-        if (generation === mediaGeneration.current) {
-          setPosts(r.data);
-          setAfter(r.after);
-        }
-      })
-      .catch((e) => {
-        if (generation === mediaGeneration.current) setPostError(e.message);
-      })
-      .finally(() => {
-        if (generation === mediaGeneration.current) setLoadingPosts(false);
-      });
     return () => {
       mediaGeneration.current++;
     };
   }, [form.channelId]);
-  useEffect(() => {
-    if (!initial.id) return;
-    let active = true;
-    api<{ metrics: FlowMetrics }>(`/api/automations?id=${initial.id}`)
-      .then((r) => {
-        if (active) setMetrics(r.metrics);
-      })
-      .catch((e) => {
-        if (active) setError(e.message);
-      });
-    return () => {
-      active = false;
-    };
-  }, [initial.id, initial.publishedRevisionId]);
   const update = useCallback((patch: Partial<Automation>) => {
     hasEdited.current = true;
     dispatch({ type: "edit", patch });
@@ -408,7 +401,7 @@ export default function Editor({
         `/api/channels?media=${encodeURIComponent(form.channelId)}&after=${encodeURIComponent(after)}`,
       );
       if (generation === mediaGeneration.current) {
-        setPosts((p) => [
+        setMorePosts((p) => [
           ...p,
           ...r.data.filter((x) => !p.some((y) => y.id === x.id)),
         ]);

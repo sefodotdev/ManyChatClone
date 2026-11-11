@@ -6,7 +6,8 @@ import WorkspaceAccount from "./workspace-account";
 import { templates } from "@/lib/templates";
 import { renderMessage } from "@/lib/automation";
 import Modal from "./modal";
-import { api, PlatformIcon } from "./shared";
+import { PlatformIcon } from "./shared";
+import { useApi } from "./data-cache";
 import { Icon } from "./icons";
 export default function TemplateCatalog({
   channels,
@@ -23,6 +24,7 @@ export default function TemplateCatalog({
   const channel = channels.length === 1 ? channels[0] : undefined;
   const platform = channel?.platform || "instagram",
     channelId = channel?.id || "";
+  const api = useApi();
   const [search, setSearch] = useState(""),
     [goal, setGoal] = useState("all"),
     [chosen, setChosen] = useState<(typeof templates)[number] | null>(null),

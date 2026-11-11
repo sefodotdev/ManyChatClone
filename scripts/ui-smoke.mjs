@@ -154,6 +154,55 @@ try {
     .click();
   await page.getByRole("link", { name: "Automation", exact: true }).click();
   await expect(page).toHaveURL(`${origin}/automation`);
+  await expect(
+    page.getByRole("heading", {
+      name: "Create a comment automation",
+      exact: true,
+    }),
+  ).toBeVisible();
+  const cacheRequests = [];
+  const trackCacheRequests = (request) => {
+    if (
+      request.method() === "GET" &&
+      new URL(request.url()).pathname.startsWith("/api/")
+    )
+      cacheRequests.push(request.url());
+  };
+  page.on("request", trackCacheRequests);
+  await page.waitForTimeout(16_000);
+  assert.deepEqual(
+    cacheRequests,
+    [],
+    "The old 15-second dashboard/list polling loop is gone",
+  );
+  for (const name of ["Grid", "List"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    await page.waitForTimeout(250);
+  }
+  assert.deepEqual(
+    cacheRequests,
+    [],
+    "Presentation-only list/grid changes reuse the same data",
+  );
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Welcome to My workspace", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Automation", exact: true }).click();
+  await expect(
+    page.getByRole("heading", {
+      name: "Create a comment automation",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.waitForTimeout(250);
+  assert.deepEqual(
+    cacheRequests,
+    [],
+    "Workspace navigation retains cached lists, folders, and server-seeded dashboard data",
+  );
+  page.off("request", trackCacheRequests);
+
   await page
     .getByRole("button", { name: "Create folder", exact: true })
     .click();

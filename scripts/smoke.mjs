@@ -104,6 +104,30 @@ try {
     "Content-Type": "application/json",
     Origin: origin,
   };
+  const countResponse = await fetch(`${origin}/api/contacts?count=1`, {
+    headers,
+  });
+  assert.equal(countResponse.status, 200);
+  assert.deepEqual(await countResponse.json(), { total: 0 });
+  assert.match(countResponse.headers.get("cache-control"), /no-store/);
+  for (const method of ["GET", "POST"]) {
+    const mismatched = await fetch(`${origin}/api/settings`, {
+      method,
+      headers: { ...headers, "X-Workspace-Id": "another-workspace" },
+      ...(method === "POST" ? { body: "{}" } : {}),
+    });
+    assert.equal(
+      mismatched.status,
+      409,
+      "Cached tabs cannot use a different active workspace",
+    );
+  }
+  const fontResponse = await fetch(`${origin}/fonts/InterVariable.woff2`);
+  assert.equal(fontResponse.status, 200);
+  assert.match(
+    fontResponse.headers.get("cache-control"),
+    /public, max-age=86400/,
+  );
   assert.equal(
     (await fetch(`${origin}/api/account/channels`, { headers })).status,
     401,

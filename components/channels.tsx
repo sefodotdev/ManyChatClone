@@ -5,7 +5,7 @@ import { formatDate, plural } from "@/lib/format";
 import type { WorkspaceReadiness } from "@/lib/readiness";
 import { DeliveryEvidence, ReadinessSummary } from "./readiness";
 import type { Automation, Channel, Setup, Platform } from "@/lib/types";
-import { api } from "./shared";
+import { useApi } from "./data-cache";
 import { Icon } from "./icons";
 import Modal from "./modal";
 import ChannelAvatar from "./channel-avatar";
@@ -28,6 +28,7 @@ export default function Channels({
   readiness?: WorkspaceReadiness;
   timezone: string;
 }) {
+  const api = useApi();
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<{

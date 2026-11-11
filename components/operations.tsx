@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import type { Activity, Channel } from "@/lib/types";
 import type { DeliveryDetail, OperationsHistory } from "@/lib/backend-types";
 import { messageSendModeLabel } from "@/lib/message-content";
@@ -12,9 +12,11 @@ import {
   outcomeLabel,
   plural,
 } from "@/lib/format";
-import { api, PlatformIcon } from "./shared";
+import { PlatformIcon } from "./shared";
+import { useApi, useCachedQuery } from "./data-cache";
 import { Icon } from "./icons";
 import Modal from "./modal";
+import { LIVE_REFRESH_MS } from "@/lib/client-cache";
 type OperationsData = OperationsHistory;
 type Detail = DeliveryDetail;
 function deliveryLabel(row: Activity) {
@@ -34,52 +36,41 @@ export default function Operations({
   logsOnly?: boolean;
   channel?: Channel;
 }) {
+  const api = useApi();
   const q = useSearchParams(),
-    router = useRouter(),
     pathname = usePathname();
   const query = new URLSearchParams(q.toString());
   if (channel) query.delete("platform");
   query.set("view", logsOnly ? "logs" : "deliveries");
   const queryString = query.toString();
-  const [data, setData] = useState<OperationsData | null>(null),
-    [error, setError] = useState(""),
-    [detailError, setDetailError] = useState(""),
+  const history = useCachedQuery<OperationsData>(
+    `/api/operations?${queryString}`,
+    LIVE_REFRESH_MS,
+  );
+  const [filterError, setError] = useState("");
+  const data = history.data,
+    error = filterError || history.error?.message;
+  const [detailError, setDetailError] = useState(""),
     [detail, setDetail] = useState<Detail | null>(null),
     [note, setNote] = useState(""),
     [outcome, setOutcome] = useState("cancelled"),
     [busy, setBusy] = useState(false),
-    [loading, setLoading] = useState(true),
     [selected, setSelected] = useState<string[]>([]),
-    [cancel, setCancel] = useState<string[] | null>(null),
-    [generation, setGeneration] = useState(0);
+    [cancel, setCancel] = useState<string[] | null>(null);
+  const loading = !data && history.isLoading;
   const detailRequest = useRef(0);
   const date = (s: string | null | undefined) => formatDate(s, timezone);
   function filter(patch: Record<string, string>) {
+    setError("");
     const params = new URLSearchParams(q.toString());
     params.delete("page");
     for (const [key, value] of Object.entries(patch))
       value ? params.set(key, value) : params.delete(key);
-    router.push(`${pathname}?${params}`);
+    window.history.pushState(null, "", `${pathname}?${params}`);
   }
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError("");
     setSelected([]);
-    api<OperationsData>(`/api/operations?${queryString}`)
-      .then((d) => {
-        if (active) setData(d);
-      })
-      .catch((e) => {
-        if (active) setError(e.message);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [queryString, generation]);
+  }, [queryString]);
   async function inspect(row: Activity) {
     const request = ++detailRequest.current;
     setDetail({ delivery: row, attempts: [], reviews: [] });
@@ -102,7 +93,7 @@ export default function Operations({
   const movePage = (value: number) => {
     const params = new URLSearchParams(q.toString());
     params.set("page", String(value));
-    router.push(`${pathname}?${params}`);
+    window.history.pushState(null, "", `${pathname}?${params}`);
   };
   const pagination = data && (
     <div className="pagination">
@@ -139,7 +130,7 @@ export default function Operations({
         <button
           className="button secondary"
           disabled={loading || busy}
-          onClick={() => setGeneration((g) => g + 1)}
+          onClick={() => void history.refresh()}
         >
           <Icon name="refresh" size={17} />
           Refresh
@@ -554,7 +545,6 @@ export default function Operations({
                     }),
                   });
                   await inspect(detail.delivery);
-                  setGeneration((g) => g + 1);
                 } catch (e) {
                   setDetailError((e as Error).message);
                 } finally {
@@ -641,7 +631,6 @@ export default function Operations({
                   setCancel(null);
                   setDetail(null);
                   setSelected([]);
-                  setGeneration((g) => g + 1);
                 } catch (e) {
                   setDetailError((e as Error).message);
                 } finally {

@@ -250,6 +250,9 @@ try {
       },
     })),
   );
+  // Real account authorization returns from Meta by full document navigation.
+  // The direct fixture insertion bypasses that handoff, so reproduce its cache reset.
+  await page.reload();
   await page
     .locator(".account-page-heading")
     .getByRole("link", { name: "New Account", exact: true })
@@ -409,6 +412,7 @@ try {
     await page.setViewportSize(viewport);
     if (viewport.width < 760)
       await page.getByRole("button", { name: "Toggle navigation" }).click();
+    console.log(`Clerk smoke: opening workspace menu at ${viewport.width}px.`);
     await workspaceTrigger.click();
     await expect(dropdown).toBeVisible();
     await expect(workspaceTrigger).toHaveAttribute("aria-expanded", "true");

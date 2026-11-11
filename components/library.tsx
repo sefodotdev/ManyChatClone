@@ -2,16 +2,17 @@
 import { formatDate, outcomeLabel, plural } from "@/lib/format";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import type { Automation, Folder, Channel } from "@/lib/types";
-import { api, PlatformIcon } from "./shared";
+import { PlatformIcon } from "./shared";
+import { useApi, useCachedQuery } from "./data-cache";
 import { Icon } from "./icons";
 import Modal from "./modal";
 import TemplateCatalog from "./template-catalog";
 import type { LibraryResult } from "@/lib/backend-types";
+import { LIVE_REFRESH_MS } from "@/lib/client-cache";
 export default function Library({
   automations,
-  counts,
   timezone,
   channels,
   refresh,
@@ -20,7 +21,6 @@ export default function Library({
   preferenceKey,
 }: {
   automations: Automation[];
-  counts: Record<string, number>;
   timezone: string;
   channels: Channel[];
   refresh: () => Promise<void>;
@@ -28,8 +28,8 @@ export default function Library({
   onEdit: (id: string) => void;
   preferenceKey: string;
 }) {
-  const router = useRouter(),
-    q = useSearchParams(),
+  const api = useApi();
+  const q = useSearchParams(),
     folder = q.get("folder") || "",
     trash = q.get("trash") === "1";
   const search = q.get("search") || "",
@@ -52,16 +52,15 @@ export default function Library({
         );
       } catch {}
     }
-    router.push(`/automation?${next}`);
+    window.history.pushState(null, "", `/automation?${next}`);
   }
   const params = new URLSearchParams(q.toString());
   if (channels.length === 1) params.delete("platform");
   params.set("view", "library");
   const queryString = params.toString();
-  const [folders, setFolders] = useState<Folder[]>([]),
-    [result, setResult] = useState<LibraryResult | null>(null),
-    [catalog, setCatalog] = useState(q.get("templates") === "1"),
-    [loading, setLoading] = useState(true),
+  const foldersQuery = useCachedQuery<Folder[]>("/api/folders");
+  const folders = foldersQuery.data ?? [];
+  const [catalog, setCatalog] = useState(q.get("templates") === "1"),
     [metadata, setMetadata] = useState<{
       flow: Automation;
       action: "rename" | "move";
@@ -87,36 +86,24 @@ export default function Library({
       if (layout === "grid") {
         const next = new URLSearchParams(q.toString());
         next.set("layout", layout);
-        router.replace(`/automation?${next}`);
+        window.history.replaceState(null, "", `/automation?${next}`);
       }
     } catch {}
-  }, [preferenceKey, q, router]);
+  }, [preferenceKey, q]);
+  const [debouncedQuery, setDebouncedQuery] = useState(queryString);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(queryString), 150);
+    return () => clearTimeout(timer);
+  }, [queryString]);
+  const libraryQuery = useCachedQuery<LibraryResult>(
+    `/api/automations?${debouncedQuery}`,
+    LIVE_REFRESH_MS,
+  );
+  const result = libraryQuery.data;
+  const loading = !result && libraryQuery.isLoading;
   async function loadFolders() {
-    setFolders(await api<Folder[]>("/api/folders"));
+    await api<Folder[]>("/api/folders");
   }
-  useEffect(() => {
-    loadFolders().catch((e) => setError(e.message));
-  }, []);
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    const timer = setTimeout(() => {
-      api<LibraryResult>(`/api/automations?${queryString}`)
-        .then((r) => {
-          if (active) setResult(r);
-        })
-        .catch((e) => {
-          if (active) setError(e.message);
-        })
-        .finally(() => {
-          if (active) setLoading(false);
-        });
-    }, 150);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [queryString, automations, counts]);
   useEffect(() => {
     setSelected([]);
     setError("");
@@ -128,7 +115,7 @@ export default function Library({
   function setPage(page: number) {
     const next = new URLSearchParams(q.toString());
     next.set("page", String(page));
-    router.push(`/automation?${next}`);
+    window.history.pushState(null, "", `/automation?${next}`);
   }
   async function selectedAction(action: (a: Automation) => Promise<unknown>) {
     let done = 0;
@@ -342,9 +329,11 @@ export default function Library({
             </button>
           )}
         </div>
-        {error && (
+        {(error || libraryQuery.error || foldersQuery.error) && (
           <div role="alert" className="error-inline">
-            {error}
+            {error ||
+              libraryQuery.error?.message ||
+              foldersQuery.error?.message}
           </div>
         )}
         <div className="table-toolbar">
