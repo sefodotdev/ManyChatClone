@@ -215,6 +215,24 @@
 }
 .profile-identity > div {
   min-width: 0;
+  flex: 1;
+}
+.profile-edit {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.profile-edit:hover,
+.profile-edit:focus-visible {
+  background: var(--bg);
+  color: var(--ink);
 }
 .profile-identity strong,
 .profile-identity small {
@@ -3796,7 +3814,8 @@ td > .platform-icon {
   background: #dedede;
   flex: 1;
 }
-.auth-facebook {
+.auth-facebook,
+.auth-google {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3811,10 +3830,17 @@ td > .platform-icon {
   color: #414141;
   background: white;
 }
+.auth-google {
+  margin-bottom: 10px;
+}
+.auth-google > svg {
+  color: #4285f4;
+}
 .auth-facebook > svg {
   color: #0879f1;
 }
-.auth-facebook:hover {
+.auth-facebook:hover,
+.auth-google:hover {
   background: #f8faff;
   border-color: #b1c5df;
 }

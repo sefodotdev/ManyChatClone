@@ -234,12 +234,12 @@ export function ClerkAuthForm({
       setBusy(false);
     }
   }
-  async function facebook() {
+  async function socialSignIn(strategy: "oauth_google" | "oauth_facebook") {
     setBusy(true);
     setError("");
     try {
       const result = await signIn.sso({
-        strategy: "oauth_facebook",
+        strategy,
         redirectUrl: destination,
         redirectCallbackUrl: `/sso-callback?redirect_url=${encodeURIComponent(destination)}`,
       });
@@ -403,9 +403,19 @@ export function ClerkAuthForm({
                     <span />
                   </div>
                   <button
+                    type="button"
+                    className="auth-google"
+                    disabled={pending}
+                    onClick={() => socialSignIn("oauth_google")}
+                  >
+                    <Icon name="google" size={19} weight="bold" />
+                    Continue with Google
+                  </button>
+                  <button
+                    type="button"
                     className="auth-facebook"
                     disabled={pending}
-                    onClick={facebook}
+                    onClick={() => socialSignIn("oauth_facebook")}
                   >
                     <Icon name="facebook" size={19} weight="fill" />
                     Sign in with Facebook

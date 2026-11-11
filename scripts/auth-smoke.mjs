@@ -174,6 +174,9 @@ try {
   await expect(
     page.getByRole("button", { name: "Sign in with Facebook", exact: true }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Continue with Google", exact: true }),
+  ).toBeVisible();
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
   await expect(page.locator(".app-header .app-page-title")).toHaveText(
     "Sign in",
@@ -253,6 +256,12 @@ try {
 
   const testUser = (await clerk.users.getUserList({ emailAddress: [email] }))
     .data[0];
+  await page.locator("summary").filter({ hasText: "My Profile" }).click();
+  await page.getByRole("button", { name: "Edit profile", exact: true }).click();
+  await expect(page.locator(".cl-userProfile-root")).toBeVisible();
+  await expect(page.locator(".profile-disclosure")).not.toHaveAttribute("open");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".cl-userProfile-root")).toHaveCount(0);
   await backend.seed(
     "account_assets",
     ["facebook", "instagram"].map((platform) => ({
@@ -519,7 +528,17 @@ try {
   assert.equal(secondLogoutResponse.status(), 200);
   console.log("Clerk smoke: switched workspace session revoked.");
   await expect(page).toHaveURL(/\/sign-in/);
-  // Verify the actual provider redirect without signing in to a real Facebook account.
+  // Verify provider redirects without signing in to real Google/Facebook accounts.
+  let googleRedirect = false;
+  await page.route(/^https:\/\/accounts\.google\.com\//, (route) => {
+    googleRedirect = true;
+    return route.abort();
+  });
+  await page
+    .getByRole("button", { name: "Continue with Google", exact: true })
+    .click();
+  await expect.poll(() => googleRedirect, { timeout: 25000 }).toBe(true);
+  await page.goto(`${origin}/sign-in`);
   let facebookRedirect = false;
   await page.route(/^https:\/\/(?:www\.)?facebook\.com\//, (route) => {
     facebookRedirect = true;
@@ -530,7 +549,7 @@ try {
     .click();
   await expect.poll(() => facebookRedirect, { timeout: 25000 }).toBe(true);
   console.log(
-    "Clerk smoke passed: new and existing email OTP, incorrect code, cooldown, workspace isolation/create/link/switch, sign-out/revocation, and Facebook authorization redirect. No real messages or emails sent.",
+    "Clerk smoke passed: new and existing email OTP, incorrect code, cooldown, profile settings, workspace isolation/create/link/switch, sign-out/revocation, and Google/Facebook authorization redirects. No real messages or emails sent.",
   );
 } catch (error) {
   failed = true;

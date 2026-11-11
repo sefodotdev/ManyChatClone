@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useUser } from "@clerk/nextjs";
+import { accountProfile } from "@/lib/account-profile";
 import type { AccountCatalog, AccountChannel } from "@/lib/account-types";
 import type { Platform } from "@/lib/types";
 import { Icon } from "./icons";
@@ -76,7 +77,7 @@ export default function AccountManager({
         brandHref="/account"
       >
         <div className="account-header-profile">
-          <span>{user?.fullName || "My account"}</span>
+          <span>{accountProfile(user).name}</span>
           <ProfileMenu beforeLeave={() => true} onError={setError} />
         </div>
       </AppHeader>

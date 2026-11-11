@@ -2,7 +2,33 @@
 
 # Clerk authentication — 8 November 2026
 
-The project now uses Clerk personal identities, email verification codes and Facebook sign-in. The independent login UI follows the supplied split gray/white reference, with InterVariable and blue actions. Google, Apple, Telegram and password sign-in are not offered.
+The project uses Clerk personal identities, email verification codes, Google sign-in and Facebook sign-in. The independent login UI follows the supplied split gray/white reference, with InterVariable and blue actions. Apple, Telegram and password sign-in are not offered.
+
+## Profile photos and Google sign-in — 11 November 2026
+
+Google authentication is enabled in the existing development instance using
+Clerk's shared development credentials. The custom sign-in/sign-up form offers
+**Continue with Google** through the same validated callback and session-task
+handling as Facebook. Email-code and Facebook authentication remain enabled.
+
+An email verification code proves ownership of an email address; it does not
+grant access to the mailbox provider's profile photo or name. Existing email-only
+users can open **My Profile → Edit profile** (the pencil) and connect Google in
+Clerk's profile settings. This links the provider to the current identity. They
+can also upload a photo there. No photo is inferred from an email address, and
+Facebook Page/Instagram channel pictures are separate from the personal profile.
+
+The shared profile renderer prefers Clerk's actual uploaded/OAuth image, then
+images from verified linked accounts, then Clerk's generated avatar. Failed
+image URLs fall through that list. Display names use the personal profile name,
+then a verified linked account's name, username or email. Clerk profile changes
+update the account header and both avatars through the existing user resource.
+
+Real Google/Facebook authorization still requires the user's provider consent.
+The integration check verifies OAuth initiation, not completion with a real
+provider account. The previously observed shared Facebook **App not active**
+blocker below is not resolved by these image changes. A future Clerk production
+instance needs custom Google and Facebook OAuth credentials.
 
 ## Created and configured through the CLI
 
@@ -16,7 +42,7 @@ The saved remote configuration was read back after applying a partial CLI patch:
 
 - Email required at registration, verified with an email code; email-code sign-in enabled.
 - Password authentication and password requirements disabled.
-- Facebook enabled for authentication. Every other social connection disabled.
+- Facebook enabled for authentication initially; Google was added on 11 November 2026. Other social connections remain disabled.
 - Username, phone and Web3 registration/sign-in disabled; passkey sign-in disabled. No mandatory name, MFA or organization-selection task was introduced.
 - Application paths `/sign-in`, `/sign-up`, and `/` configured.
 

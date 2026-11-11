@@ -277,3 +277,26 @@ now simulates the full-document OAuth return before expecting newly authorized
 accounts. Disposable test identities were removed; all workspace fixtures used
 an isolated local Convex backend. An initial menu-opening timing failure did
 not recur on the diagnostic rerun.
+### Personal profile photos and Google sign-in — 11 November 2026
+
+Google is enabled for authentication in the existing Clerk development instance,
+and the sign-in/sign-up form now offers **Continue with Google**. The shared
+personal profile renderer prefers real Clerk/OAuth images and verified linked
+account photos over the generated avatar. Its pencil action opens Clerk profile
+settings to link a provider or upload a picture. Email-code authentication alone
+cannot retrieve a Google account photo. The account header shares the same name
+fallback as the profile menu.
+
+Validation passed 131 tests, typecheck, the production build, isolated API smoke,
+and Clerk integration smoke covering profile settings and Google/Facebook OAuth
+initiation. Real provider sign-in still requires user consent; the previously
+documented shared Facebook provider blocker remains unverified.
+
+Vercel deployment `dpl_HTo4ULzv4TnUJVQbgWEhNJTA4BsM`
+(`manychat-clone-3z59nugzt-seif-khaleds-projects-3ddbd0bd.vercel.app`) is **READY**
+on `https://manychat-clone-lilac.vercel.app`. No Convex functions, runtime data,
+environment variables or delivery settings were changed. The frontend retains
+the existing development backend.
+Hosted sign-in/sign-up checks confirmed both provider buttons. Protected account
+and automation APIs still reject unauthenticated requests. The bounded runtime
+error log scan returned no entries.

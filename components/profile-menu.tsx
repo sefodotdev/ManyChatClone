@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useUser } from "@clerk/nextjs";
+import { useClerk, useUser } from "@clerk/nextjs";
+import { accountProfile } from "@/lib/account-profile";
 import { Icon } from "./icons";
 import AccountSignOut from "./account-sign-out";
 
@@ -15,9 +16,22 @@ export default function ProfileMenu({
   slug?: string;
 }) {
   const { user } = useUser();
-  const [failedImage, setFailedImage] = useState("");
-  const picture =
-    user?.imageUrl && user.imageUrl !== failedImage ? user.imageUrl : undefined;
+  const { openUserProfile } = useClerk();
+  const [failedImages, setFailedImages] = useState<{
+    userId?: string;
+    urls: string[];
+  }>({ urls: [] });
+  const { name, pictures } = accountProfile(user);
+  const picture = pictures.find(
+    (url) =>
+      failedImages.userId !== user?.id || !failedImages.urls.includes(url),
+  );
+  function imageFailed(url: string) {
+    setFailedImages((previous) => ({
+      userId: user?.id,
+      urls: [...(previous.userId === user?.id ? previous.urls : []), url],
+    }));
+  }
   const details = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const outside = (event: PointerEvent) => {
@@ -37,8 +51,6 @@ export default function ProfileMenu({
       document.removeEventListener("keydown", escape);
     };
   }, []);
-  const name =
-    user?.fullName || user?.primaryEmailAddress?.emailAddress || "My profile";
   return (
     <details className="profile-disclosure" ref={details}>
       <summary className="nav-item" title="My Profile">
@@ -50,7 +62,7 @@ export default function ProfileMenu({
             width={24}
             height={24}
             referrerPolicy="no-referrer"
-            onError={() => setFailedImage(picture)}
+            onError={() => imageFailed(picture)}
           />
         ) : (
           <Icon name="users" size={23} />
@@ -66,7 +78,7 @@ export default function ProfileMenu({
               width={48}
               height={48}
               referrerPolicy="no-referrer"
-              onError={() => setFailedImage(picture)}
+              onError={() => imageFailed(picture)}
             />
           ) : (
             <span className="workspace-avatar">{name[0]}</span>
@@ -75,6 +87,20 @@ export default function ProfileMenu({
             <strong>{name}</strong>
             <small>{user?.primaryEmailAddress?.emailAddress}</small>
           </div>
+          <button
+            type="button"
+            className="profile-edit"
+            aria-label="Edit profile"
+            title="Edit profile and connected sign-in accounts"
+            disabled={!user}
+            onClick={() => {
+              if (!beforeLeave()) return;
+              details.current?.removeAttribute("open");
+              openUserProfile();
+            }}
+          >
+            <Icon name="edit" size={17} />
+          </button>
         </div>
         <Link href="/account" className="profile-menu-link">
           <Icon name="users" />
