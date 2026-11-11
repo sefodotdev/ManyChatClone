@@ -142,7 +142,7 @@ try {
     .fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to My workspace" }),
+    page.getByRole("heading", { name: "Welcome My" }),
   ).toBeVisible();
   await expect(page.locator("body")).toHaveCSS("font-family", /InterVariable/);
   await page
@@ -186,7 +186,7 @@ try {
   );
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to My workspace", exact: true }),
+    page.getByRole("heading", { name: "Welcome My", exact: true }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Automation", exact: true }).click();
   await expect(
@@ -1061,7 +1061,7 @@ try {
   );
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to Regression workspace" }),
+    page.getByRole("heading", { name: "Welcome Regression" }),
   ).toBeVisible();
   // Facebook workspaces also inherit their account without any channel picker.
   const registered = await page.request.post(`${origin}/api/session`, {

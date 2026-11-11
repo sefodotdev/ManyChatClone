@@ -30,7 +30,7 @@ export default function Home({
     <section className="module-content home-content">
       <div className="page-heading">
         <div>
-          <h1>Welcome to {data.setup.workspaceName}</h1>
+          <h1>Welcome {data.setup.workspaceName?.trim().split(/\s+/)[0]}</h1>
           <p>Automate comments and messages for this workspace's account.</p>
         </div>
         <Link className="button primary" href="/automation/new">

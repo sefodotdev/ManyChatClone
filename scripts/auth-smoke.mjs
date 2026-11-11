@@ -366,7 +366,7 @@ try {
     .getByRole("button", { name: "Link workspace", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to My workspace", exact: true }),
+    page.getByRole("heading", { name: "Welcome My", exact: true }),
   ).toBeVisible();
   assert.equal(await backend.record("sessions", "old-owner-session"), null);
   assert.equal(
@@ -403,7 +403,7 @@ try {
     });
   await page.getByRole("button", { name: /Open workspace for/ }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to My workspace", exact: true }),
+    page.getByRole("heading", { name: "Welcome My", exact: true }),
   ).toBeVisible();
   await page.locator("summary").filter({ hasText: "My Profile" }).click();
   const [logoutResponse] = await Promise.all([
@@ -438,7 +438,7 @@ try {
     .getByRole("button", { name: "Verify and continue", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to My workspace", exact: true }),
+    page.getByRole("heading", { name: "Welcome My", exact: true }),
   ).toBeVisible();
   const workspaceTrigger = page.locator(".workspace-selector");
   const dropdown = page.getByRole("region", { name: "Switch workspace" });
@@ -512,7 +512,7 @@ try {
     .click();
   await expect(
     page.getByRole("heading", {
-      name: "Welcome to Clerk test workspace",
+      name: "Welcome Clerk",
       exact: true,
     }),
   ).toBeVisible();

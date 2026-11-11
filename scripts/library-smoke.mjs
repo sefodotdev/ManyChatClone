@@ -95,7 +95,7 @@ try {
     .fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome to My workspace" }),
+    page.getByRole("heading", { name: "Welcome My" }),
   ).toBeVisible();
   // Shared framing must stay consistent when navigating between modules.
   const frameRoutes = [
