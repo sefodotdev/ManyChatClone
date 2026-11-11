@@ -12,6 +12,7 @@ import type {
 import { Icon, type IconName } from "./icons";
 import Modal from "./modal";
 import Editor from "./editor";
+import AppHeader, { AppBrand } from "./app-header";
 import Channels from "./channels";
 import Home from "./home";
 import Library from "./library";
@@ -50,6 +51,7 @@ export default function Studio({
   const api = useApi();
   const [collapsed, setCollapsed] = useState(initialSettings.collapsedNav),
     [mobile, setMobile] = useState(false),
+    [navigationReady, setNavigationReady] = useState(false),
     [help, setHelp] = useState(false),
     [switcher, setSwitcher] = useState(false),
     [resolvedFlowId, setResolvedFlowId] = useState<string | null>(null),
@@ -200,6 +202,7 @@ export default function Studio({
   useEffect(() => {
     setMobile(false);
     setSwitcher(false);
+    setNavigationReady(true);
   }, [pathname]);
   useEffect(() => {
     if (!switcher) return;
@@ -290,7 +293,6 @@ export default function Studio({
   }
   if (!data.setup.authenticated) return <WorkspaceLogin setup={data.setup} />;
   const template = recipeDraft(q.get("recipe"));
-  const automationLibrary = module === "automation" && !flowId;
   const editingAutomation = !!flowId && (flowId === "new" || !!draft);
   const heading = flowId
     ? "Automation editor"
@@ -305,7 +307,7 @@ export default function Studio({
             : "Delivery activity";
   return (
     <div
-      className={`app-shell ${collapsed ? "is-collapsed" : ""} ${editingAutomation ? "is-editing-automation" : ""} ${automationLibrary ? "is-automation-library" : ""}`}
+      className={`app-shell ${collapsed ? "is-collapsed" : ""} ${editingAutomation ? "is-editing-automation" : ""}`}
     >
       <a href="#main-content" className="skip-link">
         Skip to content
@@ -314,20 +316,12 @@ export default function Studio({
         className={`sidebar ${mobile ? "mobile-open" : ""}`}
         aria-label="Workspace navigation"
       >
-        <Link
-          className="brand-button"
-          href="/"
-          aria-label="Comment Studio home"
-        >
-          <span className="studio-mark">
-            <Icon name="comment" size={25} weight="fill" />
-          </span>
-          <strong>Comment Studio</strong>
-        </Link>
+        <AppBrand className="brand-button" />
         <div className="workspace-disclosure" ref={workspaceDisclosure}>
           <button
             ref={workspaceTrigger}
             className="workspace-selector"
+            disabled={!navigationReady}
             aria-expanded={
               data.setup.authProvider === "clerk" ? switcher : undefined
             }
@@ -477,37 +471,13 @@ export default function Studio({
       </aside>
       <div className="main-shell">
         {!editingAutomation && (
-          <header className="topbar">
-            <div className="breadcrumb">
-              <button
-                className="icon-button mobile-menu"
-                aria-label="Toggle navigation"
-                aria-expanded={mobile}
-                onClick={() => setMobile(!mobile)}
-              >
-                <Icon name="list" />
-              </button>
-              {automationLibrary ? (
-                <strong className="automation-page-title">Automation</strong>
-              ) : (
-                <>
-                  <Link href="/">{settings.name}</Link>
-                  <Icon name="right" size={13} />
-                  <strong>{heading}</strong>
-                </>
-              )}
-            </div>
-            <div className="topbar-actions" hidden={automationLibrary}>
-              <span className="edition-label">Development workspace</span>
-              <Link
-                href="/settings/access"
-                title="Workspace access"
-                className="avatar-small"
-              >
-                {settings.name[0]?.toUpperCase() || "W"}
-              </Link>
-            </div>
-          </header>
+          <AppHeader
+            title={heading}
+            className="topbar"
+            onToggleNavigation={() => setMobile(!mobile)}
+            navigationOpen={mobile}
+            navigationReady={navigationReady}
+          />
         )}
         <main id="main-content" tabIndex={-1} className="main-content">
           {error && (

@@ -5,6 +5,7 @@ import { useClerk, useUser } from "@clerk/nextjs";
 import type { IdentityWorkspace } from "@/lib/identity";
 import { api } from "./shared";
 import { Icon } from "./icons";
+import AppHeader from "./app-header";
 export default function WorkspaceOnboarding({
   workspaces,
   next,
@@ -36,20 +37,14 @@ export default function WorkspaceOnboarding({
   }
   return (
     <main className="workspace-onboarding">
-      <header>
-        <Link className="auth-brand" href="/">
-          <span className="auth-brand-symbol">
-            <Icon name="comment" size={23} weight="fill" />
-          </span>
-          Comment Studio
-        </Link>
+      <AppHeader title="Workspace setup" brandHref="/account">
         <button
           className="text-button"
           onClick={() => signOut({ redirectUrl: "/sign-in" })}
         >
           Sign out
         </button>
-      </header>
+      </AppHeader>
       <section>
         <span className="onboarding-eyebrow">Your account is ready</span>
         <h1>Link a previous workspace</h1>

@@ -89,9 +89,9 @@ export default function Contacts({
   const date = (s: string) => formatDate(s, timezone);
   return (
     <div className="module-layout">
-      <aside className="module-nav">
-        <h2>Contacts</h2>
+      <aside className="module-nav" aria-label="Contact navigation">
         <Link href="/contacts" className={!tag ? "selected" : ""}>
+          <Icon name="users" size={19} />
           All contacts
         </Link>
         <div className="module-nav-label">

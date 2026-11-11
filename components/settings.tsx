@@ -3,25 +3,26 @@ import { useState } from "react";
 import Link from "next/link";
 import type { Setup, WorkspaceSettings } from "@/lib/types";
 import { useApi } from "./data-cache";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 import { ReadinessSummary } from "./readiness";
 import type { WorkspaceReadiness } from "@/lib/readiness";
 export function SettingsNav({ tab }: { tab: string }) {
   return (
-    <aside className="module-nav">
+    <aside className="module-nav" aria-label="Settings navigation">
       <h2>Settings</h2>
       {[
-        { id: "general", label: "General" },
-        { id: "channels", label: "Account" },
-        { id: "templates", label: "Installed templates" },
-        { id: "logs", label: "Logs" },
-        { id: "access", label: "Workspace access" },
+        { id: "general", label: "General", icon: "settings" },
+        { id: "channels", label: "Account", icon: "channels" },
+        { id: "templates", label: "Installed templates", icon: "grid" },
+        { id: "logs", label: "Logs", icon: "activity" },
+        { id: "access", label: "Workspace access", icon: "shield" },
       ].map((x) => (
         <Link
           key={x.id}
           className={tab === x.id ? "selected" : ""}
           href={`/settings/${x.id}`}
         >
+          <Icon name={x.icon as IconName} size={19} />
           {x.label}
         </Link>
       ))}

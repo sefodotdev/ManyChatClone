@@ -8,6 +8,7 @@ import type { Platform } from "@/lib/types";
 import { Icon } from "./icons";
 import ChannelAvatar from "./channel-avatar";
 import ProfileMenu from "./profile-menu";
+import AppHeader from "./app-header";
 import { useApi, useCachedQuery } from "./data-cache";
 
 export default function AccountManager({
@@ -69,18 +70,16 @@ export default function AccountManager({
     <div
       className={`account-shell ${creating && !platform ? "account-chooser-shell" : ""}`}
     >
-      <header className="account-header">
-        <Link className="auth-brand" href="/account">
-          <span className="auth-brand-symbol">
-            <Icon name="comment" size={23} weight="fill" />
-          </span>
-          Comment Studio
-        </Link>
+      <AppHeader
+        title={creating ? "New Account" : "Manage Accounts"}
+        className="account-header"
+        brandHref="/account"
+      >
         <div className="account-header-profile">
           <span>{user?.fullName || "My account"}</span>
           <ProfileMenu beforeLeave={() => true} onError={setError} />
         </div>
-      </header>
+      </AppHeader>
       {(error || catalogQuery.error || q.get("error")) && (
         <div className="account-global-feedback">
           <p role="alert" className="error-inline">

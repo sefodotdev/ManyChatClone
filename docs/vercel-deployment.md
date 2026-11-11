@@ -59,6 +59,39 @@ Leave delivery disabled while validating callbacks, account permissions, importe
 
 ## Current deployment
 
+### Unified app framing — 11 November 2026
+
+The Automation title bar and neutral navigation theme are now shared across the
+app through `components/app-header.tsx` and common CSS tokens for header height,
+title typography, branding, navigation width, content padding and panel corners.
+Home, Contacts, Automation, Delivery activity, every Settings tab, Accounts,
+sign-in/sign-up, workspace setup and fallback pages use the shared styling.
+The editor keeps its specialized controls and mobile layout, with a matching
+66px desktop toolbar and shared background. Account and sign-in headers retain
+their relevant actions; mobile authentication places the header above content.
+
+Workspace and mobile navigation buttons become available after client
+initialization, preserving the first click immediately after sign-in. Existing
+workspace dropdown positioning, repeat-click toggling and outside dismissal
+remain covered. The consistency preference is recorded in `AGENTS.md`.
+
+Validation passed 126 tests, typecheck, the production build, isolated API smoke,
+the complete desktop/mobile editor smoke, the focused library smoke and Clerk
+integration smoke. New checks compare header sizing, typography and background
+across nine workspace routes at desktop/mobile widths and across authentication
+and account screens. The Clerk check covers new/existing OTP sign-in, account
+creation, workspace switching and session revocation using disposable identities
+and an isolated backend.
+
+Vercel deployment `dpl_G4ysvedHFQgcYdPL4LEm5D7uBGvq`
+(`manychat-clone-50ahr6cyg-seif-khaleds-projects-3ddbd0bd.vercel.app`) is **READY**
+on `https://manychat-clone-lilac.vercel.app`. Hosted checks confirmed shared
+sign-in/sign-up headers and styles, redirects for six protected page routes,
+and 401 responses from protected APIs. This release changes only the frontend;
+Convex `dapper-gecko-449` and delivery settings remain unchanged. Verification
+did not publish automations or send Meta messages.
+
+
 ### Shared dropdowns — 11 November 2026
 
 All 19 select controls in the library, editor, canvas, message composer,

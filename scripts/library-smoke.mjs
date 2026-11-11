@@ -97,6 +97,66 @@ try {
   await expect(
     page.getByRole("heading", { name: "Welcome to My workspace" }),
   ).toBeVisible();
+  // Shared framing must stay consistent when navigating between modules.
+  const frameRoutes = [
+    ["/automation", "Automation"],
+    ["/", "Home"],
+    ["/contacts", "Contacts"],
+    ["/activity", "Delivery activity"],
+    ["/settings/general", "Settings"],
+    ["/settings/channels", "Settings"],
+    ["/settings/templates", "Settings"],
+    ["/settings/logs", "Settings"],
+    ["/settings/access", "Settings"],
+  ];
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    let reference;
+    for (const [path, title] of frameRoutes) {
+      await page.goto(`${origin}${path}`);
+      await expect(page.locator(".topbar .app-page-title")).toHaveText(title);
+      const frame = await page.locator(".topbar").evaluate((header) => {
+        const style = getComputedStyle(header),
+          title = getComputedStyle(header.querySelector(".app-page-title"));
+        return {
+          height: header.getBoundingClientRect().height,
+          background: style.backgroundColor,
+          fontSize: title.fontSize,
+          fontWeight: title.fontWeight,
+          padding: style.paddingInlineStart,
+        };
+      });
+      reference ||= frame;
+      assert.deepEqual(
+        frame,
+        reference,
+        `${path} shares header tokens at ${width}px`,
+      );
+      assert.equal(
+        await page
+          .locator(".sidebar")
+          .evaluate((sidebar) => getComputedStyle(sidebar).backgroundColor),
+        frame.background,
+      );
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        `${path} fits ${width}px`,
+      );
+      await expect(page.locator(".edition-label")).toHaveCount(0);
+      if (
+        (width === 1440 && ["/", "/settings/general"].includes(path)) ||
+        (width === 390 && path === "/contacts")
+      )
+        await page.screenshot({
+          path: `/tmp/manychat-unified-${path === "/" ? "home" : path.replaceAll("/", "-")}-${width}.png`,
+          fullPage: true,
+        });
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(origin);
   const api = async (path, body, method = "POST") => {
     const response = await context.request.fetch(`${origin}${path}`, {
       method,
@@ -134,7 +194,7 @@ try {
     .getByRole("button", { name: "Collapse navigation", exact: true })
     .click();
   await page.getByRole("link", { name: "Automation", exact: true }).click();
-  await expect(page.locator(".automation-page-title")).toHaveText("Automation");
+  await expect(page.locator(".app-page-title")).toHaveText("Automation");
   await expect(
     page.locator(".library-name-line").getByRole("button", { name: flow.name }),
   ).toBeVisible();

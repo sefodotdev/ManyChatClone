@@ -20,6 +20,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Learned AI preferences
 
+- Apply the Automation visual language across shared headers, navigation, and common page surfaces, preserving page-specific actions and specialized editor controls. <!-- ai-preference: AP-20261111-171241 -->
+
 - Toggle shared dropdowns open and closed on repeated trigger clicks or taps; prevent immediate reopening and preserve selection, keyboard interaction, and outside dismissal. <!-- ai-preference: AP-20261111-152529 -->
 
 - Keep mobile dropdown option typography compact and proportionate to surrounding controls, while retaining accessible tap rows and desktop styles. <!-- ai-preference: AP-20261111-120000 -->

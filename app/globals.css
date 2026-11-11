@@ -5059,66 +5059,204 @@ td > .platform-icon {
 }
 
 
-/* Automation library: shared reference spacing, surfaces and navigation. */
-.is-automation-library {
-  --library-background: #f5f5f5;
+/* Shared app frame: every page uses the Automation reference language. */
+:root {
+  --app-header-height: 66px;
+  --app-header-gutter: 44px;
+  --app-nav-width: 270px;
+  --app-nav-padding: 27px 24px 24px 34px;
+  --app-content-padding: 40px 5.6% 40px 6%;
+  --app-panel-radius: 11px;
 }
-.is-automation-library .topbar {
-  height: 66px;
-  padding-inline: 44px;
-  background: var(--library-background);
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-width: 0;
+  height: var(--app-header-height);
+  padding: 0 var(--app-header-gutter);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
 }
-.is-automation-library .automation-page-title {
+.app-header-heading,
+.app-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.app-header-heading {
+  flex: 1;
+}
+.app-header-actions {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.app-page-title {
+  display: block;
+  min-width: 0;
   font-size: 28px;
   font-weight: 700;
+  line-height: 1.25;
   letter-spacing: -0.7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.is-automation-library .topbar-actions[hidden] {
+.app-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.app-brand-symbol {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 32px;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+.app-brand-compact {
+  justify-content: center;
+}
+.app-brand-compact strong {
   display: none;
 }
-.is-automation-library .sidebar {
-  background: var(--library-background);
+.app-header > .app-brand-compact {
+  align-self: stretch;
+  height: 100%;
+  width: 64px;
+  flex-shrink: 0;
+  margin-left: calc(-1 * var(--app-header-gutter));
+  margin-right: 20px;
+  border-right: 1px solid var(--line);
 }
-.is-automation-library .brand-button {
-  height: 66px;
-  margin-top: -10px;
+.app-header.account-header {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+}
+.app-header.auth-topbar {
+  grid-column: 1 / -1;
+  position: static;
+  justify-content: space-between;
+}
+.auth-page {
+  grid-template-rows: var(--app-header-height) minmax(0, 1fr);
+}
+.auth-main {
+  min-height: calc(100dvh - var(--app-header-height));
+}
+.auth-topbar .app-header-actions {
+  gap: 24px;
+}
+.auth-create-link {
+  border-radius: 6px;
+  font-size: 12px;
+}
+.auth-story-panel {
+  background: var(--bg);
+}
+.app-shell .sidebar {
+  background: var(--bg);
+}
+.app-shell .brand-button {
+  height: var(--app-header-height);
+  min-height: var(--app-header-height);
+  margin-top: -12px;
   border-bottom: 1px solid var(--line);
   border-radius: 0;
 }
-.is-automation-library .studio-mark {
-  color: #292929;
+.app-shell:not(.is-editing-automation) .main-content,
+.module-layout {
+  min-height: calc(100dvh - var(--app-header-height));
 }
-.automation-library {
-  background: var(--library-background);
-  grid-template-columns: 270px minmax(0, 1fr);
-  min-height: calc(100dvh - 66px);
+.module-layout {
+  grid-template-columns: var(--app-nav-width) minmax(0, 1fr);
+  background: var(--bg);
 }
-.automation-library .automation-nav {
+.module-nav {
   background: transparent;
   border: 0;
-  padding: 27px 24px 24px 34px;
+  padding: var(--app-nav-padding);
 }
-.automation-library .automation-nav > a,
-.automation-library .automation-nav > button {
+.module-nav h2 {
+  display: none;
+}
+.module-nav > a,
+.module-nav > button {
   justify-content: flex-start;
   gap: 10px;
   padding: 11px 12px;
   font-size: 15px;
   border-radius: 6px;
 }
-.automation-library .automation-nav .selected {
+.module-nav > button > span:last-child {
+  margin-left: auto;
+}
+.module-nav .selected {
   background: #dedede;
 }
-.automation-nav svg {
+.module-nav svg {
   color: #828282;
   flex-shrink: 0;
 }
-.automation-library .library-content {
-  padding: 40px 5.6% 40px 6%;
+.app-shell .module-content {
+  padding: var(--app-content-padding);
   max-width: 1640px;
   width: 100%;
   margin-inline: auto;
 }
+.app-shell .page-heading {
+  min-height: 42px;
+  margin-bottom: 31px;
+  gap: 16px;
+}
+.app-shell .page-heading h1 {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.65px;
+}
+.app-shell .page-heading .button {
+  padding: 10px 16px;
+  flex-shrink: 0;
+  font-size: 15px;
+}
+.panel {
+  border-radius: var(--app-panel-radius);
+}
+.login-page {
+  min-height: calc(100dvh - var(--app-header-height));
+}
+.login-story {
+  background: var(--bg);
+}
+.app-status-page .not-found {
+  min-height: calc(100dvh - var(--app-header-height));
+}
+.workspace-onboarding {
+  padding: 0 0 60px;
+  background: var(--bg);
+}
+.workspace-onboarding > section {
+  padding-inline: 16px;
+}
+.workspace-onboarding > .app-header {
+  gap: 24px;
+}
+.node-editor.compact-editor .editor-header {
+  background: var(--bg);
+}
+@media (min-width: 761px) {
+  .node-editor.compact-editor .editor-header {
+    height: var(--app-header-height);
+    min-height: var(--app-header-height);
+  }
+}
+
+/* Automation library content and flow previews. */
 .library-heading {
   min-height: 42px;
   margin-bottom: 31px;
@@ -5154,7 +5292,7 @@ td > .platform-icon {
 .library-breadcrumbs > span {
   min-width: 0;
 }
-.library-breadcrumbs h1 {
+.library-heading .library-breadcrumbs h1 {
   font-size: 24px;
   min-width: 0;
 }
@@ -5594,27 +5732,19 @@ td > .platform-icon {
   border-radius: 11px;
 }
 @media (min-width: 1700px) {
-  .automation-library {
-    grid-template-columns: 300px minmax(0, 1fr);
-  }
-  .automation-library .library-content {
-    padding-top: 46px;
-    padding-left: 7.4%;
-    padding-right: 7.4%;
+  :root {
+    --app-nav-width: 300px;
+    --app-content-padding: 46px 7.4% 40px;
   }
   .library-grid-preview {
     height: 176px;
   }
 }
 @media (max-width: 1250px) {
-  .automation-library {
-    grid-template-columns: 220px minmax(0, 1fr);
-  }
-  .automation-library .automation-nav {
-    padding-inline: 18px;
-  }
-  .automation-library .library-content {
-    padding-inline: 28px;
+  :root {
+    --app-nav-width: 220px;
+    --app-nav-padding: 27px 18px 24px;
+    --app-content-padding: 40px 28px;
   }
   .library-filters {
     width: 100%;
@@ -5625,14 +5755,12 @@ td > .platform-icon {
   }
 }
 @media (max-width: 1000px) {
-  .automation-library {
-    grid-template-columns: 180px minmax(0, 1fr);
+  :root {
+    --app-nav-width: 180px;
+    --app-nav-padding: 27px 10px 24px;
   }
-  .automation-library .automation-nav {
-    padding-inline: 10px;
-  }
-  .automation-library .automation-nav > a,
-  .automation-library .automation-nav > button {
+  .module-nav > a,
+  .module-nav > button {
     font-size: 13px;
     padding-inline: 10px;
   }
@@ -5645,51 +5773,77 @@ td > .platform-icon {
   }
 }
 @media (max-width: 760px) {
-  .is-automation-library .topbar {
-    height: 60px;
-    padding-inline: 16px;
+  :root {
+    --app-header-height: 60px;
+    --app-header-gutter: 16px;
+    --app-content-padding: 24px 16px;
+    --app-nav-padding: 13px 16px 0;
   }
-  .is-automation-library .automation-page-title {
+  .app-header {
+    gap: 12px;
+  }
+  .app-page-title {
     font-size: 23px;
   }
-  .automation-library {
+  .app-header > .app-brand-compact {
+    width: 56px;
+    margin-right: 0;
+  }
+  .app-header.account-header {
+    padding-inline: 16px;
+  }
+  .auth-main {
+    min-height: 0;
+  }
+  .app-header.auth-topbar {
+    height: auto;
+    min-height: var(--app-header-height);
+    flex-wrap: wrap;
+    padding-block: 10px;
+    gap: 10px;
+  }
+  .auth-topbar .app-header-actions {
+    gap: 12px;
+  }
+  .auth-topbar .auth-create-link {
+    min-height: 36px;
+    padding: 8px 12px;
+  }
+  .module-layout {
     display: block;
   }
-  .automation-library .automation-nav {
+  .module-nav {
     flex-direction: row;
     overflow-x: auto;
     padding: 13px 16px 0;
     gap: 6px;
   }
-  .automation-library .automation-nav > a,
-  .automation-library .automation-nav > button {
+  .module-nav > a,
+  .module-nav > button {
     white-space: nowrap;
     flex-shrink: 0;
     padding: 9px;
     font-size: 12px;
   }
-  .automation-library .library-content {
-    padding: 24px 16px;
-  }
-  .library-heading {
+  .app-shell .page-heading {
     align-items: flex-start;
     margin-bottom: 23px;
   }
-  .library-heading h1 {
+  .app-shell .page-heading h1 {
     font-size: 23px;
   }
-  .library-heading .button {
+  .app-shell .page-heading .button {
     padding: 9px 11px;
     font-size: 12px;
     gap: 5px;
   }
-  .library-heading .button svg {
+  .app-shell .page-heading .button svg {
     width: 15px;
   }
   .library-breadcrumbs {
     gap: 7px;
   }
-  .library-breadcrumbs h1 {
+  .library-heading .library-breadcrumbs h1 {
     font-size: 19px;
   }
   .library-breadcrumbs > a,
@@ -5759,6 +5913,13 @@ td > .platform-icon {
 }
 
 @media (pointer: coarse) {
-  .automation-library .editor-more-button { width: 40px; min-height: 44px; }
-  .library-folder > button { width: 36px; height: 44px; opacity: 1; }
+  .automation-library .editor-more-button {
+    width: 40px;
+    min-height: 44px;
+  }
+  .library-folder > button {
+    width: 36px;
+    height: 44px;
+    opacity: 1;
+  }
 }

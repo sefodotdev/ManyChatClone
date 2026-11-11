@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Icon } from "./icons";
+import AppHeader from "./app-header";
 export default function AuthShell({
   children,
   signup = false,
@@ -13,13 +14,20 @@ export default function AuthShell({
   const href = `${signup ? "/sign-in" : "/sign-up"}?redirect_url=${encodeURIComponent(returnTo)}`;
   return (
     <main className="auth-page">
-      <section className="auth-story-panel">
-        <Link className="auth-brand" href="/sign-in">
-          <span className="auth-brand-symbol">
-            <Icon name="comment" size={25} weight="fill" />
-          </span>
-          Comment Studio
+      <AppHeader
+        title={signup ? "Create account" : "Sign in"}
+        className="auth-topbar"
+        brandHref="/sign-in"
+      >
+        <span className="auth-language">
+          <Icon name="globe" size={17} />
+          English
+        </span>
+        <Link className="auth-create-link" href={href}>
+          {signup ? "Sign in" : "Create an account"}
         </Link>
+      </AppHeader>
+      <section className="auth-story-panel">
         <div className="auth-story">
           <div className="auth-art" aria-hidden="true">
             <svg viewBox="0 0 220 190" fill="none">
@@ -56,15 +64,6 @@ export default function AuthShell({
         </span>
       </section>
       <section className="auth-main">
-        <header className="auth-topbar">
-          <span className="auth-language">
-            <Icon name="globe" size={17} />
-            English
-          </span>
-          <Link className="auth-create-link" href={href}>
-            {signup ? "Sign in" : "Create an account"}
-          </Link>
-        </header>
         <div className="auth-form-position">
           <div className="auth-form-content">{children}</div>
         </div>

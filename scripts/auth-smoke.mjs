@@ -175,6 +175,17 @@ try {
     page.getByRole("button", { name: "Sign in with Facebook", exact: true }),
   ).toBeVisible();
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  await expect(page.locator(".app-header .app-page-title")).toHaveText(
+    "Sign in",
+  );
+  const headerStyle = (header) => ({
+    height: header.getBoundingClientRect().height,
+    background: getComputedStyle(header).backgroundColor,
+    titleSize: getComputedStyle(header.querySelector(".app-page-title"))
+      .fontSize,
+  });
+  const sharedHeader = await page.locator(".app-header").evaluate(headerStyle);
+
   if (process.env.AUTH_ARTIFACT_DIR) {
     mkdirSync(process.env.AUTH_ARTIFACT_DIR, { recursive: true });
     await page.screenshot({
@@ -231,6 +242,15 @@ try {
   await expect(
     page.getByText("No connected accounts yet", { exact: true }),
   ).toBeVisible();
+  await expect(page.locator(".app-header .app-page-title")).toHaveText(
+    "Manage Accounts",
+  );
+  assert.deepEqual(
+    await page.locator(".app-header").evaluate(headerStyle),
+    sharedHeader,
+    "Account and sign-in pages share header styling",
+  );
+
   const testUser = (await clerk.users.getUserList({ emailAddress: [email] }))
     .data[0];
   await backend.seed(
@@ -260,6 +280,14 @@ try {
   await expect(
     page.getByRole("heading", { name: /Where would you/ }),
   ).toBeVisible();
+  await expect(page.locator(".app-header .app-page-title")).toHaveText(
+    "New Account",
+  );
+  assert.deepEqual(
+    await page.locator(".app-header").evaluate(headerStyle),
+    sharedHeader,
+    "Account creation shares header styling",
+  );
   await page
     .getByRole("link", { name: /Instagram Connect a professional/ })
     .click();
@@ -414,6 +442,9 @@ try {
       await page.getByRole("button", { name: "Toggle navigation" }).click();
     console.log(`Clerk smoke: opening workspace menu at ${viewport.width}px.`);
     await workspaceTrigger.click();
+    console.log(
+      `Clerk smoke: workspace menu expanded=${await workspaceTrigger.getAttribute("aria-expanded")}.`,
+    );
     await expect(dropdown).toBeVisible();
     await expect(workspaceTrigger).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -446,7 +477,7 @@ try {
     await expect(dropdown).toHaveCount(0);
     await expect(workspaceTrigger).toBeFocused();
     await workspaceTrigger.click();
-    await page.locator(".breadcrumb > strong").click();
+    await page.locator(".app-header-heading > .app-page-title").click();
     await expect(dropdown).toHaveCount(0);
     await workspaceTrigger.click();
     await workspaceTrigger.click();

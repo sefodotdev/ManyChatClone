@@ -619,7 +619,7 @@ try {
     await page.setViewportSize({ width, height: 1000 });
     const bounds = await toolbar.boundingBox();
     assert.equal(bounds.y, 0);
-    assert.equal(bounds.height, 64);
+    assert.equal(bounds.height, 66);
     assert.equal(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
