@@ -1,4 +1,5 @@
 "use client";
+import Select, { SelectItem } from "./select";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   ReactFlow,
@@ -960,21 +961,21 @@ function Canvas({
             </button>
             <label>
               Connect an existing message
-              <select
+              <Select
                 aria-label="Connect existing message"
                 defaultValue=""
-                onChange={(event) => {
-                  if (!event.target.value) return;
+                onValueChange={(value) => {
+                  if (!value) return;
                   connect({
                     source: selector.source,
                     sourceHandle: selector.handle,
-                    target: event.target.value,
+                    target: value,
                     targetHandle: null,
                   });
                   setSelector(null);
                 }}
               >
-                <option value="">Choose a message</option>
+                <SelectItem value="">Choose a message</SelectItem>
                 {graph.nodes
                   .filter((node) =>
                     validConnection({
@@ -985,11 +986,11 @@ function Canvas({
                     }),
                   )
                   .map((node) => (
-                    <option key={node.id} value={node.id}>
+                    <SelectItem key={node.id} value={node.id}>
                       {node.label}
-                    </option>
+                    </SelectItem>
                   ))}
-              </select>
+              </Select>
             </label>
             <button
               type="button"

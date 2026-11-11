@@ -1,4 +1,5 @@
 "use client";
+import Select, { SelectItem } from "./select";
 import { useState, type ReactNode } from "react";
 import type { Automation } from "@/lib/types";
 import {
@@ -343,25 +344,25 @@ export default function MessageComposer({
         <label className="field-label sr-only" htmlFor={`send-mode-${node.id}`}>
           Delivery method
         </label>
-        <select
+        <Select
           id={`send-mode-${node.id}`}
           value={messageSendMode(node)}
           disabled={disabled}
-          onChange={(event) =>
+          onValueChange={(value) =>
             change({
               ...node,
-              sendMode: event.target.value as MessageNode["sendMode"],
+              sendMode: value as MessageNode["sendMode"],
             })
           }
           aria-describedby={`send-mode-hint-${node.id}`}
         >
-          <option value="private_reply" disabled={!root}>
+          <SelectItem value="private_reply" disabled={!root}>
             Send as a Private Reply
-          </option>
-          <option value="within_window" disabled={root}>
+          </SelectItem>
+          <SelectItem value="within_window" disabled={root}>
             Send within 24-hour window
-          </option>
-        </select>
+          </SelectItem>
+        </Select>
         <p className="field-hint" id={`send-mode-hint-${node.id}`}>
           {root
             ? "Required for a comment trigger: one private message within 7 days of the comment. Sending it does not open the 24-hour window."
@@ -383,15 +384,13 @@ export default function MessageComposer({
         {root && node.blocks.length > 0 && (
           <label className="field-label">
             Initial message format
-            <select
+            <Select
               value={node.blocks[0].type}
               disabled={disabled}
-              onChange={(event) =>
+              onValueChange={(value) =>
                 change({
                   ...node,
-                  blocks: [
-                    blankBlock(event.target.value as ContentBlock["type"]),
-                  ],
+                  blocks: [blankBlock(value as ContentBlock["type"])],
                   quickReplies: [],
                 })
               }
@@ -401,11 +400,11 @@ export default function MessageComposer({
                   supportsInitialPrivateReply(a.platform, type),
                 )
                 .map(([type, label]) => (
-                  <option key={type} value={type}>
+                  <SelectItem key={type} value={type}>
                     {label}
-                  </option>
+                  </SelectItem>
                 ))}
-            </select>
+            </Select>
             <span className="field-hint">
               Changing format resets this initial message. Add blocks to a
               follow-up to keep existing content.
@@ -722,20 +721,22 @@ export default function MessageComposer({
               />
               <label className="field-label">
                 Save answer to
-                <select
+                <Select
                   value={block.field}
-                  onChange={(e) =>
+                  onValueChange={(value) =>
                     blockChange(index, {
                       ...block,
-                      field: e.target.value as typeof block.field,
+                      field: value as typeof block.field,
                     })
                   }
                 >
-                  <option value="email">Email</option>
-                  <option value="phone">Phone</option>
-                  <option value="full_name">Full Name</option>
-                  <option value="last_text_input">Last Text Input</option>
-                </select>
+                  <SelectItem value="email">Email</SelectItem>
+                  <SelectItem value="phone">Phone</SelectItem>
+                  <SelectItem value="full_name">Full Name</SelectItem>
+                  <SelectItem value="last_text_input">
+                    Last Text Input
+                  </SelectItem>
+                </Select>
               </label>
               <VariableTextarea
                 disabled={disabled}

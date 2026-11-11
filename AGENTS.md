@@ -20,6 +20,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Learned AI preferences
 
+- Toggle shared dropdowns open and closed on repeated trigger clicks or taps; prevent immediate reopening and preserve selection, keyboard interaction, and outside dismissal. <!-- ai-preference: AP-20261111-152529 -->
+
+- Keep mobile dropdown option typography compact and proportionate to surrounding controls, while retaining accessible tap rows and desktop styles. <!-- ai-preference: AP-20261111-120000 -->
+
 - Pace phone preview messages sequentially after button presses with a short pause and Instagram-like animation. Preserve configured delay text and timing, reduced-motion support, and the absence of inline preview and delivery-mode labels. <!-- ai-preference: AP-20261110-234239 -->
 
 - Keep the phone conversation preview like a normal Instagram chat without inline preview or delivery-mode labels; retain delay and wait indicators, editor and canvas delivery-mode distinctions, and runtime rules. <!-- ai-preference: AP-20261110-235959 -->

@@ -666,7 +666,7 @@ body {
 }
 button,
 input,
-select,
+.app-select,
 textarea {
   font: inherit;
   color: inherit;
@@ -674,7 +674,7 @@ textarea {
 button,
 a,
 input,
-select,
+.app-select,
 textarea {
   -webkit-tap-highlight-color: transparent;
 }
@@ -728,7 +728,7 @@ small {
   font-size: 12px;
 }
 input,
-select,
+.app-select,
 textarea {
   border: 1px solid #cfcfcf;
   background: #fff;
@@ -741,8 +741,104 @@ input:not([type="checkbox"]),
 textarea {
   width: 100%;
 }
-select {
-  min-height: 38px;
+.app-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  text-align: start;
+  font-weight: 400;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.app-select > [data-placeholder],
+.app-select > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-select:hover:not(:disabled),
+.app-select[data-state="open"] {
+  border-color: #aaa;
+}
+.app-select-chevron {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  color: #777;
+}
+.app-select-menu {
+  z-index: 200;
+  width: max(200px, var(--radix-select-trigger-width));
+  max-width: var(--radix-select-content-available-width);
+  max-height: min(360px, var(--radix-select-content-available-height));
+  overflow: hidden;
+  border: 1px solid #d5d5d5;
+  border-radius: 6px;
+  background: #fff;
+  color: #303030;
+  box-shadow: 0 8px 24px #0000000a;
+  font: 14px/1.5 var(--font);
+}
+.app-select-viewport {
+  padding-block: 6px;
+}
+.app-select-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 18px;
+  outline: none;
+  cursor: pointer;
+  user-select: none;
+}
+.app-select-item > span:not(.app-select-item-icon, .app-select-check) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.app-select-item[data-highlighted] {
+  background: #f4f5f6;
+}
+.app-select-item[data-disabled] {
+  color: #a3a3a3;
+  cursor: not-allowed;
+}
+.app-select-item-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: #8a8a8a;
+}
+.app-select-item-icon .platform-icon {
+  width: 20px;
+  height: 20px;
+}
+.app-select-check {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  color: #0877ef;
+}
+.app-select-label {
+  padding: 6px 18px 8px;
+  color: #777;
+  font-size: 12px;
+}
+.app-select-scroll {
+  display: flex;
+  justify-content: center;
+  padding: 4px;
+  background: #fff;
+  color: #777;
+}
+.app-select-scroll-up > svg {
+  transform: rotate(180deg);
+}
+@media (max-width: 760px) {
+  .app-select-menu { font-size: 13px; }
 }
 textarea {
   resize: vertical;
@@ -758,7 +854,7 @@ input[type="checkbox"] {
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
-select:focus-visible,
+.app-select:focus-visible,
 textarea:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 3px;
@@ -1174,7 +1270,7 @@ textarea:focus-visible {
 .search-field input:focus-visible {
   outline: 0;
 }
-.table-toolbar select {
+.table-toolbar .app-select {
   font-size: 12px;
   max-width: 200px;
   padding: 8px;
@@ -2576,7 +2672,7 @@ td > .platform-icon {
     max-width: none;
     width: 100%;
   }
-  .table-toolbar select {
+  .table-toolbar .app-select {
     flex: 1;
   }
   .error-banner {
@@ -2605,7 +2701,7 @@ td > .platform-icon {
   .breadcrumb strong {
     font-size: 11px;
   }
-  .table-toolbar select {
+  .table-toolbar .app-select {
     max-width: 140px;
   }
   .home-channel .status {
@@ -3176,7 +3272,7 @@ td > .platform-icon {
   margin-top: 22px;
 }
 .node-inspector input,
-.node-inspector select,
+.node-inspector .app-select,
 .node-inspector textarea {
   font-size: 12px;
   border-color: #dae0e8;
@@ -3300,7 +3396,7 @@ td > .platform-icon {
   align-self: start;
   background: #fafbfe;
 }
-.modal .public-preview select {
+.modal .public-preview .app-select {
   font-size: 11px;
   width: 100%;
   margin: 12px 0 4px;
@@ -3463,14 +3559,14 @@ td > .platform-icon {
     font-size: 19px;
   }
 }
-.node-inspector select {
+.node-inspector .app-select {
   width: 100%;
 }
 .node-inspector .field-label {
   font-size: 13px;
 }
 .node-inspector input,
-.node-inspector select {
+.node-inspector .app-select {
   font-size: 13px;
   min-height: 40px;
 }
@@ -4406,7 +4502,7 @@ td > .platform-icon {
     font-size: 14px;
   }
   .mobile-node-inspector input:not([type="checkbox"]),
-  .mobile-node-inspector select,
+  .mobile-node-inspector .app-select,
   .mobile-node-inspector textarea {
     font-size: 16px;
     min-height: 44px;
@@ -4440,7 +4536,7 @@ td > .platform-icon {
 .canvas-empty-message { display: grid; place-items: center; min-height: 64px; padding: 16px; border: 1px dashed #d3d3d3; border-radius: 12px; color: #737373; font-size: 12px; }
 .content-block-heading, .variable-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .content-block-heading { margin-block-end: 12px; text-transform: capitalize; }
-.message-composer .field-label input, .message-composer .field-label select { display: block; margin-block-start: 7px; width: 100%; }
+.message-composer .field-label input, .message-composer .field-label .app-select { display: flex; margin-block-start: 7px; width: 100%; }
 .variable-field { position: relative; margin-block: 10px; }
 .variable-field textarea { width: 100%; resize: vertical; }
 .variable-tools { margin-block-start: 5px; font-size: 11px; color: #536174; }
@@ -4456,10 +4552,10 @@ td > .platform-icon {
 .add-content-button small { margin-inline-start: auto; color: #536174; }
 .message-button-editor { padding-block: 12px; border-block-end: 1px solid #e4e7ec; }
 .message-button-editor input { min-width: 0; width: 100%; }
-.message-button-editor select { width: 100%; margin-block: 8px; }
+.message-button-editor .app-select { width: 100%; margin-block: 8px; }
 .branch-target { display: block; margin-block: 14px; font-size: 12px; color: #536174; }
 .branch-target > span { display: block; margin-block-end: 6px; }
-.branch-target select { width: 100%; }
+.branch-target .app-select { width: 100%; }
 .content-type-picker { display: grid; grid-template-columns: 1fr; gap: 14px; margin-block: 14px; }
 .content-type-picker > button { min-height: 66px; padding: 13px 16px; display: flex; align-items: center; gap: 13px; text-align: start; border: 1px dashed #d3d3d3; border-radius: 14px; background: #fff; color: #525252; cursor: pointer; font: inherit; }
 .content-type-picker > button:hover:not(:disabled) { background: #fafafa; border-color: #a3a3a3; }
@@ -4804,7 +4900,7 @@ td > .platform-icon {
 .canvas-next-selector > button { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 46px; padding: 12px 18px; border: 0; background: #fff; color: #0877ef; font: inherit; font-size: 14px; text-align: start; cursor: pointer; }
 .canvas-next-selector > button:hover, .canvas-next-selector > button:focus-visible { background: #f0f5fc; }
 .canvas-next-selector > label { display: block; padding: 12px 18px; border-block: 1px dashed #d9dde3; color: #626a76; font-size: 12px; }
-.canvas-next-selector select { width: 100%; min-width: 0; margin-top: 8px; font-size: 13px; }
+.canvas-next-selector .app-select { width: 100%; min-width: 0; margin-top: 8px; font-size: 13px; }
 .canvas-next-selector > .canvas-selector-cancel { color: #707070; }
 .canvas-pending-edge { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 8; pointer-events: none; overflow: visible; }
 .canvas-pending-edge path { fill: none; stroke: #8595ab; stroke-width: 1.5px; }
@@ -4852,7 +4948,7 @@ td > .platform-icon {
 .preview-tabs > button[aria-selected="true"] { background: #fff; color: #242830; box-shadow: 0 1px 3px #00000008; }
 .preview-source-control { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 20px 16px; flex-shrink: 0; }
 .preview-source-control .field-label { margin: 0; font-size: 11px; color: #7b8088; font-weight: 400; }
-.preview-source-control select { width: auto; max-width: 175px; min-height: 28px; padding: 3px 24px 3px 8px; font-size: 11px; border-color: #e6e7e9; border-radius: 5px; }
+.preview-source-control .app-select { width: auto; max-width: 175px; min-height: 28px; padding: 3px 8px; font-size: 11px; border-color: #e6e7e9; border-radius: 5px; }
 .automation-preview-content, .automation-test-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 28px 20px; scrollbar-width: thin; }
 .automation-preview-content[hidden], .automation-test-content[hidden] { display: none; }
 .conversation-preview { display: flex; flex-direction: column; align-items: center; min-width: 0; }
@@ -4914,7 +5010,7 @@ td > .platform-icon {
 .automation-preview-content > .public-preview { border-top: 1px solid #eceef0; margin-top: 20px; padding-top: 12px; }
 .automation-preview-content .public-preview summary { cursor: pointer; color: #6a7079; font-size: 12px; }
 .automation-preview-content .public-preview small { display: block; margin-top: 12px; }
-.automation-preview-content .public-preview select { margin-top: 8px; width: 100%; font-size: 12px; }
+.automation-preview-content .public-preview .app-select { margin-top: 8px; width: 100%; font-size: 12px; }
 .automation-test-content .test-panel { padding: 10px 0; }
 .automation-test-content h3 { margin: 0 0 20px; font-size: 15px; font-weight: 600; }
 .automation-test-content input:not([type="checkbox"]), .automation-test-content textarea { width: 100%; font-size: 13px; }
@@ -5091,7 +5187,7 @@ td > .platform-icon {
   padding-block: 10px;
   font-size: 14px;
 }
-.library-filters select {
+.library-filters .app-select {
   width: 100%;
   min-width: 0;
   color: #767676;
@@ -5189,12 +5285,12 @@ td > .platform-icon {
   align-items: center;
   margin-left: auto;
 }
-.library-view-controls select {
+.library-view-controls .app-select {
   font-size: 12px;
   border: 0;
   background-color: transparent;
   color: #858585;
-  padding: 5px 22px 5px 5px;
+  padding: 5px;
   max-width: 160px;
 }
 .library-view-toggle {
@@ -5608,7 +5704,7 @@ td > .platform-icon {
   .library-filters .search-field {
     grid-column: 1 / -1;
   }
-  .library-filters select {
+  .library-filters .app-select {
     font-size: 12px;
     padding-inline: 9px;
   }

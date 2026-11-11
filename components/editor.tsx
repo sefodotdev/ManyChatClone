@@ -1,4 +1,5 @@
 "use client";
+import Select, { SelectItem } from "./select";
 import { formatDate, outcomeLabel } from "@/lib/format";
 import {
   Fragment,
@@ -1159,17 +1160,19 @@ export default function Editor({
                       <label className="field-label" htmlFor="scope">
                         Publication scope
                       </label>
-                      <select
+                      <Select
                         id="scope"
                         value={specific ? "specific" : "all"}
-                        onChange={(e) => {
-                          setSpecific(e.target.value === "specific");
+                        onValueChange={(value) => {
+                          setSpecific(value === "specific");
                           update({ postId: "" });
                         }}
                       >
-                        <option value="all">All posts</option>
-                        <option value="specific">A specific post</option>
-                      </select>
+                        <SelectItem value="all">All posts</SelectItem>
+                        <SelectItem value="specific">
+                          A specific post
+                        </SelectItem>
+                      </Select>
                       {specific && (
                         <div className="specific-post">
                           <label className="field-label" htmlFor="post">
@@ -1188,21 +1191,21 @@ export default function Editor({
                             Filters only loaded results. Load more to include
                             older publications; your selected post is retained.
                           </p>
-                          <select
+                          <Select
                             id="post"
                             value={
                               posts.some((p) => p.id === form.postId)
                                 ? form.postId
                                 : ""
                             }
-                            onChange={(e) => {
-                              update({ postId: e.target.value });
-                              setTestPost(e.target.value);
+                            onValueChange={(value) => {
+                              update({ postId: value });
+                              setTestPost(value);
                             }}
                           >
-                            <option value="">
+                            <SelectItem value="">
                               Choose a loaded publication
-                            </option>
+                            </SelectItem>
                             {posts
                               .filter(
                                 (p) =>
@@ -1212,14 +1215,14 @@ export default function Editor({
                                     .includes(postSearch.toLowerCase()),
                               )
                               .map((p) => (
-                                <option key={p.id} value={p.id}>
+                                <SelectItem key={p.id} value={p.id}>
                                   {(p.caption || p.message || p.id).slice(
                                     0,
                                     100,
                                   )}
-                                </option>
+                                </SelectItem>
                               ))}
-                          </select>
+                          </Select>
                           {selectedPost ? (
                             <article className="publication-preview">
                               {safeUrl(
@@ -1324,20 +1327,20 @@ export default function Editor({
                       <label className="field-label" htmlFor="match-mode">
                         Comment matching
                       </label>
-                      <select
+                      <Select
                         id="match-mode"
                         value={form.trigger}
-                        onChange={(e) =>
+                        onValueChange={(value) =>
                           update({
-                            trigger: e.target.value as Automation["trigger"],
+                            trigger: value as Automation["trigger"],
                           })
                         }
                       >
-                        <option value="keywords">
+                        <SelectItem value="keywords">
                           Included words or phrases
-                        </option>
-                        <option value="any">Any comment</option>
-                      </select>
+                        </SelectItem>
+                        <SelectItem value="any">Any comment</SelectItem>
+                      </Select>
                       {form.trigger === "keywords" && (
                         <KeywordEditor
                           drafts={keywordDrafts}
@@ -1556,19 +1559,19 @@ export default function Editor({
               <label className="field-label" htmlFor="preview-source">
                 Content to preview
               </label>
-              <select
+              <Select
                 id="preview-source"
                 value={previewSource}
-                onChange={(e) => {
-                  setPreviewSource(e.target.value as "draft" | "published");
+                onValueChange={(value) => {
+                  setPreviewSource(value as "draft" | "published");
                   setResult(null);
                 }}
               >
-                <option value="draft">Working draft</option>
-                <option value="published" disabled={!form.published}>
+                <SelectItem value="draft">Working draft</SelectItem>
+                <SelectItem value="published" disabled={!form.published}>
                   Published revision
-                </option>
-              </select>
+                </SelectItem>
+              </Select>
             </div>
             <div
               className="automation-preview-content"
@@ -1601,17 +1604,17 @@ export default function Editor({
                     {Math.min(previewVariant, previewVariants.length - 1) + 1}{" "}
                     of {previewVariants.length}
                   </small>
-                  <select
+                  <Select
                     aria-label="Preview public reply variant"
                     value={Math.min(previewVariant, previewVariants.length - 1)}
-                    onChange={(e) => setPreviewVariant(Number(e.target.value))}
+                    onValueChange={(value) => setPreviewVariant(Number(value))}
                   >
                     {previewVariants.map((_, i) => (
-                      <option key={i} value={i}>
+                      <SelectItem key={i} value={i}>
                         Variant {i + 1}
-                      </option>
+                      </SelectItem>
                     ))}
-                  </select>
+                  </Select>
                   <p>
                     {renderMessage(
                       previewVariants[

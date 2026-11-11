@@ -138,6 +138,83 @@ try {
   await expect(
     page.locator(".library-name-line").getByRole("button", { name: flow.name }),
   ).toBeVisible();
+  // All filters use the shared menu, including keyboard selection and dismissal.
+  const statusFilter = page.getByRole("combobox", { name: "Filter by status" });
+  const triggerBounds = await statusFilter.boundingBox();
+  await statusFilter.click();
+  const statusMenu = page.getByRole("listbox");
+  await expect(statusMenu).toBeVisible();
+  await expect(
+    statusMenu.getByText("Automation status", { exact: true }),
+  ).toBeVisible();
+  await statusMenu.screenshot({ path: "/tmp/shared-dropdown-desktop.png" });
+  const menuBounds = await statusMenu.boundingBox();
+  assert.ok(menuBounds.y >= triggerBounds.y + triggerBounds.height + 6);
+  assert.ok(Math.abs(menuBounds.width - triggerBounds.width) < 2);
+  await page.mouse.click(
+    triggerBounds.x + triggerBounds.width / 2,
+    triggerBounds.y + triggerBounds.height / 2,
+  );
+  await expect(statusMenu).not.toBeVisible();
+  await statusFilter.click();
+  await expect(statusMenu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(statusMenu).not.toBeVisible();
+  await expect(statusFilter).toBeFocused();
+  await statusFilter.press("ArrowDown");
+  await expect(
+    page.getByRole("option", { name: "Any status", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(
+    page.getByRole("option", { name: "Paused", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(statusFilter).toHaveText("Paused");
+  await expect(page.locator(".library-name-line")).toHaveCount(0);
+  await statusFilter.click();
+  await page.getByRole("option", { name: "Any status", exact: true }).click();
+  await expect(page.locator(".library-name-line")).toHaveCount(2);
+  await statusFilter.click();
+  await page.mouse.click(700, 20);
+  await expect(statusMenu).not.toBeVisible();
+  // A real touch sequence must close on the second tap, without reopening.
+  const touchContext = await browser.newContext({
+    storageState: await context.storageState(),
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    serviceWorkers: "block",
+  });
+  await touchContext.route("**/*", (route) =>
+    new URL(route.request().url()).origin === origin
+      ? route.continue()
+      : route.abort(),
+  );
+  const touchPage = await touchContext.newPage();
+  touchPage.on("pageerror", (error) => pageErrors.push(error.message));
+  await touchPage.goto(`${origin}/automation`);
+  const touchFilter = touchPage.getByRole("combobox", {
+    name: "Filter by status",
+  });
+  const touchBounds = await touchFilter.boundingBox();
+  const tapTrigger = () =>
+    touchPage.touchscreen.tap(
+      touchBounds.x + touchBounds.width / 2,
+      touchBounds.y + touchBounds.height / 2,
+    );
+  for (let cycle = 0; cycle < 3; cycle++) {
+    await tapTrigger();
+    await expect(touchPage.getByRole("listbox")).toBeVisible();
+    await tapTrigger();
+    await expect(touchPage.getByRole("listbox")).not.toBeVisible();
+    await expect(touchFilter).toHaveAttribute("aria-expanded", "false");
+  }
+  await tapTrigger();
+  await touchPage.getByRole("option", { name: "Draft", exact: true }).tap();
+  await expect(touchFilter).toHaveText("Draft");
+  await expect(touchPage.getByRole("listbox")).not.toBeVisible();
+  await touchContext.close();
   const modal = page.getByRole("dialog");
   await page
     .getByRole("button", { name: "Create folder", exact: true })
@@ -165,7 +242,18 @@ try {
   await page
     .getByRole("menuitem", { name: "Move to folder", exact: true })
     .click();
-  await modal.getByRole("combobox").selectOption({ label: "Launch" });
+  const destinationSelect = modal.getByRole("combobox");
+  const destinationBounds = await destinationSelect.boundingBox();
+  await destinationSelect.click();
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.mouse.click(
+    destinationBounds.x + destinationBounds.width / 2,
+    destinationBounds.y + destinationBounds.height / 2,
+  );
+  await expect(page.getByRole("listbox")).not.toBeVisible();
+  await expect(modal).toBeVisible();
+  await destinationSelect.click();
+  await page.getByRole("option", { name: "Launch", exact: true }).click();
   await modal.getByRole("button", { name: "Save", exact: true }).click();
   await expect(modal).not.toBeVisible();
   await page.getByRole("button", { name: "Grid", exact: true }).click();
@@ -246,6 +334,13 @@ try {
   ).toBeVisible();
   for (const width of [390, 760, 1024]) {
     await page.setViewportSize({ width, height: 900 });
+    await statusFilter.click();
+    const mobileMenu = await page.getByRole("listbox").boundingBox();
+    assert.ok(mobileMenu.x >= 0 && mobileMenu.x + mobileMenu.width <= width);
+    await expect(
+      page.getByRole("option", { name: "Paused", exact: true }),
+    ).toBeInViewport();
+    await page.keyboard.press("Escape");
     assert.ok(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -333,7 +428,7 @@ try {
   );
   assert.deepEqual(pageErrors, [], "Browser runtime errors");
   console.log(
-    "Automation library smoke passed: list/grid, graph thumbnails, overflow actions, saved layout, nested folders, rename/move, search, bulk selection, safe folder removal, mobile fit and keyboard menus.",
+    "Automation library smoke passed: shared dropdown appearance/positioning, keyboard selection, dismissal, dialog selection, mobile menus, list/grid, graph thumbnails, overflow actions, saved layout, nested folders, rename/move, search, bulk selection and safe folder removal.",
   );
 } catch (error) {
   await browser

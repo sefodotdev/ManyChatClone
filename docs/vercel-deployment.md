@@ -59,6 +59,43 @@ Leave delivery disabled while validating callbacks, account permissions, importe
 
 ## Current deployment
 
+### Shared dropdowns — 11 November 2026
+
+All 19 select controls in the library, editor, canvas, message composer,
+templates and delivery history use `components/select.tsx`. New select controls
+should use this shared component and its `SelectItem`/`SelectGroup` children.
+Menus follow the reference with white surfaces, subtle borders, 44px option
+rows, muted group headings, optional icons and a selected checkmark.
+Mobile menu text uses 13px to stay proportionate to the surrounding controls,
+while retaining 44px tap rows. Radix
+provides keyboard navigation, typeahead, focus restoration and viewport-aware
+positioning. Menus inside native dialogs portal into that dialog to remain in
+the browser's top layer. Named fields submit their original domain values.
+The shared trigger toggles once per click or tap, so pressing it again closes
+the menu without a touch-generated click reopening it. Trigger presses are
+handled separately from outside dismissal; selection and keyboard controls
+retain their standard behavior.
+
+Coverage includes keyboard selection, Escape and outside dismissal, mobile
+viewport fit, repeated mouse/touch trigger toggles, selection inside dialogs,
+disabled options, preview-panel preservation, form values and canvas connections.
+This is a frontend change;
+the development Convex backend and delivery configuration are preserved.
+
+Validation passed all 126 tests, typecheck, the production build, isolated API
+smoke, library smoke and the complete desktop/mobile editor smoke. Vercel
+`dpl_9KvzThVMeWYMU3CF81rikAuuyRtK`
+(`manychat-clone-ne0k39jqp-seif-khaleds-projects-3ddbd0bd.vercel.app`) is **READY**
+on `https://manychat-clone-lilac.vercel.app`. Hosted checks verified the shared
+dropdown stylesheet, sign-in, protected APIs and automation sign-in redirect.
+The mobile typography follow-up passed all 126 tests, typecheck, build, API
+smoke and library smoke; the hosted stylesheet confirms 13px mobile text and
+44px tap rows.
+The toggle correction was reproduced by a failing mobile touch regression
+before the fix. Repeated touch toggles, desktop toggles, dialog toggles, option
+selection, keyboard navigation and outside dismissal now pass library smoke.
+All 126 tests, typecheck, build, API smoke and the full editor smoke also pass.
+
 ### Automation library redesign — 11 November 2026
 
 The Automation library now has a dedicated title bar and secondary navigation,

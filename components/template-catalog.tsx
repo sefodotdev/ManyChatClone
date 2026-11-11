@@ -1,4 +1,5 @@
 "use client";
+import Select, { SelectItem } from "./select";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Automation, Channel } from "@/lib/types";
@@ -179,15 +180,17 @@ export default function TemplateCatalog({
                 onChange={(e) => setSearch(e.target.value)}
               />
             </label>
-            <select
+            <Select
               aria-label="Template goal"
               value={goal}
-              onChange={(e) => setGoal(e.target.value)}
+              onValueChange={(value) => setGoal(value)}
             >
-              <option value="all">All goals</option>
-              <option>Drive traffic</option>
-              <option>Engage your audience</option>
-            </select>
+              <SelectItem value="all">All goals</SelectItem>
+              <SelectItem value="Drive traffic">Drive traffic</SelectItem>
+              <SelectItem value="Engage your audience">
+                Engage your audience
+              </SelectItem>
+            </Select>
           </div>
           <WorkspaceAccount channel={channel} />
           <div className="automation-grid">

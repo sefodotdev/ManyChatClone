@@ -1,4 +1,5 @@
 "use client";
+import Select, { SelectGroup, SelectItem } from "./select";
 import { formatDate, outcomeLabel, plural } from "@/lib/format";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -367,37 +368,78 @@ export default function Library({
               onChange={(e) => filter({ search: e.target.value })}
             />
           </label>
-          <select
+          <Select
             aria-label="Filter by status"
             value={status}
-            onChange={(e) => filter({ status: e.target.value })}
+            onValueChange={(value) => filter({ status: value })}
           >
-            <option value="all">Any status</option>
-            {["active", "draft", "paused"].map((value) => (
-              <option key={value} value={value}>
-                {outcomeLabel(value)}
-              </option>
-            ))}
-          </select>
-          <select
+            <SelectGroup label="Automation status">
+              <SelectItem value="all">Any status</SelectItem>
+              {(["active", "draft", "paused"] as const).map((value) => (
+                <SelectItem
+                  key={value}
+                  value={value}
+                  icon={
+                    <Icon
+                      name={
+                        value === "active"
+                          ? "play"
+                          : value === "draft"
+                            ? "edit"
+                            : "pause"
+                      }
+                      size={19}
+                    />
+                  }
+                >
+                  {outcomeLabel(value)}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </Select>
+          <Select
             aria-label="Filter by trigger state"
             value={trigger}
-            onChange={(e) => filter({ trigger: e.target.value })}
+            onValueChange={(value) => filter({ trigger: value })}
           >
-            <option value="all">Any Trigger states</option>
-            <option value="enabled">Enabled triggers</option>
-            <option value="disabled">Disabled triggers</option>
-          </select>
+            <SelectGroup label="Trigger state">
+              <SelectItem value="all">Any Trigger states</SelectItem>
+              <SelectItem
+                value="enabled"
+                icon={<Icon name="automation" size={19} />}
+              >
+                Enabled triggers
+              </SelectItem>
+              <SelectItem
+                value="disabled"
+                icon={<Icon name="pause" size={19} />}
+              >
+                Disabled triggers
+              </SelectItem>
+            </SelectGroup>
+          </Select>
           {channels.length !== 1 && (
-            <select
+            <Select
               aria-label="Filter by channel"
               value={platform}
-              onChange={(e) => filter({ platform: e.target.value })}
+              onValueChange={(value) => filter({ platform: value })}
             >
-              <option value="all">All channels</option>
-              <option value="instagram">Instagram</option>
-              <option value="facebook">Facebook</option>
-            </select>
+              <SelectGroup label="Channels">
+                <SelectItem value="all">All channels</SelectItem>
+                <SelectItem
+                  value="instagram"
+                  icon={<PlatformIcon platform="instagram" />}
+                >
+                  Instagram
+                </SelectItem>
+                <SelectItem
+                  value="facebook"
+                  icon={<PlatformIcon platform="facebook" />}
+                >
+                  Facebook
+                </SelectItem>
+              </SelectGroup>
+            </Select>
           )}
         </div>
         {!trash && (
@@ -458,23 +500,23 @@ export default function Library({
             </>
           )}
           <div className="library-view-controls">
-            <select
+            <Select
               aria-label="Sort automations"
               value={`${sort}:${direction}`}
-              onChange={(e) => {
-                const [sort, direction] = e.target.value.split(":");
+              onValueChange={(value) => {
+                const [sort, direction] = value.split(":");
                 filter({ sort, direction });
               }}
             >
-              <option value="updated:desc">Recently modified</option>
-              <option value="updated:asc">Oldest modified</option>
-              <option value="name:asc">Name A–Z</option>
-              <option value="name:desc">Name Z–A</option>
-              <option value="runs:desc">Most runs</option>
-              <option value="runs:asc">Fewest runs</option>
-              <option value="sent:desc">Most DMs accepted</option>
-              <option value="sent:asc">Fewest DMs accepted</option>
-            </select>
+              <SelectItem value="updated:desc">Recently modified</SelectItem>
+              <SelectItem value="updated:asc">Oldest modified</SelectItem>
+              <SelectItem value="name:asc">Name A–Z</SelectItem>
+              <SelectItem value="name:desc">Name Z–A</SelectItem>
+              <SelectItem value="runs:desc">Most runs</SelectItem>
+              <SelectItem value="runs:asc">Fewest runs</SelectItem>
+              <SelectItem value="sent:desc">Most DMs accepted</SelectItem>
+              <SelectItem value="sent:asc">Fewest DMs accepted</SelectItem>
+            </Select>
             <button
               className="library-view-toggle"
               aria-label={view === "grid" ? "List" : "Grid"}
@@ -503,12 +545,12 @@ export default function Library({
                 >
                   Pause selected
                 </button>
-                <select
+                <Select
                   aria-label="Move selected to folder"
                   disabled={busy}
-                  defaultValue=""
-                  onChange={(e) => {
-                    const folderId = e.target.value;
+                  value=""
+                  onValueChange={(value) => {
+                    const folderId = value;
                     if (folderId === "") return;
                     perform(async () => {
                       await selectedAction((a) =>
@@ -517,17 +559,16 @@ export default function Library({
                         }),
                       );
                     });
-                    e.target.value = "";
                   }}
                 >
-                  <option value="">Move to folder…</option>
-                  <option value="none">No folder</option>
+                  <SelectItem value="">Move to folder…</SelectItem>
+                  <SelectItem value="none">No folder</SelectItem>
                   {folders.map((f) => (
-                    <option key={f.id} value={f.id}>
+                    <SelectItem key={f.id} value={f.id}>
                       {folderLabel(folders, f.id)}
-                    </option>
+                    </SelectItem>
                   ))}
-                </select>
+                </Select>
               </>
             )}
             {trash && (
@@ -916,19 +957,19 @@ export default function Library({
                 <label className="field-label" htmlFor="move-flow">
                   Destination folder
                 </label>
-                <select
+                <Select
                   id="move-flow"
                   value={destination}
-                  onChange={(e) => setDestination(e.target.value)}
+                  onValueChange={(value) => setDestination(value)}
                 >
-                  <option value="">All automations (root)</option>
+                  <SelectItem value="">All automations (root)</SelectItem>
                   {folders.map((f) => (
-                    <option key={f.id} value={f.id}>
+                    <SelectItem key={f.id} value={f.id}>
                       {folderLabel(folders, f.id)}
                       {f.id === metadata.flow.folderId ? " (current)" : ""}
-                    </option>
+                    </SelectItem>
                   ))}
-                </select>
+                </Select>
               </>
             )}
             {error && (

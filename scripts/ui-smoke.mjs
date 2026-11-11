@@ -348,10 +348,19 @@ try {
     "Second public variant",
   );
   await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await previewPanel
+    .getByRole("combobox", { name: "Content to preview", exact: true })
+    .click();
+  await expect(
+    page.getByRole("option", { name: "Published revision", exact: true }),
+  ).toHaveAttribute("data-disabled", "");
+  await page.keyboard.press("Escape");
+  await expect(previewPanel).toBeVisible();
   await previewPanel.locator(".public-preview summary").click();
   await previewPanel
     .getByLabel("Preview public reply variant", { exact: true })
-    .selectOption("0");
+    .click();
+  await page.getByRole("option", { name: "Variant 1", exact: true }).click();
   await expect(previewPanel.locator(".public-preview p")).toHaveText(
     "Second public variant",
   );
@@ -994,6 +1003,21 @@ try {
   await page
     .getByRole("textbox", { name: "Search retained history", exact: true })
     .fill("Old searchable");
+  const outcomeFilter = page.getByRole("combobox", {
+    name: "Delivery outcome",
+    exact: true,
+  });
+  await outcomeFilter.click();
+  await page.getByRole("option", { name: "Needs review", exact: true }).click();
+  assert.equal(
+    await outcomeFilter.evaluate((element) =>
+      new FormData(element.closest("form")).get("status"),
+    ),
+    "review",
+    "Shared dropdowns submit the original domain value",
+  );
+  await outcomeFilter.click();
+  await page.getByRole("option", { name: "All outcomes", exact: true }).click();
   await page
     .getByRole("button", { name: "Apply filters", exact: true })
     .click();
@@ -1935,7 +1959,10 @@ try {
   await endDot.click();
   await nextPicker
     .getByRole("combobox", { name: "Connect existing message", exact: true })
-    .selectOption("reference-followup");
+    .click();
+  await page
+    .locator('[role="option"][data-value="reference-followup"]')
+    .click();
   await expect(page.locator(".save-state")).toHaveText("Saved");
   const sourceDot = await referenceNode
     .locator('.react-flow__handle[data-handleid="reference-button"]')

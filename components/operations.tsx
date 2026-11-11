@@ -1,4 +1,5 @@
 "use client";
+import Select, { SelectItem } from "./select";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -217,12 +218,12 @@ export default function Operations({
         </label>
         {!logsOnly && (
           <>
-            <select
+            <Select
               name="status"
               aria-label="Delivery outcome"
               defaultValue={q.get("status") || "all"}
             >
-              <option value="all">All outcomes</option>
+              <SelectItem value="all">All outcomes</SelectItem>
               {[
                 "pending",
                 "processing",
@@ -231,21 +232,21 @@ export default function Operations({
                 "review",
                 "cancelled",
               ].map((s) => (
-                <option key={s} value={s}>
+                <SelectItem key={s} value={s}>
                   {outcomeLabel(s)}
-                </option>
+                </SelectItem>
               ))}
-            </select>
+            </Select>
             {!channel && (
-              <select
+              <Select
                 name="platform"
                 aria-label="Channel"
                 defaultValue={q.get("platform") || "all"}
               >
-                <option value="all">All channels</option>
-                <option value="instagram">Instagram</option>
-                <option value="facebook">Facebook</option>
-              </select>
+                <SelectItem value="all">All channels</SelectItem>
+                <SelectItem value="instagram">Instagram</SelectItem>
+                <SelectItem value="facebook">Facebook</SelectItem>
+              </Select>
             )}
             <input
               name="automation"
@@ -562,14 +563,16 @@ export default function Operations({
               <label className="field-label" htmlFor="review-outcome">
                 Verified outcome
               </label>
-              <select
+              <Select
                 id="review-outcome"
                 value={outcome}
-                onChange={(e) => setOutcome(e.target.value)}
+                onValueChange={(value) => setOutcome(value)}
               >
-                <option value="cancelled">Close without counting a send</option>
-                <option value="sent">Confirmed sent in Meta</option>
-              </select>
+                <SelectItem value="cancelled">
+                  Close without counting a send
+                </SelectItem>
+                <SelectItem value="sent">Confirmed sent in Meta</SelectItem>
+              </Select>
               <label className="field-label" htmlFor="review-note">
                 Review evidence (exclude credentials)
               </label>
