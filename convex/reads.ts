@@ -193,7 +193,7 @@ export async function read(
         name: r.name,
         ...(name === "tags"
           ? { usage: links.filter((l) => l.tag_id === r.id).length }
-          : {}),
+          : { parentId: r.parentId || "" }),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }

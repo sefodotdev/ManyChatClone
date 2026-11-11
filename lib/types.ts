@@ -120,7 +120,7 @@ export type Contact = {
   fields?: import("./message-variables").VariableValues;
   tags: { id: string; name: string }[];
 };
-export type Folder = { id: string; name: string };
+export type Folder = { id: string; name: string; parentId?: string };
 export type WorkspaceSettings = {
   name: string;
   timezone: string;

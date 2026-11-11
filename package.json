@@ -12,6 +12,7 @@
     "format": "prettier --write app components lib scripts tests package.json tsconfig.json next.config.ts README.md",
     "backup": "node --env-file-if-exists=.env.local scripts/backup.mjs",
     "test:ui": "node scripts/ui-smoke.mjs",
+    "test:library": "node scripts/library-smoke.mjs",
     "test:auth": "node --env-file-if-exists=.env.local scripts/auth-smoke.mjs",
     "smoke:channels": "node scripts/channel-smoke.mjs",
     "tunnel": "node --env-file-if-exists=.env.local scripts/tunnel.mjs",

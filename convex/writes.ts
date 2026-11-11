@@ -94,10 +94,16 @@ export async function write(
   if (name === "folders" || name === "tags") {
     if (method === "DELETE") {
       const id = q.id || "";
-      if (name === "folders")
+      if (name === "folders") {
+        const folder = await s.get("folders", id, ws);
+        if (!folder) fail("Folder not found.", 404);
+        const parentId = folder.parentId || "";
         for (const r of await s.all("automations", ws))
           if (r.data.folderId === id)
-            await s.patch(r, { data: { ...r.data, folderId: "" } });
+            await s.patch(r, { data: { ...r.data, folderId: parentId } });
+        for (const child of await s.all("folders", ws))
+          if (child.parentId === id) await s.patch(child, { parentId });
+      }
       if (name === "tags")
         for (const r of await s.indexed("contact_tags", "by_tag", {
           workspace: ws,
@@ -124,14 +130,39 @@ export async function write(
     )
       fail("Folder not found.", 404);
     const id = name === "folders" && body.id ? String(body.id) : uuid();
-    if ((await s.all(name, ws)).some((r) => r.name === value && r.id !== id))
+    const existing = name === "folders" ? await s.get(name, id, ws) : null;
+    const parentId =
+      name === "folders"
+        ? existing
+          ? existing.parentId || ""
+          : body.parentId || ""
+        : "";
+    if (
+      name === "folders" &&
+      (typeof parentId !== "string" ||
+        (parentId && !(await s.get("folders", parentId, ws))))
+    )
+      fail("Parent folder not found.", 404);
+    if (
+      (await s.all(name, ws)).some(
+        (r) =>
+          r.name === value &&
+          r.id !== id &&
+          (name !== "folders" || (r.parentId || "") === parentId),
+      )
+    )
       fail(
         `A ${name === "folders" ? "folder" : "tag"} with this name already exists.`,
         409,
       );
-    await s.put(name, { id, workspace: ws, name: value });
+    const result = {
+      id,
+      name: value,
+      ...(name === "folders" ? { parentId } : {}),
+    };
+    await s.put(name, { ...result, workspace: ws });
     await s.audit(ws, name === "folders" ? "folder.save" : "tag.create", id);
-    return { id, name: value };
+    return result;
   }
   if (name === "contacts") {
     if (typeof body.id !== "string" || typeof body.tagId !== "string")

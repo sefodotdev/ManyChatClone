@@ -110,7 +110,11 @@ export default defineSchema({
     .index("by_workspace", ["workspace", "created"])
     .index("by_flow", ["workspace", "automation_id"])
     .index("by_contact", ["workspace", "contact_id"]),
-  folders: defineTable({ ...scoped, name: v.string() })
+  folders: defineTable({
+    ...scoped,
+    name: v.string(),
+    parentId: v.optional(v.string()),
+  })
     .index("by_stable_id", ["id"])
     .index("by_workspace", ["workspace", "name"]),
   workspace_settings: document(),

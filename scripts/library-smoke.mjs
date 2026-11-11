@@ -1,0 +1,361 @@
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomBytes, randomUUID } from "node:crypto";
+import { createServer } from "node:net";
+import { testBackend } from "./test-backend.mjs";
+import { chromium, expect } from "@playwright/test";
+import assert from "node:assert/strict";
+const portServer = createServer();
+await new Promise((resolve) => portServer.listen(0, "127.0.0.1", resolve));
+const port = portServer.address().port;
+await new Promise((resolve) => portServer.close(resolve));
+const origin = `http://localhost:${port}`,
+  dir = mkdtempSync(join(tmpdir(), "comment-studio-ui-")),
+  password = randomBytes(24).toString("hex");
+const backend = await testBackend({
+  APP_URL: origin,
+  OWNER_PASSWORD: password,
+  META_APP_ID: "",
+  META_APP_SECRET: "unusable-meta-secret",
+  META_WEBHOOK_VERIFY_TOKEN: "unusable-verify-token",
+  META_API_VERSION: "v27.0",
+});
+const child = spawn(process.execPath, ["scripts/run.mjs", "start"], {
+  env: {
+    ...process.env,
+    ...backend.env,
+    NODE_ENV: "production",
+    PORT: String(port),
+    CLERK_SECRET_KEY: "",
+    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "",
+  },
+  stdio: ["ignore", "pipe", "pipe"],
+});
+let output = "",
+  browser;
+for (const stream of [child.stdout, child.stderr])
+  stream.on("data", (data) => {
+    output = (output + data).slice(-10000);
+  });
+try {
+  let ready = false;
+  for (let n = 0; n < 100; n++) {
+    try {
+      if ((await fetch(origin)).ok) {
+        ready = true;
+        break;
+      }
+    } catch {}
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.ok(ready, "Isolated UI server did not start.");
+  const channel = {
+    id: "instagram:ui-fixture",
+    platform: "instagram",
+    accountId: "ui-fixture",
+    pageId: "ui-page",
+    name: "UI fixture account",
+    username: "fixture",
+    connectedAt: new Date().toISOString(),
+  };
+  await backend.seed("channels", [
+    {
+      id: channel.id,
+      workspace: "owner",
+      pageId: channel.pageId,
+      data: channel,
+      token: "deliberately-unusable-fixture-token",
+    },
+  ]);
+  browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    serviceWorkers: "block",
+  });
+  // Browser tests must never authorize with Meta or request non-local resources.
+  await context.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/api/channels" && url.searchParams.has("media"))
+      return route.fulfill({ json: { data: [], after: null } });
+    return route.continue();
+  });
+  const page = await context.newPage(),
+    pageErrors = [];
+  page.on("pageerror", (e) => pageErrors.push(e.message));
+  page.setDefaultTimeout(15000);
+  await page.goto(origin);
+  await page
+    .getByRole("textbox", { name: "Workspace name", exact: true })
+    .fill("owner");
+  await page
+    .getByRole("textbox", { name: "Workspace password", exact: true })
+    .fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Welcome to My workspace" }),
+  ).toBeVisible();
+  const api = async (path, body, method = "POST") => {
+    const response = await context.request.fetch(`${origin}${path}`, {
+      method,
+      headers: { Origin: origin },
+      ...(body ? { data: body } : {}),
+    });
+    assert.ok(response.ok(), `${method} ${path}: ${await response.text()}`);
+    return response.json();
+  };
+  const flow = await api("/api/automations", {
+    name: "Spring collection",
+    platform: "instagram",
+    channelId: channel.id,
+    trigger: "keywords",
+    keywords: ["SHOP"],
+    dm: "Here is the new collection",
+    intent: "save",
+    status: "draft",
+    publicReply: "",
+    link: "",
+  });
+  const second = await api("/api/automations", {
+    name: "Product guide",
+    platform: "instagram",
+    channelId: channel.id,
+    trigger: "any",
+    keywords: [],
+    dm: "Your product guide",
+    intent: "save",
+    status: "draft",
+    publicReply: "",
+    link: "",
+  });
+  await page
+    .getByRole("button", { name: "Collapse navigation", exact: true })
+    .click();
+  await page.getByRole("link", { name: "Automation", exact: true }).click();
+  await expect(page.locator(".automation-page-title")).toHaveText("Automation");
+  await expect(
+    page.locator(".library-name-line").getByRole("button", { name: flow.name }),
+  ).toBeVisible();
+  const modal = page.getByRole("dialog");
+  await page
+    .getByRole("button", { name: "Create folder", exact: true })
+    .click();
+  await modal.getByRole("textbox", { name: "Folder name" }).fill("Launch");
+  await modal.getByRole("button", { name: "Save folder" }).click();
+  await expect(modal).not.toBeVisible();
+  await page.screenshot({
+    path: "/tmp/automation-library-list.png",
+    fullPage: true,
+  });
+  await page
+    .getByRole("button", { name: `Actions for ${flow.name}`, exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  await modal.getByRole("textbox").fill("Spring launch");
+  await modal.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(modal).not.toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Spring launch", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Actions for Spring launch", exact: true })
+    .click();
+  await page
+    .getByRole("menuitem", { name: "Move to folder", exact: true })
+    .click();
+  await modal.getByRole("combobox").selectOption({ label: "Launch" });
+  await modal.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(modal).not.toBeVisible();
+  await page.getByRole("button", { name: "Grid", exact: true }).click();
+  await expect(page.locator(".library-grid-card")).toHaveCount(2);
+  await expect(page.locator(".automation-thumbnail").first()).toBeVisible();
+  assert.ok(
+    await page.locator(".automation-thumbnail").first().locator("path").count(),
+  );
+  await page.screenshot({
+    path: "/tmp/automation-library-grid.png",
+    fullPage: true,
+  });
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "List", exact: true }),
+  ).toBeVisible();
+  await page
+    .locator(".library-folder")
+    .getByRole("link", { name: "Launch", exact: true })
+    .click();
+  await expect(
+    page.getByRole("navigation", { name: "Folder breadcrumbs" }),
+  ).toContainText("Launch");
+  await expect(page.locator(".library-grid-card")).toHaveCount(1);
+  await page
+    .getByRole("button", { name: "Create folder", exact: true })
+    .click();
+  await modal.getByRole("textbox", { name: "Folder name" }).fill("Offers");
+  await modal.getByRole("button", { name: "Save folder" }).click();
+  await expect(modal).not.toBeVisible();
+  await page
+    .locator(".library-folder")
+    .getByRole("link", { name: "Offers", exact: true })
+    .click();
+  await expect(
+    page.getByRole("navigation", { name: "Folder breadcrumbs" }),
+  ).toContainText("LaunchOffers");
+  await page.reload();
+  await expect(
+    page.getByRole("navigation", { name: "Folder breadcrumbs" }),
+  ).toContainText("Offers");
+  await page
+    .getByRole("button", { name: "Rename Offers", exact: true })
+    .click();
+  await modal
+    .getByRole("textbox", { name: "Folder name" })
+    .fill("Early access");
+  await modal.getByRole("button", { name: "Save folder" }).click();
+  await expect(modal).not.toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Rename Early access", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Folder breadcrumbs" })
+    .getByRole("link", { name: "Launch", exact: true })
+    .click();
+  await page.screenshot({
+    path: "/tmp/automation-library-folder.png",
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await page
+    .getByRole("checkbox", { name: "Select Spring launch", exact: true })
+    .check();
+  await expect(page.locator(".bulk-bar")).toContainText("1 selected");
+  await page
+    .getByRole("checkbox", { name: "Select Spring launch", exact: true })
+    .uncheck();
+  await page
+    .getByRole("textbox", { name: "Search automations", exact: true })
+    .fill("no matching automation");
+  await expect(
+    page.getByRole("heading", { name: "No automations match these filters" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Clear filters", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Spring launch", exact: true }),
+  ).toBeVisible();
+  for (const width of [390, 760, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+      `Page fits ${width}px: ${JSON.stringify(
+        await page.evaluate(() =>
+          [...document.querySelectorAll("body *")]
+            .filter(
+              (e) =>
+                e.getBoundingClientRect().right > innerWidth + 1 &&
+                getComputedStyle(e).position !== "fixed",
+            )
+            .map((e) => [
+              e.tagName,
+              e.className,
+              e.getBoundingClientRect().right,
+            ])
+            .slice(0, 20),
+        ),
+      )}`,
+    );
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Grid", exact: true }).click();
+  await expect(page.locator(".library-grid-card")).toHaveCount(1);
+  await page
+    .getByRole("button", { name: "Actions for Spring launch", exact: true })
+    .click();
+  await expect(
+    page.getByRole("menuitem", { name: "Rename", exact: true }),
+  ).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await page.screenshot({
+    path: "/tmp/automation-library-mobile.png",
+    fullPage: true,
+  });
+  await page
+    .getByRole("button", { name: "Rename Launch", exact: true })
+    .click();
+  await modal
+    .getByRole("button", { name: "Remove folder", exact: true })
+    .click();
+  await modal.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(modal).not.toBeVisible();
+  await expect(page).toHaveURL(/\/automation\?layout=grid$/);
+  await expect(
+    page
+      .locator(".library-folder")
+      .getByRole("link", { name: "Early access", exact: true }),
+  ).toBeVisible();
+  assert.equal(
+    (await api("/api/automations?id=" + flow.id, null, "GET")).automation
+      .folderId,
+    "",
+  );
+  await page
+    .locator(".library-folder")
+    .getByRole("link", { name: "Early access", exact: true })
+    .click();
+  await expect(
+    page.getByRole("navigation", { name: "Folder breadcrumbs" }),
+  ).toContainText("Early access");
+  const targetFolder = new URL(page.url()).searchParams.get("folder");
+  await page
+    .getByRole("button", { name: "New automation", exact: true })
+    .click();
+  const firstSave = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/api/automations" &&
+      !response.request().postDataJSON().id,
+  );
+  await modal
+    .getByRole("button", { name: "Start from scratch", exact: true })
+    .click();
+  await page
+    .getByRole("textbox", { name: "Automation name", exact: true })
+    .fill("Folder draft");
+  const createdResponse = await firstSave;
+  assert.ok(createdResponse.ok());
+  assert.equal(
+    (await createdResponse.json()).folderId,
+    targetFolder,
+    "New drafts retain their folder",
+  );
+  assert.deepEqual(pageErrors, [], "Browser runtime errors");
+  console.log(
+    "Automation library smoke passed: list/grid, graph thumbnails, overflow actions, saved layout, nested folders, rename/move, search, bulk selection, safe folder removal, mobile fit and keyboard menus.",
+  );
+} catch (error) {
+  await browser
+    ?.contexts()[0]
+    ?.pages()[0]
+    ?.screenshot({
+      path: "/tmp/automation-library-failure.png",
+      fullPage: true,
+    })
+    .catch(() => {});
+  console.error(output);
+  throw error;
+} finally {
+  await browser?.close();
+  child.kill("SIGTERM");
+  await new Promise((resolve) => {
+    child.once("exit", resolve);
+    setTimeout(() => {
+      child.kill("SIGKILL");
+      resolve();
+    }, 3000).unref();
+  });
+  await backend.close();
+  rmSync(dir, { recursive: true, force: true });
+}

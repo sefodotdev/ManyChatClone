@@ -1,5 +1,7 @@
 "use client";
 import {
+  FolderSimple,
+  TreeStructure,
   House,
   Lightning,
   ChartBar,
@@ -54,6 +56,8 @@ import {
   Image as ImageIcon,
 } from "@phosphor-icons/react";
 export const icons = {
+  folder: FolderSimple,
+  flow: TreeStructure,
   home: House,
   automation: Lightning,
   activity: ChartBar,

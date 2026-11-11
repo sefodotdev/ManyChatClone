@@ -13,8 +13,28 @@ export type EditorAction = {
   checked?: boolean;
 };
 
-export default function EditorOverflow({ items }: { items: EditorAction[] }) {
+export default function EditorOverflow({
+  items,
+  label = "More automation actions",
+  floating = false,
+}: {
+  items: EditorAction[];
+  label?: string;
+  floating?: boolean;
+}) {
   const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState({ top: 0, right: 0 });
+  function locate() {
+    if (!floating || !trigger.current) return;
+    const rect = trigger.current.getBoundingClientRect();
+    setPosition({
+      top: Math.max(
+        12,
+        Math.min(rect.bottom + 6, window.innerHeight - items.length * 44 - 32),
+      ),
+      right: Math.max(12, window.innerWidth - rect.right),
+    });
+  }
   const root = useRef<HTMLDivElement>(null),
     trigger = useRef<HTMLButtonElement>(null),
     menu = useRef<HTMLDivElement>(null),
@@ -29,9 +49,16 @@ export default function EditorOverflow({ items }: { items: EditorAction[] }) {
     const outside = (event: Event) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
+    const closeOnScroll = (event: Event) => {
+      if (!menu.current?.contains(event.target as Node)) setOpen(false);
+    };
+    window.addEventListener("resize", closeOnScroll);
+    document.addEventListener("scroll", closeOnScroll, true);
     document.addEventListener("pointerdown", outside);
     document.addEventListener("focusin", outside);
     return () => {
+      window.removeEventListener("resize", closeOnScroll);
+      document.removeEventListener("scroll", closeOnScroll, true);
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("focusin", outside);
     };
@@ -42,19 +69,21 @@ export default function EditorOverflow({ items }: { items: EditorAction[] }) {
         ref={trigger}
         type="button"
         className="button secondary editor-more-button"
-        aria-label="More automation actions"
-        title="More automation actions"
+        aria-label={label}
+        title={label}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => {
           last.current = false;
+          locate();
           setOpen(!open);
         }}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
             last.current = event.key === "ArrowUp";
+            locate();
             setOpen(true);
           }
         }}
@@ -66,6 +95,17 @@ export default function EditorOverflow({ items }: { items: EditorAction[] }) {
           id={id}
           ref={menu}
           className="editor-overflow-menu"
+          style={
+            floating
+              ? {
+                  position: "fixed",
+                  top: position.top,
+                  right: position.right,
+                  maxHeight: "calc(100dvh - 24px)",
+                  overflowY: "auto",
+                }
+              : undefined
+          }
           role="menu"
           aria-label="Automation actions"
           onKeyDown={(event) => {

@@ -59,6 +59,37 @@ Leave delivery disabled while validating callbacks, account permissions, importe
 
 ## Current deployment
 
+### Automation library redesign — 11 November 2026
+
+The Automation library now has a dedicated title bar and secondary navigation,
+folder tiles, folder breadcrumbs with rename, spaced list rows with sortable
+metrics and overflow actions, and grid cards with lightweight previews of each
+saved flow. Search, status/channel/trigger filters, page selection, bulk actions,
+Trash, and scoped saved layout preferences remain available. Metrics show real
+runs, contacts and accepted DMs.
+
+Folders support nested children through an optional, backwards compatible
+`parentId`. Renaming preserves the parent. Removing a folder moves its automations
+and immediate subfolders to its parent without pausing automations or changing
+published revisions. New scratch and template drafts created inside a folder
+retain that folder. Folder creation and mutations enforce workspace ownership.
+
+Validation passed 126 tests, typecheck, the production build, isolated API smoke,
+the complete desktop/mobile editor smoke, and `npm run test:library`. The focused
+library smoke covers view persistence, flow previews, rename/move, nested
+breadcrumbs, search, selection, safe folder removal, mobile fit and menus, and
+new-draft folder persistence.
+
+Development Convex `dapper-gecko-449` in verified team `seif-kh0304` was updated
+through the dedicated wrapper. `.env.local` was verified unchanged. Vercel
+`dpl_CZ8MBcPYCgwJTKP9fBs4T7rK4c8a`
+(`manychat-clone-bk3s4e6ly-seif-khaleds-projects-3ddbd0bd.vercel.app`) is **READY**
+on `https://manychat-clone-lilac.vercel.app`. Hosted checks confirmed the new
+library styles, sign-in, protected APIs and automation sign-in redirect. The
+frontend retains the development backend, and delivery settings are unchanged.
+Verification did not publish automations, send Meta messages, or replay jobs.
+
+
 ### Sequential phone chat animation — 10 November 2026
 
 The local phone preview now reveals content one message block at a time with a 650ms pause, including the first response after a button, quick reply or typed answer. Animated typing dots cover the pause; incoming/outgoing bubbles enter subtly and the conversation scrolls smoothly. Configured Delay blocks retain their full timing, text and Skip action. Restart and closing cancel pending timers. Reduced-motion preferences disable bubble/dot animation and smooth scrolling while retaining message pacing. The clean chat presentation remains free of inline preview and delivery-mode captions.

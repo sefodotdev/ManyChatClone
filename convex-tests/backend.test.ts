@@ -430,6 +430,83 @@ describe("workspace authorization and data parity", () => {
       (await get("automations", { view: "library", folder: folder.id })).rows,
     ).toHaveLength(2);
   });
+  it("nested folders preserve hierarchy, scoped names and running automations on removal", async () => {
+    const { published } = await seed();
+    const folder = (body: any) =>
+      alice().mutation(api.api.update, {
+        name: "folders",
+        method: "POST",
+        body,
+      });
+    const parent = await folder({ name: "Launch" });
+    const child = await folder({ name: "Offers", parentId: parent.id });
+    const grandchild = await folder({ name: "Follow up", parentId: child.id });
+    const other = await folder({ name: "Offers" });
+    expect(other.parentId).toBe("");
+    await expect(
+      folder({ name: "Offers", parentId: parent.id }),
+    ).rejects.toThrow(/already exists/);
+    await folder({ id: child.id, name: "Renamed" });
+    expect(
+      (await get("folders")).find((f: any) => f.id === child.id).parentId,
+    ).toBe(parent.id);
+    await save(
+      { id: published.id, action: "move", folderId: child.id },
+      "PATCH",
+    );
+    await alice().mutation(api.api.update, {
+      name: "folders",
+      method: "DELETE",
+      body: {},
+      q: { id: child.id },
+    });
+    const remaining = await get("folders");
+    expect(remaining.find((f: any) => f.id === child.id)).toBeUndefined();
+    expect(remaining.find((f: any) => f.id === grandchild.id).parentId).toBe(
+      parent.id,
+    );
+    const flow = (await get("automations")).find(
+      (a: any) => a.id === published.id,
+    );
+    expect(flow.folderId).toBe(parent.id);
+    expect(flow.status).toBe("active");
+    expect(flow.publishedRevisionId).toBe(published.publishedRevisionId);
+  });
+  it("rejects foreign folder parents and cannot mutate foreign folders", async () => {
+    await create();
+    await create(bob(), "Bob's studio");
+    const foreign = await bob().mutation(api.api.update, {
+      name: "folders",
+      method: "POST",
+      body: { name: "Private" },
+    });
+    await expect(
+      alice().mutation(api.api.update, {
+        name: "folders",
+        method: "POST",
+        body: { name: "Child", parentId: foreign.id },
+      }),
+    ).rejects.toThrow(/Parent folder not found/);
+    await expect(
+      alice().mutation(api.api.update, {
+        name: "folders",
+        method: "POST",
+        body: { id: foreign.id, name: "Renamed" },
+      }),
+    ).rejects.toThrow(/Folder not found/);
+    await expect(
+      alice().mutation(api.api.update, {
+        name: "folders",
+        method: "DELETE",
+        body: {},
+        q: { id: foreign.id },
+      }),
+    ).rejects.toThrow(/Folder not found/);
+    expect(await get("folders")).toEqual([]);
+    expect((await bob().query(api.api.get, { name: "folders" }))[0].name).toBe(
+      "Private",
+    );
+  });
   it("template installation creates only an inactive versioned draft", async () => {
     await create();
     const { templates } = await import("../lib/templates");

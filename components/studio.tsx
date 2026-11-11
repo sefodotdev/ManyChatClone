@@ -290,6 +290,7 @@ export default function Studio({
   }
   if (!data.setup.authenticated) return <WorkspaceLogin setup={data.setup} />;
   const template = recipeDraft(q.get("recipe"));
+  const automationLibrary = module === "automation" && !flowId;
   const editingAutomation = !!flowId && (flowId === "new" || !!draft);
   const heading = flowId
     ? "Automation editor"
@@ -304,7 +305,7 @@ export default function Studio({
             : "Delivery activity";
   return (
     <div
-      className={`app-shell ${collapsed ? "is-collapsed" : ""} ${editingAutomation ? "is-editing-automation" : ""}`}
+      className={`app-shell ${collapsed ? "is-collapsed" : ""} ${editingAutomation ? "is-editing-automation" : ""} ${automationLibrary ? "is-automation-library" : ""}`}
     >
       <a href="#main-content" className="skip-link">
         Skip to content
@@ -486,11 +487,17 @@ export default function Studio({
               >
                 <Icon name="list" />
               </button>
-              <Link href="/">{settings.name}</Link>
-              <Icon name="right" size={13} />
-              <strong>{heading}</strong>
+              {automationLibrary ? (
+                <strong className="automation-page-title">Automation</strong>
+              ) : (
+                <>
+                  <Link href="/">{settings.name}</Link>
+                  <Icon name="right" size={13} />
+                  <strong>{heading}</strong>
+                </>
+              )}
             </div>
-            <div className="topbar-actions">
+            <div className="topbar-actions" hidden={automationLibrary}>
               <span className="edition-label">Development workspace</span>
               <Link
                 href="/settings/access"
@@ -534,7 +541,11 @@ export default function Studio({
               timezone={settings.timezone}
               refresh={refresh}
               notify={notify}
-              onEdit={(id) => go(`/automation/${id}`)}
+              onEdit={(id) =>
+                go(
+                  `/automation/${id}${id === "new" && q.get("folder") ? `?folder=${encodeURIComponent(q.get("folder")!)}` : ""}`,
+                )
+              }
             />
           )}
           {module === "automation" && flowId && (flowId === "new" || draft) ? (
@@ -544,7 +555,11 @@ export default function Studio({
                 flowId === newlySavedFlow.current ? savedHistory.current : null
               }
               onHistoryChange={rememberHistory}
-              initial={flowId === "new" ? template : draft!}
+              initial={
+                flowId === "new"
+                  ? { ...template, folderId: q.get("folder") || "" }
+                  : draft!
+              }
               channels={data.channels}
               onSave={save}
               onBack={() => go("/automation")}

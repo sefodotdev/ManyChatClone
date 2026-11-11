@@ -8,6 +8,9 @@ import { PlatformIcon } from "./shared";
 import { useApi, useCachedQuery } from "./data-cache";
 import { Icon } from "./icons";
 import Modal from "./modal";
+import EditorOverflow, { type EditorAction } from "./editor-overflow";
+import AutomationThumbnail from "./automation-thumbnail";
+import { folderPath, folderLabel } from "@/lib/folders";
 import TemplateCatalog from "./template-catalog";
 import type { LibraryResult } from "@/lib/backend-types";
 import { LIVE_REFRESH_MS } from "@/lib/client-cache";
@@ -60,6 +63,23 @@ export default function Library({
   const queryString = params.toString();
   const foldersQuery = useCachedQuery<Folder[]>("/api/folders");
   const folders = foldersQuery.data ?? [];
+  const currentFolder = folders.find((item) => item.id === folder);
+  const breadcrumbs = folderPath(folders, folder);
+  const visibleFolders = folders.filter(
+    (item) => (item.parentId || "") === folder,
+  );
+  const hasFilters =
+    !!search || status !== "all" || platform !== "all" || trigger !== "all";
+  function folderHref(id = "") {
+    const next = new URLSearchParams();
+    if (id) next.set("folder", id);
+    if (view === "grid") next.set("layout", "grid");
+    return `/automation${next.size ? `?${next}` : ""}`;
+  }
+  function editFolder(item: Folder) {
+    setFolderDialog(item);
+    setFolderName(item.name);
+  }
   const [catalog, setCatalog] = useState(q.get("templates") === "1"),
     [metadata, setMetadata] = useState<{
       flow: Automation;
@@ -175,160 +195,161 @@ export default function Library({
       method: "DELETE",
     });
   }
-  const rowActions = (a: Automation) => (
-    <div className="row-actions">
-      {trash ? (
-        <>
-          <button
-            className="text-button"
-            disabled={busy}
-            onClick={() => perform(() => update(a, "restore"))}
-          >
-            Restore
-          </button>
-          <button
-            className="icon-button danger-text"
-            aria-label={`Permanently delete ${a.name}`}
-            onClick={() =>
+  const rowActions = (a: Automation) => {
+    const items: EditorAction[] = trash
+      ? [
+          {
+            label: "Restore",
+            icon: "undo",
+            disabled: busy,
+            onSelect: () => {
+              void perform(() => update(a, "restore"));
+            },
+          },
+          {
+            label: "Delete permanently",
+            icon: "trash",
+            danger: true,
+            disabled: busy,
+            onSelect: () =>
               setConfirm({
                 title: `Permanently delete “${a.name}”?`,
                 run: () => remove(a),
-              })
-            }
-          >
-            <Icon name="trash" size={17} />
-          </button>
-        </>
-      ) : (
-        <>
-          <button
-            className="text-button"
-            disabled={busy}
-            onClick={() => {
+              }),
+          },
+        ]
+      : [
+          {
+            label: "Rename",
+            icon: "edit",
+            disabled: busy,
+            onSelect: () => {
               setMetadata({ flow: a, action: "rename" });
               setName(a.name);
-            }}
-          >
-            Rename
-          </button>
-          <button
-            className="text-button"
-            disabled={busy}
-            onClick={() => {
+            },
+          },
+          {
+            label: "Move to folder",
+            icon: "folder",
+            disabled: busy,
+            onSelect: () => {
               setMetadata({ flow: a, action: "move" });
               setDestination(a.folderId || "");
-            }}
-          >
-            Move
-          </button>
-
-          <button
-            className="icon-button"
-            aria-label={`${a.status === "active" ? "Pause" : "Resume published version of"} ${a.name}`}
-            disabled={busy || (!a.published && a.status !== "active")}
-            onClick={() =>
-              perform(() =>
+            },
+          },
+          {
+            label: a.status === "active" ? "Pause" : "Resume published version",
+            icon: a.status === "active" ? "pause" : "play",
+            disabled: busy || (!a.published && a.status !== "active"),
+            onSelect: () => {
+              void perform(() =>
                 update(a, a.status === "active" ? "pause" : "resume"),
-              )
-            }
-          >
-            <Icon name={a.status === "active" ? "pause" : "play"} size={17} />
-          </button>
-          <button
-            className="icon-button"
-            aria-label={`Duplicate ${a.name}`}
-            disabled={busy}
-            onClick={() => perform(() => metadataAction(a, "duplicate"))}
-          >
-            <Icon name="copy" size={17} />
-          </button>
-          <button
-            className="icon-button danger-text"
-            aria-label={`Move ${a.name} to Trash`}
-            onClick={() =>
+              );
+            },
+          },
+          {
+            label: "Duplicate",
+            icon: "copy",
+            disabled: busy,
+            onSelect: () => {
+              void perform(() => metadataAction(a, "duplicate"));
+            },
+          },
+          {
+            label: "Move to Trash",
+            icon: "trash",
+            danger: true,
+            divider: true,
+            disabled: busy,
+            onSelect: () =>
               setConfirm({
                 title: `Move “${a.name}” to Trash?`,
                 run: () => remove(a),
-              })
-            }
-          >
-            <Icon name="trash" size={17} />
-          </button>
-        </>
-      )}
-    </div>
-  );
+              }),
+          },
+        ];
+    return (
+      <EditorOverflow floating label={`Actions for ${a.name}`} items={items} />
+    );
+  };
+  function toggleSelected(id: string, checked: boolean) {
+    setSelected((current) =>
+      checked ? [...current, id] : current.filter((item) => item !== id),
+    );
+  }
+  function sortBy(key: string) {
+    filter({
+      sort: key,
+      direction:
+        sort === key
+          ? direction === "asc"
+            ? "desc"
+            : "asc"
+          : key === "name"
+            ? "asc"
+            : "desc",
+    });
+  }
   return (
-    <div className="module-layout">
-      <aside className="module-nav" aria-label="Automation folders">
-        <h2>Automation</h2>
+    <div className="module-layout automation-library">
+      <aside
+        className="module-nav automation-nav"
+        aria-label="Automation navigation"
+      >
         <Link
-          className={!folder && !trash ? "selected" : ""}
-          href="/automation"
+          className={!trash ? "selected" : ""}
+          href={folderHref()}
+          aria-current={!trash ? "page" : undefined}
         >
-          All automations{" "}
-          <span>{automations.filter((a) => !a.deletedAt).length}</span>
+          <Icon name="flow" size={19} /> My Automations
         </Link>
-        <Link className={trash ? "selected" : ""} href="/automation?trash=1">
-          <Icon name="trash" size={17} />
-          Trash
+        <button onClick={() => setCatalog(true)}>
+          <Icon name="grid" size={19} /> Templates
+        </button>
+        <Link href="/activity">
+          <Icon name="activity" size={19} /> Delivery activity
         </Link>
-        <div className="module-nav-label">
-          Folders
-          <button
-            aria-label="Create folder"
-            className="icon-button"
-            onClick={() => {
-              setFolderDialog({ id: "", name: "" });
-              setFolderName("");
-            }}
-          >
-            <Icon name="plus" size={16} />
-          </button>
-        </div>
-        {folders.map((f) => (
-          <div className="folder-row" key={f.id}>
-            <Link
-              className={folder === f.id ? "selected" : ""}
-              href={`/automation?folder=${f.id}`}
-            >
-              {f.name}
-            </Link>
-            <button
-              className="icon-button"
-              aria-label={`Rename ${f.name}`}
-              onClick={() => {
-                setFolderDialog(f);
-                setFolderName(f.name);
-              }}
-            >
-              <Icon name="edit" size={15} />
-            </button>
-          </div>
-        ))}
       </aside>
-      <section className="module-content">
-        <div className="page-heading">
-          <div>
-            <h1>
-              {trash
-                ? "Trash"
-                : folders.find((f) => f.id === folder)?.name ||
-                  "My automations"}
-            </h1>
-            <p>
-              {trash
-                ? "Restored automations remain paused."
-                : "Comment triggers with independently saved drafts and published revisions."}
-            </p>
-          </div>
+      <section className="module-content library-content">
+        <div className="page-heading library-heading">
+          {folder && currentFolder && !trash ? (
+            <nav
+              className="library-breadcrumbs"
+              aria-label="Folder breadcrumbs"
+            >
+              <Link href={folderHref()}>My Automations</Link>
+              {breadcrumbs.map((item, index) => (
+                <span key={item.id}>
+                  <Icon name="right" size={17} />
+                  {index === breadcrumbs.length - 1 ? (
+                    <h1>
+                      <button
+                        onClick={() => editFolder(item)}
+                        aria-label={`Rename ${item.name}`}
+                      >
+                        {item.name}
+                        <Icon name="edit" size={18} />
+                      </button>
+                    </h1>
+                  ) : (
+                    <Link href={folderHref(item.id)}>{item.name}</Link>
+                  )}
+                </span>
+              ))}
+            </nav>
+          ) : (
+            <h1>{trash ? "Trash" : "My Automations"}</h1>
+          )}
           {!trash && (
             <button className="button primary" onClick={() => setCatalog(true)}>
-              <Icon name="plus" size={18} />
+              <Icon name="plus" size={20} />
               New automation
             </button>
           )}
         </div>
+        {trash && (
+          <p className="field-hint">Restored automations remain paused.</p>
+        )}
         {(error || libraryQuery.error || foldersQuery.error) && (
           <div role="alert" className="error-inline">
             {error ||
@@ -336,12 +357,12 @@ export default function Library({
               foldersQuery.error?.message}
           </div>
         )}
-        <div className="table-toolbar">
+        <div className="library-filters">
           <label className="search-field">
-            <Icon name="search" size={18} />
+            <Icon name="search" size={21} />
             <input
               aria-label="Search automations"
-              placeholder="Search automations"
+              placeholder="Search all Automations"
               value={search}
               onChange={(e) => filter({ search: e.target.value })}
             />
@@ -351,12 +372,21 @@ export default function Library({
             value={status}
             onChange={(e) => filter({ status: e.target.value })}
           >
-            <option value="all">All statuses</option>
-            {["active", "draft", "paused"].map((s) => (
-              <option key={s} value={s}>
-                {outcomeLabel(s)}
+            <option value="all">Any status</option>
+            {["active", "draft", "paused"].map((value) => (
+              <option key={value} value={value}>
+                {outcomeLabel(value)}
               </option>
             ))}
+          </select>
+          <select
+            aria-label="Filter by trigger state"
+            value={trigger}
+            onChange={(e) => filter({ trigger: e.target.value })}
+          >
+            <option value="all">Any Trigger states</option>
+            <option value="enabled">Enabled triggers</option>
+            <option value="disabled">Disabled triggers</option>
           </select>
           {channels.length !== 1 && (
             <select
@@ -369,71 +399,93 @@ export default function Library({
               <option value="facebook">Facebook</option>
             </select>
           )}
-          <select
-            aria-label="Filter by trigger state"
-            value={trigger}
-            onChange={(e) => filter({ trigger: e.target.value })}
-          >
-            <option value="all">Any trigger state</option>
-            <option value="enabled">Enabled triggers</option>
-            <option value="disabled">Disabled triggers</option>
-          </select>
-          <select
-            aria-label="Sort automations"
-            value={sort}
-            onChange={(e) =>
-              filter({
-                sort: e.target.value,
-                direction: e.target.value === "name" ? "asc" : "desc",
-              })
-            }
-          >
-            <option value="updated">Recently modified</option>
-            <option value="name">Name A–Z</option>
-            <option value="sent">DMs accepted</option>
-          </select>
         </div>
-        <div className="table-toolbar">
-          <button
-            className="button secondary small"
-            onClick={() =>
-              filter({ direction: direction === "asc" ? "desc" : "asc" })
-            }
-          >
-            Sort {direction === "asc" ? "ascending ↑" : "descending ↓"}
-          </button>
-          <div role="group" aria-label="Library layout">
-            <button
-              className="button secondary small"
-              aria-pressed={view === "list"}
-              onClick={() => filter({ layout: "list" })}
+        {!trash && (
+          <>
+            <div className="library-folders" aria-label="Folders">
+              {visibleFolders.map((item) => (
+                <div className="library-folder" key={item.id}>
+                  <Link href={folderHref(item.id)}>
+                    <Icon name="folder" size={25} />
+                    <span dir="auto">{item.name}</span>
+                  </Link>
+                  <button
+                    className="icon-button"
+                    aria-label={`Rename ${item.name}`}
+                    onClick={() => editFolder(item)}
+                  >
+                    <Icon name="edit" size={16} />
+                  </button>
+                </div>
+              ))}
+              <button
+                className="library-new-folder"
+                aria-label="Create folder"
+                onClick={() =>
+                  editFolder({ id: "", name: "", parentId: folder })
+                }
+              >
+                <Icon name="plus" size={23} />
+                New Folder
+              </button>
+            </div>
+            <div className="library-trash-link">
+              <Link href="/automation?trash=1">
+                <Icon name="trash" size={17} />
+                Trash
+              </Link>
+            </div>
+          </>
+        )}
+        {trash && (
+          <Link className="back-link" href={folderHref()}>
+            <Icon name="back" size={17} />
+            My Automations
+          </Link>
+        )}
+        <div className="library-view-toolbar">
+          {hasFilters && (
+            <>
+              <span className="muted">
+                {plural(total, "matching automation")}
+              </span>
+              <Link
+                className="text-button"
+                href={trash ? "/automation?trash=1" : folderHref(folder)}
+              >
+                Clear filters
+              </Link>
+            </>
+          )}
+          <div className="library-view-controls">
+            <select
+              aria-label="Sort automations"
+              value={`${sort}:${direction}`}
+              onChange={(e) => {
+                const [sort, direction] = e.target.value.split(":");
+                filter({ sort, direction });
+              }}
             >
-              List
-            </button>
+              <option value="updated:desc">Recently modified</option>
+              <option value="updated:asc">Oldest modified</option>
+              <option value="name:asc">Name A–Z</option>
+              <option value="name:desc">Name Z–A</option>
+              <option value="runs:desc">Most runs</option>
+              <option value="runs:asc">Fewest runs</option>
+              <option value="sent:desc">Most DMs accepted</option>
+              <option value="sent:asc">Fewest DMs accepted</option>
+            </select>
             <button
-              className="button secondary small"
-              aria-pressed={view === "grid"}
-              onClick={() => filter({ layout: "grid" })}
+              className="library-view-toggle"
+              aria-label={view === "grid" ? "List" : "Grid"}
+              onClick={() =>
+                filter({ layout: view === "grid" ? "list" : "grid" })
+              }
             >
-              Grid
+              <Icon name={view === "grid" ? "list" : "grid"} size={18} />
+              View as {view === "grid" ? "list" : "grid"}
             </button>
           </div>
-          <span className="muted">
-            {plural(total, "matching automation")} · selection applies to this
-            page
-          </span>
-          <Link
-            className="text-button"
-            href={
-              folder
-                ? `/automation?folder=${encodeURIComponent(folder)}`
-                : trash
-                  ? "/automation?trash=1"
-                  : "/automation"
-            }
-          >
-            Clear filters
-          </Link>
         </div>
         {selected.length > 0 && (
           <div className="bulk-bar">
@@ -472,7 +524,7 @@ export default function Library({
                   <option value="none">No folder</option>
                   {folders.map((f) => (
                     <option key={f.id} value={f.id}>
-                      {f.name}
+                      {folderLabel(folders, f.id)}
                     </option>
                   ))}
                 </select>
@@ -510,62 +562,63 @@ export default function Library({
           </div>
         )}
         {loading ? (
-          <p role="status">Loading automations…</p>
+          <div
+            className="library-loading"
+            role="status"
+            aria-label="Loading automations"
+          >
+            <div />
+            <div />
+            <div />
+          </div>
         ) : rows.length && view === "grid" ? (
-          <div className="automation-grid">
+          <div className="automation-grid library-grid">
             {rows.map((a) => (
-              <article className="panel automation-card" key={a.id}>
-                <label className="check-field">
+              <article
+                className={`library-grid-card ${selected.includes(a.id) ? "is-selected" : ""}`}
+                key={a.id}
+              >
+                <div className="library-grid-preview">
+                  <button
+                    aria-label={`Open ${a.name}`}
+                    disabled={trash}
+                    onClick={() => onEdit(a.id)}
+                  >
+                    <AutomationThumbnail automation={a} />
+                  </button>
                   <input
                     type="checkbox"
                     aria-label={`Select ${a.name}`}
                     checked={selected.includes(a.id)}
-                    onChange={(e) =>
-                      setSelected(
-                        e.target.checked
-                          ? [...selected, a.id]
-                          : selected.filter((id) => id !== a.id),
-                      )
-                    }
+                    onChange={(e) => toggleSelected(a.id, e.target.checked)}
                   />
                   <span className={`status ${a.status}`}>
                     {outcomeLabel(a.status)}
                   </span>
-                </label>
-                <button
-                  className="table-name"
-                  disabled={trash}
-                  onClick={() => onEdit(a.id)}
-                >
-                  <PlatformIcon platform={a.platform} />
-                  <strong>{a.name}</strong>
-                </button>
-                <p>
-                  {a.triggerEnabled === false
-                    ? "Trigger disabled"
-                    : (a.published || a).trigger === "any"
-                      ? "Any comment"
-                      : (a.published || a).keywords.join(", ")}
-                </p>
-                <p className="muted">
-                  {(a.published || a).postId ? "Selected post" : "All posts"} ·{" "}
-                  {result?.metrics[a.id]?.runs || 0} runs ·{" "}
-                  {result?.metrics[a.id]?.uniqueContacts || 0} contacts ·{" "}
-                  {result?.metrics[a.id]?.accepted || 0} DMs accepted
-                </p>
-                <small>
-                  Modified {formatDate(a.updatedAt, timezone)} ({timezone})
-                </small>
-                {rowActions(a)}
+                </div>
+                <div className="library-grid-footer">
+                  <span
+                    className={`library-status-dot ${a.status}`}
+                    title={outcomeLabel(a.status)}
+                  />
+                  <button
+                    className="library-grid-name"
+                    disabled={trash}
+                    onClick={() => onEdit(a.id)}
+                  >
+                    {a.name}
+                  </button>
+                  {rowActions(a)}
+                </div>
               </article>
             ))}
           </div>
         ) : rows.length ? (
-          <div className="table-scroll">
-            <table>
+          <div className="library-list-scroll">
+            <table className="library-table">
               <thead>
                 <tr>
-                  <th>
+                  <th className="library-select-cell">
                     <input
                       type="checkbox"
                       aria-label="Select this page"
@@ -578,90 +631,143 @@ export default function Library({
                       }}
                       onChange={(e) =>
                         setSelected(
-                          e.target.checked
-                            ? Array.from(
-                                new Set([
-                                  ...selected,
-                                  ...rows.map((a) => a.id),
-                                ]),
-                              )
-                            : selected.filter(
-                                (id) => !rows.some((a) => a.id === id),
-                              ),
+                          e.target.checked ? rows.map((a) => a.id) : [],
                         )
                       }
                     />
                   </th>
-                  <th>Name</th>
-                  <th>Status</th>
-                  <th>Comment trigger</th>
-                  <th>Runs / contacts</th>
-                  <th>DMs accepted</th>
-                  <th>Modified ({timezone})</th>
-                  <th>Actions</th>
+                  <th
+                    aria-sort={
+                      sort === "name"
+                        ? direction === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : "none"
+                    }
+                  >
+                    <button onClick={() => sortBy("name")}>
+                      Name{" "}
+                      <span className="library-sort-arrows">
+                        ▴<br />▾
+                      </span>
+                    </button>
+                  </th>
+                  <th
+                    aria-sort={
+                      sort === "runs"
+                        ? direction === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : "none"
+                    }
+                  >
+                    <button onClick={() => sortBy("runs")}>Runs</button>
+                  </th>
+                  <th
+                    aria-sort={
+                      sort === "sent"
+                        ? direction === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : "none"
+                    }
+                  >
+                    <button onClick={() => sortBy("sent")}>DMs accepted</button>
+                  </th>
+                  <th
+                    aria-sort={
+                      sort === "updated"
+                        ? direction === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : "none"
+                    }
+                  >
+                    <button onClick={() => sortBy("updated")}>
+                      Modified{" "}
+                      <span className="library-sort-arrows">
+                        ▴<br />▾
+                      </span>
+                    </button>
+                  </th>
+                  <th>
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((a) => (
-                  <tr key={a.id}>
-                    <td>
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${a.name}`}
-                        checked={selected.includes(a.id)}
-                        onChange={(e) =>
-                          setSelected(
-                            e.target.checked
-                              ? [...selected, a.id]
-                              : selected.filter((id) => id !== a.id),
-                          )
-                        }
-                      />
-                    </td>
-                    <td>
-                      <button
-                        className="table-name"
-                        onClick={() => onEdit(a.id)}
-                        disabled={trash}
-                      >
-                        <PlatformIcon platform={a.platform} />
-                        <span>
-                          <strong>{a.name}</strong>
-                          <small>
-                            {a.publishedRevisionId
-                              ? "Has published revision"
-                              : "Never published"}
-                          </small>
-                        </span>
-                      </button>
-                    </td>
-                    <td>
-                      <span className={`status ${a.status}`}>
-                        <span />
-                        {outcomeLabel(a.status)}
-                      </span>
-                    </td>
-                    <td>
-                      {a.triggerEnabled === false
-                        ? "Disabled"
-                        : (a.published || a).trigger === "any"
-                          ? "Any comment"
-                          : (a.published || a).keywords.join(", ")}
-                      <small className="cell-detail">
-                        {(a.published || a).postId
-                          ? "Selected post"
-                          : "All posts"}
-                      </small>
-                    </td>
-                    <td>
-                      {result?.metrics[a.id]?.runs || 0} /{" "}
-                      {result?.metrics[a.id]?.uniqueContacts || 0}
-                    </td>
-                    <td>{result?.metrics[a.id]?.accepted || 0}</td>
-                    <td>{formatDate(a.updatedAt, timezone, true)}</td>
-                    <td>{rowActions(a)}</td>
-                  </tr>
-                ))}
+                {rows.map((a) => {
+                  const live = a.published || a;
+                  const enabled =
+                    a.status === "active" && a.triggerEnabled !== false;
+                  return (
+                    <tr
+                      key={a.id}
+                      className={selected.includes(a.id) ? "is-selected" : ""}
+                    >
+                      <td className="library-select-cell">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${a.name}`}
+                          checked={selected.includes(a.id)}
+                          onChange={(e) =>
+                            toggleSelected(a.id, e.target.checked)
+                          }
+                        />
+                      </td>
+                      <td className="library-name-cell">
+                        <div className="library-name-line">
+                          <span className={`library-status-dot ${a.status}`} />
+                          <span className={`library-status-label ${a.status}`}>
+                            {outcomeLabel(a.status)}
+                          </span>
+                          <button disabled={trash} onClick={() => onEdit(a.id)}>
+                            {a.name}
+                          </button>
+                        </div>
+                        <div className="library-trigger-line">
+                          <PlatformIcon platform={a.platform} />
+                          <span title={live.keywords.join(", ")}>
+                            User comments on{" "}
+                            {live.postId
+                              ? "a specific Post or Reel"
+                              : "any Post or Reel"}
+                            {live.trigger === "keywords" &&
+                            live.keywords.length > 0
+                              ? ` · ${live.keywords.join(", ")}`
+                              : ""}
+                          </span>
+                          <span
+                            className={`library-trigger-state ${enabled ? "is-on" : ""}`}
+                          >
+                            {enabled ? "On" : "Off"}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="library-number">
+                        {result?.metrics[a.id]?.runs || 0}
+                        <small className="cell-detail">
+                          {plural(
+                            result?.metrics[a.id]?.uniqueContacts || 0,
+                            "contact",
+                          )}
+                        </small>
+                      </td>
+                      <td className="library-number">
+                        {result?.metrics[a.id]?.accepted || 0}
+                      </td>
+                      <td className="library-modified">
+                        <time
+                          dateTime={a.updatedAt}
+                          title={`${formatDate(a.updatedAt, timezone)} (${timezone})`}
+                        >
+                          {relativeModified(a.updatedAt)}
+                        </time>
+                      </td>
+                      <td className="library-actions-cell">{rowActions(a)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -724,6 +830,11 @@ export default function Library({
           onClose={() => setCatalog(false)}
           onScratch={() => onEdit("new")}
           onInstalled={async (id) => {
+            if (folder)
+              await api("/api/automations", {
+                method: "PATCH",
+                body: JSON.stringify({ id, action: "move", folderId: folder }),
+              });
             await refresh();
             setCatalog(false);
             onEdit(id);
@@ -733,10 +844,16 @@ export default function Library({
       {confirm && (
         <Modal title={confirm.title} onClose={() => setConfirm(null)}>
           <p className="modal-description">
-            Pending sends will be cancelled.{" "}
-            {trash
-              ? "Published revisions will be removed. Existing delivery records remain."
-              : "The automation will be paused and can be restored."}
+            {confirm.title.startsWith("Remove this folder") ? (
+              "Automations and subfolders are kept, and delivery is unchanged."
+            ) : (
+              <>
+                Pending sends will be cancelled.{" "}
+                {trash
+                  ? "Published revisions will be removed. Existing delivery records remain."
+                  : "The automation will be paused and can be restored."}
+              </>
+            )}
           </p>
           <div className="modal-buttons">
             <button
@@ -807,7 +924,7 @@ export default function Library({
                   <option value="">All automations (root)</option>
                   {folders.map((f) => (
                     <option key={f.id} value={f.id}>
-                      {f.name}
+                      {folderLabel(folders, f.id)}
                       {f.id === metadata.flow.folderId ? " (current)" : ""}
                     </option>
                   ))}
@@ -838,7 +955,9 @@ export default function Library({
       {folderDialog && (
         <Modal
           title={folderDialog.id ? "Rename folder" : "Create folder"}
-          onClose={() => setFolderDialog(null)}
+          onClose={() => {
+            if (!busy) setFolderDialog(null);
+          }}
         >
           <form
             onSubmit={(e) => {
@@ -849,6 +968,7 @@ export default function Library({
                   body: JSON.stringify({
                     id: folderDialog.id || undefined,
                     name: folderName,
+                    parentId: folderDialog.parentId || "",
                   }),
                 });
                 setFolderDialog(null);
@@ -866,6 +986,11 @@ export default function Library({
               value={folderName}
               onChange={(e) => setFolderName(e.target.value)}
             />
+            {error && (
+              <p className="error-inline" role="alert">
+                {error}
+              </p>
+            )}
             <div className="modal-buttons">
               {folderDialog.id && (
                 <button
@@ -876,11 +1001,17 @@ export default function Library({
                     setFolderDialog(null);
                     setConfirm({
                       title:
-                        "Remove this folder? Automations will move to All automations.",
+                        "Remove this folder? Its contents will move to the parent folder.",
                       run: async () => {
                         await api(`/api/folders?id=${id}`, {
                           method: "DELETE",
                         });
+                        if (folder === id)
+                          window.history.pushState(
+                            null,
+                            "",
+                            folderHref(folderDialog.parentId),
+                          );
                       },
                     });
                   }}
@@ -897,4 +1028,20 @@ export default function Library({
       )}
     </div>
   );
+}
+
+function relativeModified(value: string) {
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return "Not recorded";
+  const seconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+  if (seconds < 60) return "Just now";
+  const [amount, unit] =
+    seconds < 3600
+      ? [Math.floor(seconds / 60), "minute"]
+      : seconds < 86400
+        ? [Math.floor(seconds / 3600), "hour"]
+        : seconds < 2592000
+          ? [Math.floor(seconds / 86400), "day"]
+          : [Math.floor(seconds / 2592000), "month"];
+  return `${amount} ${unit}${amount === 1 ? "" : "s"} ago`;
 }
