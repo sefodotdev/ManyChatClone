@@ -300,3 +300,19 @@ the existing development backend.
 Hosted sign-in/sign-up checks confirmed both provider buttons. Protected account
 and automation APIs still reject unauthenticated requests. The bounded runtime
 error log scan returned no entries.
+
+
+### Audit implementation — 13 November 2026
+
+The codebase/UI audit fixes are deployed on the stable hostname as
+`dpl_7RmiMsf8Qqmk8CxjGYZFcq2Rx7VY`, **READY**. The frontend remains connected to
+development `dapper-gecko-449`. Backend changes add indexed cursor browsing and
+separate essential shell hydration from optional reports. Existing environment
+files and delivery configuration are unchanged; no data reset or automation
+publication was performed.
+
+Validation passed 135 tests, unused-symbol typecheck, production build, API smoke,
+and desktop/mobile/tablet library and editor browser suites. Hosted read-only
+checks confirmed responsive fit, contrast, stable secondary navigation, the
+New Account heading and unchanged retained delivery outcomes. See the
+[per-finding resolutions and evidence](audits/2026-11-13/resolution/README.md).

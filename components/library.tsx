@@ -1,4 +1,5 @@
 "use client";
+import PageHeading from "./page-heading";
 import Select, { SelectGroup, SelectItem } from "./select";
 import { formatDate, outcomeLabel, plural } from "@/lib/format";
 import { useEffect, useState } from "react";
@@ -16,7 +17,6 @@ import TemplateCatalog from "./template-catalog";
 import type { LibraryResult } from "@/lib/backend-types";
 import { LIVE_REFRESH_MS } from "@/lib/client-cache";
 export default function Library({
-  automations,
   timezone,
   channels,
   refresh,
@@ -24,7 +24,6 @@ export default function Library({
   onEdit,
   preferenceKey,
 }: {
-  automations: Automation[];
   timezone: string;
   channels: Channel[];
   refresh: () => Promise<void>;
@@ -312,7 +311,7 @@ export default function Library({
         </Link>
       </aside>
       <section className="module-content library-content">
-        <div className="page-heading library-heading">
+        <PageHeading className="library-heading">
           {folder && currentFolder && !trash ? (
             <nav
               className="library-breadcrumbs"
@@ -347,7 +346,7 @@ export default function Library({
               New automation
             </button>
           )}
-        </div>
+        </PageHeading>
         {trash && (
           <p className="field-hint">Restored automations remain paused.</p>
         )}

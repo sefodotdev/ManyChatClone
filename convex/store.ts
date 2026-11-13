@@ -1,11 +1,10 @@
 import type {
-  GenericDatabaseReader,
-  GenericDatabaseWriter,
-  GenericDataModel,
+  WithoutSystemFields,
+  WithOptionalSystemFields,
 } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { QueryCtx, MutationCtx } from "./_generated/server";
-import type { TableNames } from "./_generated/dataModel";
+import type { DataModel, Doc, TableNames } from "./_generated/dataModel";
 
 // Flexible JSON payloads preserve the application's stable public IDs and historical
 // revisions. Indexed ownership fields are validated separately by the schema.
@@ -18,23 +17,33 @@ export const now = () => new Date().toISOString();
 export const uuid = () => crypto.randomUUID();
 
 export class Store {
-  private reader: GenericDatabaseReader<GenericDataModel>;
+  private reader: QueryCtx["db"];
   constructor(public ctx: QueryCtx | MutationCtx) {
-    this.reader = ctx.db as GenericDatabaseReader<GenericDataModel>;
+    this.reader = ctx.db;
   }
-  async indexed(
-    table: TableNames,
-    index: string,
-    fields: Record<string, any>,
+  async indexed<
+    T extends TableNames,
+    I extends keyof DataModel[T]["indexes"] & string,
+  >(
+    table: T,
+    index: I,
+    fields: Partial<
+      Record<
+        DataModel[T]["indexes"][I][number] & string,
+        string | number | boolean | null
+      >
+    >,
     limit = 10001,
-  ): Promise<Row[]> {
+  ): Promise<Doc<T>[]> {
     const rows = await this.reader
       .query(table)
       .withIndex(index, (q) => {
-        let range: any = q;
+        let range = q as unknown as {
+          eq(field: string, value: unknown): typeof range;
+        };
         for (const [key, value] of Object.entries(fields))
           range = range.eq(key, value);
-        return range;
+        return range as unknown as typeof q;
       })
       .take(limit);
     if (rows.length === 10001)
@@ -44,33 +53,80 @@ export class Store {
       );
     return rows;
   }
-  async get(
-    table: TableNames,
+  async get<T extends TableNames>(
+    table: T,
     id: string,
     workspace?: string,
-  ): Promise<Row | null> {
+  ): Promise<Doc<T> | null> {
     const row = await this.reader
       .query(table)
-      .withIndex("by_stable_id", (q) => q.eq("id", id))
+      .withIndex("by_stable_id", (q) =>
+        (q as unknown as { eq(field: "id", value: string): typeof q }).eq(
+          "id",
+          id,
+        ),
+      )
       .unique();
-    return row && (workspace === undefined || row.workspace === workspace)
+    return row &&
+      (workspace === undefined ||
+        ("workspace" in row && row.workspace === workspace))
       ? row
       : null;
   }
-  all(table: TableNames, workspace: string) {
-    return this.indexed(table, "by_workspace", { workspace });
+  async all<
+    T extends Exclude<
+      TableNames,
+      | "events"
+      | "workspaces"
+      | "account_pending"
+      | "account_assets"
+      | "app_users"
+      | "limits"
+      | "runtime_state"
+      | "delivery_lanes"
+      | "migration_batches"
+    >,
+  >(table: T, workspace: string) {
+    const rows = await this.reader
+      .query(table)
+      .withIndex("by_workspace", (q) =>
+        (
+          q as unknown as { eq(field: "workspace", value: string): typeof q }
+        ).eq("workspace", workspace),
+      )
+      .take(10001);
+    if (rows.length === 10001)
+      fail(
+        "This view exceeds 10,000 records. Narrow the selection or export an offline backup.",
+        409,
+      );
+    return rows;
   }
   private writer() {
-    return this.ctx.db as GenericDatabaseWriter<GenericDataModel>;
+    return this.ctx.db as MutationCtx["db"];
   }
-  async put(table: TableNames, value: Row) {
+  async put<T extends TableNames>(
+    table: T,
+    value: WithoutSystemFields<Doc<T>>,
+  ) {
     const old = await this.get(table, value.id);
-    if (old && old.workspace !== value.workspace)
+    if (
+      old &&
+      ("workspace" in old ? old.workspace : undefined) !==
+        ("workspace" in value ? value.workspace : undefined)
+    )
       fail("Record belongs to another workspace.", 409);
-    if (old) await this.writer().replace(old._id, clean(value));
+    if (old)
+      await this.writer().replace<T>(
+        old._id,
+        clean(value) as WithOptionalSystemFields<Doc<T>>,
+      );
     else await this.writer().insert(table, clean(value));
   }
-  async insert(table: TableNames, value: Row) {
+  async insert<T extends TableNames>(
+    table: T,
+    value: WithoutSystemFields<Doc<T>>,
+  ) {
     if (await this.get(table, value.id)) fail("Record already exists.", 409);
     await this.writer().insert(table, clean(value));
   }

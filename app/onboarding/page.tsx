@@ -15,7 +15,7 @@ export default async function Page({
   if (params.legacy !== "1") redirect("/account");
   return (
     <WorkspaceOnboarding
-      workspaces={await identityWorkspaces(userId)}
+      workspaces={await identityWorkspaces()}
       next={safeAuthReturn(params.next)}
     />
   );

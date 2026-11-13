@@ -1,5 +1,4 @@
 import {
-  randomBytes,
   scrypt as scryptCallback,
   timingSafeEqual,
   createHmac,

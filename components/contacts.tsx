@@ -1,8 +1,11 @@
 "use client";
+import PageHeading from "./page-heading";
 import { formatDate } from "@/lib/format";
 import { Fragment, useState } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
+import { useCursorNavigation } from "./cursor-navigation";
+import type { ContactsPage } from "@/lib/backend-types";
 import type { Contact } from "@/lib/types";
 import { PlatformIcon } from "./shared";
 import { useApi, useCachedQuery } from "./data-cache";
@@ -22,16 +25,10 @@ export default function Contacts({
   const router = useRouter(),
     q = useSearchParams(),
     search = q.get("search") || "",
-    tag = q.get("tag") || "",
-    page = Math.max(1, Number(q.get("page")) || 1);
-  const listQuery = useCachedQuery<{
-    items: Contact[];
-    total: number;
-    page: number;
-  }>(
-    `/api/contacts?search=${encodeURIComponent(search)}&page=${page}&tag=${encodeURIComponent(tag)}`,
-    LIVE_REFRESH_MS,
-  );
+    tag = q.get("tag") || "";
+  const pagination = useCursorNavigation();
+  const listUrl = `/api/contacts?browse=1&search=${encodeURIComponent(search)}&cursor=${encodeURIComponent(pagination.cursor)}&tag=${encodeURIComponent(tag)}`;
+  const listQuery = useCachedQuery<ContactsPage>(listUrl, LIVE_REFRESH_MS);
   const tagsQuery = useCachedQuery<Tag[]>("/api/tags");
   const detailQuery = useCachedQuery<{
     contact: Contact;
@@ -58,6 +55,7 @@ export default function Contacts({
     detailQuery.error?.message;
   function filter(patch: Record<string, string>) {
     const p = new URLSearchParams(q.toString());
+    p.delete("cursor");
     for (const [key, value] of Object.entries(patch)) {
       if (value) p.set(key, value);
       else p.delete(key);
@@ -65,12 +63,7 @@ export default function Contacts({
     window.history.replaceState(null, "", `/contacts?${p}`);
   }
   async function refresh() {
-    await Promise.all([
-      api(
-        `/api/contacts?search=${encodeURIComponent(search)}&page=${page}&tag=${encodeURIComponent(tag)}`,
-      ),
-      api("/api/tags"),
-    ]);
+    await Promise.all([api(listUrl), api("/api/tags")]);
   }
   async function tagContact(contact: Contact, tagId: string, remove: boolean) {
     setBusy(true);
@@ -116,7 +109,7 @@ export default function Contacts({
         ))}
       </aside>
       <section className="module-content">
-        <div className="page-heading">
+        <PageHeading>
           <div>
             <h1>Contacts</h1>
             <p>
@@ -140,7 +133,7 @@ export default function Contacts({
               Create tag
             </button>
           </div>
-        </div>
+        </PageHeading>
         {error && (
           <p role="alert" className="error-inline">
             {error}
@@ -171,7 +164,11 @@ export default function Contacts({
               Clear filters
             </Link>
           )}
-          <span className="muted">{data?.total ?? "…"} contacts</span>
+          <span className="muted">
+            {data
+              ? `${data.items.length} contacts on this page`
+              : "Loading contacts…"}
+          </span>
         </div>
         {loading ? (
           <div className="empty-state" role="status">
@@ -179,7 +176,7 @@ export default function Contacts({
           </div>
         ) : data?.items.length ? (
           <div className="table-scroll">
-            <table>
+            <table className="contacts-table">
               <thead>
                 <tr>
                   <th>Name</th>
@@ -196,10 +193,15 @@ export default function Contacts({
                     <td>
                       <Link className="table-name" href={`/contacts/${c.id}`}>
                         <span className="avatar-small">{c.name[0]}</span>
-                        <strong>{c.name}</strong>
+                        <span>
+                          <strong>{c.name}</strong>
+                          <small className="contact-mobile-meta">
+                            {c.platform} · {c.subscription}
+                          </small>
+                        </span>
                       </Link>
                     </td>
-                    <td>
+                    <td className="contact-platform">
                       <PlatformIcon platform={c.platform} /> {c.platform}
                     </td>
                     <td>
@@ -223,7 +225,11 @@ export default function Contacts({
           <div className="empty-state">
             <Icon name="users" size={34} />
             <h2>
-              {search || tag ? "No matching contacts" : "No contacts yet"}
+              {pagination.cursor || !data?.isDone
+                ? "No contacts match on this page"
+                : search || tag
+                  ? "No matching contacts"
+                  : "No contacts yet"}
             </h2>
             <p>
               New matching comments with a provider author ID create
@@ -235,26 +241,30 @@ export default function Contacts({
           </div>
         )}
         <div className="pagination">
-          <span>25 per page</span>
+          <span>
+            {search
+              ? "Search scans up to 250 contacts per page"
+              : "Up to 25 contacts per page"}
+          </span>
           <button
             className="button secondary small"
-            disabled={page === 1}
-            onClick={() => filter({ page: String(page - 1) })}
+            disabled={!pagination.canPrevious}
+            onClick={pagination.previous}
           >
             Previous
           </button>
-          <span>Page {page}</span>
           <button
             className="button secondary small"
-            disabled={!data || page * 25 >= data.total}
-            onClick={() => filter({ page: String(page + 1) })}
+            disabled={!data || data.isDone}
+            onClick={() => data && pagination.next(data.cursor)}
           >
             Next
           </button>
         </div>
         <p className="field-hint">
-          Identities remain separate across accounts and platforms. No email,
-          phone, gender or messaging consent is inferred.
+          Search and tag filters apply to each page; continue with Next until
+          the end. Identities remain separate across accounts and platforms. No
+          email, phone, gender or messaging consent is inferred.
         </p>
       </section>
       {detail && (

@@ -7,7 +7,7 @@ import {
   automationSchema,
   type CommentEvent,
 } from "../lib/automation";
-import type { Automation, Channel } from "../lib/types";
+import type { Automation } from "../lib/types";
 import { encrypt, decrypt, validSignature } from "../lib/security";
 process.env.AUTH_PROVIDER = "legacy";
 process.env.TOKEN_ENCRYPTION_KEY = "a".repeat(64);
@@ -37,15 +37,6 @@ const event: CommentEvent = {
   username: "jules",
   authorId: "999",
   timestamp: Date.now(),
-};
-const channel: Channel = {
-  id: rule.channelId,
-  platform: "instagram",
-  accountId: "123",
-  pageId: "777",
-  name: "Test Brand",
-  username: "test.brand",
-  connectedAt: new Date().toISOString(),
 };
 test("keyword matches whole words, phrases and Unicode, without matching substrings", () => {
   assert.equal(matches(rule, event), true);

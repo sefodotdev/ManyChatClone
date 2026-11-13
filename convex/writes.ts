@@ -1,3 +1,4 @@
+import type { MutationName, MutationResults } from "../lib/backend-contracts";
 import { Store, fail, now, uuid } from "./store";
 import {
   save,
@@ -7,7 +8,7 @@ import {
 } from "./automations";
 import { templates, recipeDraft } from "../lib/templates";
 import { automationSchema } from "../lib/automation";
-import type { Automation, Channel } from "../lib/types";
+import type { Automation } from "../lib/types";
 
 export async function write(
   s: Store,
@@ -17,7 +18,7 @@ export async function write(
   body: any,
   q: Record<string, string>,
   actor: string,
-): Promise<any> {
+): Promise<MutationResults[Exclude<MutationName, "workspaces">]> {
   if (name === "automations") {
     if (method === "POST") return save(s, ws, body);
     const row = await s.get(
@@ -148,7 +149,8 @@ export async function write(
         (r) =>
           r.name === value &&
           r.id !== id &&
-          (name !== "folders" || (r.parentId || "") === parentId),
+          (name !== "folders" ||
+            (("parentId" in r ? r.parentId : "") || "") === parentId),
       )
     )
       fail(
@@ -285,7 +287,7 @@ export async function write(
     const flow = {
         ...parsed.data,
         id: uuid(),
-        status: "draft",
+        status: "draft" as const,
         createdAt: now(),
         updatedAt: now(),
       },

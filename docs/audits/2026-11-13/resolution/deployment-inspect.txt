@@ -1,0 +1,29 @@
+Vercel CLI 54.11.0 (Node.js 24.14.0)
+Fetching deployment "manychat-clone-n2rat9ltk-seif-khaleds-projects-3ddbd0bd.vercel.app" in seif-khaleds-projects-3ddbd0bd
+> Fetched deployment "manychat-clone-n2rat9ltk-seif-khaleds-projects-3ddbd0bd.vercel.app" in seif-khaleds-projects-3ddbd0bd [454ms]
+
+  General
+
+    id		dpl_7RmiMsf8Qqmk8CxjGYZFcq2Rx7VY
+    name	manychat-clone
+    target	production
+    status	● Ready
+    url		https://manychat-clone-n2rat9ltk-seif-khaleds-projects-3ddbd0bd.vercel.app
+    created	Fri Nov 13 2026 17:33:41 GMT+0200 (Eastern European Standard Time) [5m ago]
+
+
+  Aliases
+
+    ╶ https://manychat-clone-lilac.vercel.app
+    ╶ https://manychat-clone-seif-khaleds-projects-3ddbd0bd.vercel.app
+
+
+  Builds
+
+    ┌ .        [0ms]
+    ├── λ [[...path]] (1.2MB) [iad1]
+    ├── λ [[...path]].rsc (1.2MB) [iad1]
+    ├── λ _not-found (1.2MB) [iad1]
+    ├── λ _not-found.rsc (1.2MB) [iad1]
+    ├── λ account (1.2MB) [iad1]
+    └── 55 output items hidden

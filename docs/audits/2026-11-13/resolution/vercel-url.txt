@@ -1,0 +1,22 @@
+{
+  "status": "ok",
+  "deployment": {
+    "id": "dpl_7RmiMsf8Qqmk8CxjGYZFcq2Rx7VY",
+    "url": "https://manychat-clone-n2rat9ltk-seif-khaleds-projects-3ddbd0bd.vercel.app",
+    "inspectorUrl": "https://vercel.com/seif-khaleds-projects-3ddbd0bd/manychat-clone/7RmiMsf8Qqmk8CxjGYZFcq2Rx7VY",
+    "readyState": "READY",
+    "target": "production",
+    "deploymentApiUrl": "https://api.vercel.com/v13/deployments/dpl_7RmiMsf8Qqmk8CxjGYZFcq2Rx7VY"
+  },
+  "message": "Deployment manychat-clone-n2rat9ltk-seif-khaleds-projects-3ddbd0bd.vercel.app ready.",
+  "next": [
+    {
+      "command": "vercel inspect manychat-clone-n2rat9ltk-seif-khaleds-projects-3ddbd0bd.vercel.app",
+      "when": "Inspect deployment"
+    },
+    {
+      "command": "vercel deploy --prod",
+      "when": "Promote to production"
+    }
+  ]
+}

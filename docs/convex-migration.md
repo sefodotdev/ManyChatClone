@@ -36,7 +36,7 @@ It runs the official CLI in a temporary directory with linked source files and c
 
 Public Convex queries never return token ciphertext, password hashes, sessions or OAuth Page credentials. No public API accepts a trusted user ID or workspace ID. The backend derives the active workspace from a verified Clerk identity and checks membership. The optional legacy gateway secret is server-only and cannot enter Clerk-owned workspaces. Internal integration reads/mutations recheck authorization after external calls. External provider actions use the Node runtime; database mutations never perform provider I/O.
 
-The current numbered-page views preserve the original product contract and explicitly reject views over 10,000 records rather than silently truncating them. Contact export has the same 10,000-record limit. Very large workspaces need cursor pagination/materialized reporting before expanding those limits. Queue processing has bounded scans and does not read entire tenants to find work.
+As of 13 November 2026, the shell reads only settings and channels. Contacts and delivery/audit history use bounded cursor pages in the UI. Jobs use workspace/status/flow/date bounds; Home activity reads the latest 100 directly through its index. Search scans up to 250 contacts or 500 history records per page; continue with Next for remaining history. Compatibility numbered-page reads, exact dashboard/readiness/flow totals and contact CSV export retain explicit 10,000-record guards. A report failure cannot block shell entry. No history is deleted and no incomplete count is presented as exact. Exact totals beyond these bounds require a deliberate counter/backfill design. Queue processing remains separately bounded and does not read entire tenants to find work.
 
 ## Delivery safety
 
@@ -46,7 +46,7 @@ The pump claims at most four actions globally, with one in flight per channel an
 
 Scheduled actions have no broad automatic retry wrapper. Only an explicit structured transient provider rejection below HTTP 500 can retry, at most five attempts, with exponential backoff. Transport errors, unreadable responses, HTTP 5xx, missing confirmation IDs, interrupted execution and stale completions require review. A failed persistence step after acceptance never enters the send retry branch. Watchdogs quarantine actions that fail to confirm within two minutes. Operator resolution records evidence and never resends.
 
-Actual sending requires **both** Convex variables `DELIVERY_MODE=live` and `APP_ENVIRONMENT=production`. Imported queued/in-flight jobs never resume automatically, even if the delivery gate later opens. Preview/development deployments keep sending disabled. Tests use temporary storage, temporary credentials and mocked sends; the production API smoke uses the official pinned local Convex backend and makes no real Meta sends.
+Actual sending requires `DELIVERY_MODE=live` and either `APP_ENVIRONMENT=production` or the explicitly authorized development opt-in (`APP_ENVIRONMENT=development` and `ALLOW_DEVELOPMENT_DELIVERY=true`). The current app uses the development backend; see [current deployment policy](vercel-deployment.md). Imported queued/in-flight jobs never resume automatically, even if the delivery gate later opens. Other development and preview environments remain blocked. Tests use temporary storage, temporary credentials and mocked sends; the production API smoke uses the official pinned local Convex backend and makes no real Meta sends.
 
 ## Reversible data migration
 

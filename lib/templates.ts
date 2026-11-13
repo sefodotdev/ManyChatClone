@@ -28,7 +28,7 @@ export const templates = [
     dm: "Hi {{first_name}}, here is the link you requested.",
     publicReply: "",
     prerequisites:
-      "A destination URL. Uses this workspace's account; choose the posts that should trigger it before publishing. Links are plain text; click tracking and buttons are unavailable.",
+      "A destination URL. Uses this workspace's account; choose the posts that should trigger it before publishing. This recipe starts with a plain-text link. Add buttons in the editor if needed; click tracking is unavailable.",
   },
   {
     id: "guide",

@@ -11,18 +11,6 @@ export async function api<T>(url: string, options?: RequestInit): Promise<T> {
     throw new Error(data.error || "Something went wrong. Please try again.");
   return data;
 }
-export function Brand() {
-  return (
-    <div className="brand">
-      <span className="brand-mark">
-        <span />
-        <span />
-        <span />
-      </span>
-      <span>Comment Studio</span>
-    </div>
-  );
-}
 export function PlatformIcon({
   platform,
   size = 19,

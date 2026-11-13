@@ -141,9 +141,7 @@ try {
     .getByRole("textbox", { name: "Workspace password", exact: true })
     .fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Welcome My" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome My" })).toBeVisible();
   await expect(page.locator("body")).toHaveCSS("font-family", /InterVariable/);
   await page
     .getByRole("button", { name: "Collapse navigation", exact: true })
@@ -369,6 +367,18 @@ try {
   const dragTarget = page.locator(
     '.react-flow__node[data-id="public-response"] .node-type',
   );
+  // Closing a preview or remounting Flow can animate fitView. Measure after it settles.
+  async function stableCanvas() {
+    await expect
+      .poll(async () => {
+        const viewport = page.locator(".react-flow__viewport");
+        const before = await viewport.getAttribute("style");
+        await page.waitForTimeout(120);
+        return before === (await viewport.getAttribute("style"));
+      })
+      .toBe(true);
+  }
+  await stableCanvas();
   const nodeBox = await dragTarget.boundingBox();
   assert.ok(nodeBox);
   await page.mouse.move(nodeBox.x + 60, nodeBox.y + 20);
@@ -418,6 +428,7 @@ try {
     .getByRole("textbox", { name: "Automation name", exact: true })
     .hover();
   await expect(privateDelete).toHaveCount(0);
+  await stableCanvas();
   const privatePoint = await connectionPoint(privateEdge, 0.75);
   await page.mouse.move(privatePoint.x, privatePoint.y);
   await expect(
@@ -454,16 +465,16 @@ try {
     .getByRole("textbox", { name: "Automation name", exact: true })
     .hover();
   await expect(privateDelete).toHaveCount(0);
-  await page.mouse.move(movedPoint.x, movedPoint.y);
-  await expect(floatingDelete).toBeVisible();
-  const reenteredBounds = await floatingDelete.boundingBox();
-  assert.ok(
-    Math.abs(reenteredBounds.x + reenteredBounds.width / 2 - movedPoint.x) <= 2,
-  );
-  assert.ok(
-    Math.abs(reenteredBounds.y + reenteredBounds.height + 24 - movedPoint.y) <=
-      2,
-  );
+  const reentryPoint = await connectionPoint(privateEdge, 0.65);
+  await page.mouse.move(reentryPoint.x, reentryPoint.y);
+  await expect.poll(async () => {
+    const bounds = await floatingDelete.boundingBox();
+    if (!bounds) return Infinity;
+    return Math.max(
+      Math.abs(bounds.x + bounds.width / 2 - reentryPoint.x),
+      Math.abs(bounds.y + bounds.height + 24 - reentryPoint.y),
+    );
+  }).toBeLessThanOrEqual(2);
   if (process.env.UI_ARTIFACT_DIR)
     await page.screenshot({
       path: join(process.env.UI_ARTIFACT_DIR, "connection-delete-desktop.png"),

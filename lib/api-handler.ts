@@ -2,15 +2,19 @@ import { backend, backendError } from "./backend";
 import { guard } from "./auth";
 import { csvDocument } from "./export";
 import { formatDate } from "./format";
-import type { Contact } from "./types";
+import { isMutationName, isQueryName } from "./backend-contracts";
+import type { QueryName, MutationName } from "./backend-contracts";
 
-export function apiHandler(name: string, method: string) {
+export function apiHandler(
+  name: QueryName | MutationName,
+  method: "GET" | "POST" | "PATCH" | "DELETE",
+) {
   return async (req: Request) => {
     const denied = await guard(req, method !== "GET");
     if (denied) return denied;
     const q = Object.fromEntries(new URL(req.url).searchParams),
       mutate = method !== "GET";
-    let body: any = {};
+    let body: Record<string, unknown> = {};
     if (mutate && method !== "DELETE") {
       try {
         body = await req.json();
@@ -36,12 +40,12 @@ export function apiHandler(name: string, method: string) {
       if (name === "contacts" && method === "GET" && q.count === "1")
         return Response.json({ total: await backend("contactCount") });
       if (name === "contacts" && method === "GET" && q.format === "csv") {
-        const { items, timezone } = (await backend(
+        const { items, timezone } = await backend(
           "contacts",
           "query",
           {},
           { export: "1" },
-        )) as { items: Contact[]; timezone: string };
+        );
         const csv = csvDocument([
           [
             "ID",
@@ -93,10 +97,18 @@ export function apiHandler(name: string, method: string) {
           },
         });
       }
-      const result = await backend(name, mutate ? "mutation" : "query", body, {
-        ...q,
-        method,
-      });
+      if (mutate ? !isMutationName(name) : !isQueryName(name))
+        return Response.json(
+          { error: "Unsupported operation." },
+          { status: 404 },
+        );
+      const params = { ...q, method };
+      const result =
+        mutate && isMutationName(name)
+          ? await backend(name, "mutation", body, params)
+          : isQueryName(name)
+            ? await backend(name, "query", body, params)
+            : null;
       return Response.json(result, {
         headers: { "Cache-Control": "private, no-store" },
       });

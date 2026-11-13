@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type {
   Automation,
@@ -11,14 +12,50 @@ import type {
 } from "@/lib/types";
 import { Icon, type IconName } from "./icons";
 import Modal from "./modal";
-import Editor from "./editor";
+const Editor = dynamic(() => import("./editor"), {
+  loading: () => (
+    <p className="screen-loading" role="status">
+      Loading…
+    </p>
+  ),
+});
 import AppHeader, { AppBrand } from "./app-header";
-import Channels from "./channels";
+const Channels = dynamic(() => import("./channels"), {
+  loading: () => (
+    <p className="screen-loading" role="status">
+      Loading…
+    </p>
+  ),
+});
 import Home from "./home";
-import Library from "./library";
-import Contacts from "./contacts";
-import Operations from "./operations";
-import InstalledTemplates from "./installed-templates";
+const Library = dynamic(() => import("./library"), {
+  loading: () => (
+    <p className="screen-loading" role="status">
+      Loading…
+    </p>
+  ),
+});
+const Contacts = dynamic(() => import("./contacts"), {
+  loading: () => (
+    <p className="screen-loading" role="status">
+      Loading…
+    </p>
+  ),
+});
+const Operations = dynamic(() => import("./operations"), {
+  loading: () => (
+    <p className="screen-loading" role="status">
+      Loading…
+    </p>
+  ),
+});
+const InstalledTemplates = dynamic(() => import("./installed-templates"), {
+  loading: () => (
+    <p className="screen-loading" role="status">
+      Loading…
+    </p>
+  ),
+});
 import WorkspaceSwitcher from "./workspace-switcher";
 import ProfileMenu from "./profile-menu";
 import ChannelAvatar from "./channel-avatar";
@@ -70,7 +107,12 @@ export default function Studio({
     onboarding = route[2] === "connect" ? (route[3] as Platform) : undefined;
   const authenticated = initial.setup.authenticated;
   const automationsQuery = useCachedQuery<Automation[]>(
-    authenticated ? "/api/automations" : null,
+    authenticated &&
+      (module === "home" ||
+        module === "automation" ||
+        (module === "settings" && settingsTab === "channels"))
+      ? "/api/automations"
+      : null,
     module === "home" || (module === "automation" && !flowId)
       ? LIVE_REFRESH_MS
       : 0,
@@ -82,7 +124,11 @@ export default function Studio({
     authenticated ? "/api/settings" : null,
   );
   const readinessQuery = useCachedQuery<DashboardData["readiness"]>(
-    authenticated ? "/api/readiness" : null,
+    authenticated &&
+      (module === "home" ||
+        (module === "settings" && ["channels", "access"].includes(settingsTab)))
+      ? "/api/readiness"
+      : null,
     module === "home" ||
       (module === "settings" && ["channels", "access"].includes(settingsTab))
       ? LIVE_REFRESH_MS
@@ -139,7 +185,7 @@ export default function Studio({
     // History restoration can reuse a server-rendered list from before this draft
     // existed. Resolve the record through its authorized API before calling it missing.
     api<{ automation: Automation }>(
-      `/api/automations?id=${encodeURIComponent(flowId)}`,
+      `/api/automations?id=${encodeURIComponent(flowId)}&record=1`,
     )
       .then(({ automation }) => {
         if (active)
@@ -183,7 +229,6 @@ export default function Studio({
     await Promise.all([
       api<Automation[]>("/api/automations"),
       api<Channel[]>("/api/channels"),
-      api<DashboardData["readiness"]>("/api/readiness"),
     ]);
   }, [api]);
   useEffect(() => {
@@ -499,13 +544,26 @@ export default function Studio({
                 ...data,
                 setup: { ...data.setup, workspaceName: settings.name },
               }}
+              statsState={
+                statsQuery.data
+                  ? "ready"
+                  : statsQuery.error
+                    ? "error"
+                    : "loading"
+              }
+              automationsState={
+                automationsQuery.data
+                  ? "ready"
+                  : automationsQuery.error
+                    ? "error"
+                    : "loading"
+              }
               contactCount={contactCount}
               timezone={settings.timezone}
             />
           )}
           {module === "automation" && !flowId && (
             <Library
-              automations={data.automations}
               preferenceKey={`comment-studio:${data.setup.workspaceSlug}`}
               channels={data.channels}
               timezone={settings.timezone}

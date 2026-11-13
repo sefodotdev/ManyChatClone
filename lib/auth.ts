@@ -24,11 +24,6 @@ export const currentWorkspace = cache(async (): Promise<Workspace | null> => {
 export async function authorized() {
   return !!(await currentWorkspace());
 }
-export async function workspaceId() {
-  const w = await currentWorkspace();
-  if (!w) throw new Error("Authentication required.");
-  return w.id;
-}
 export function checkOrigin(request: Request) {
   const origin = request.headers.get("origin");
   return (

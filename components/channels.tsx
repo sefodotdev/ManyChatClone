@@ -1,4 +1,5 @@
 "use client";
+import PageHeading from "./page-heading";
 import { useState } from "react";
 import Link from "next/link";
 import { formatDate, plural } from "@/lib/format";
@@ -79,12 +80,12 @@ export default function Channels({
   }
   return (
     <section className="module-content">
-      <div className="page-heading">
+      <PageHeading>
         <div>
           <h1>Account settings</h1>
           <p>Manage the account connected to this workspace.</p>
         </div>
-      </div>
+      </PageHeading>
       {error && (
         <p className="error-inline" role="alert">
           {error}

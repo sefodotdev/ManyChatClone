@@ -1,4 +1,5 @@
 "use client";
+import PageHeading from "./page-heading";
 import { useState } from "react";
 import Link from "next/link";
 import type { Setup, WorkspaceSettings } from "@/lib/types";
@@ -43,12 +44,12 @@ export function GeneralSettings({
     [saved, setSaved] = useState(false);
   return (
     <section className="module-content">
-      <div className="page-heading">
+      <PageHeading>
         <div>
           <h1>General settings</h1>
           <p>Workspace identity and display preferences.</p>
         </div>
-      </div>
+      </PageHeading>
       <form
         className="settings-form panel"
         onSubmit={async (e) => {
@@ -147,12 +148,12 @@ export function WorkspaceAccess({
 }) {
   return (
     <section className="module-content">
-      <div className="page-heading">
+      <PageHeading>
         <div>
           <h1>Workspace access</h1>
           <p>This workspace's access and delivery status.</p>
         </div>
-      </div>
+      </PageHeading>
       <ReadinessSummary readiness={readiness} timezone={timezone} />
       <div className="panel">
         <dl className="detail-grid">

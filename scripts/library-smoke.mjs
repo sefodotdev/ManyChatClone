@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -94,9 +94,7 @@ try {
     .getByRole("textbox", { name: "Workspace password", exact: true })
     .fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Welcome My" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome My" })).toBeVisible();
   // Shared framing must stay consistent when navigating between modules.
   const frameRoutes = [
     ["/automation", "Automation"],
@@ -190,6 +188,186 @@ try {
     publicReply: "",
     link: "",
   });
+  // Audit regressions use only disposable records and blocked external requests.
+  const evidence = "docs/audits/2026-11-13/resolution";
+  mkdirSync(`${evidence}/screenshots`, { recursive: true });
+  await backend.seed("contacts", [
+    {
+      id: "audit-contact",
+      workspace: "owner",
+      created: new Date().toISOString(),
+      updated: new Date().toISOString(),
+      platform: "instagram",
+      account_id: channel.accountId,
+      author_id: "synthetic",
+      name: "Alex Fixture",
+      subscription: "unknown",
+    },
+  ]);
+  const longFolder = await api("/api/folders", {
+    name: "A deliberately long seasonal campaign folder name that must wrap without clipping the primary action",
+  });
+  const measurements = [];
+  for (const width of [320, 390, 761, 768, 820, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const folder of ["", longFolder.id]) {
+      await page.goto(
+        `${origin}/automation?layout=list${folder ? `&folder=${folder}` : ""}`,
+      );
+      await expect(
+        page.getByRole("heading", {
+          name: folder ? `Rename ${longFolder.name}` : "My Automations",
+          exact: true,
+        }),
+      ).toBeVisible();
+      const action = page.getByRole("button", {
+        name: "New automation",
+        exact: true,
+      });
+      await expect(action).toBeInViewport({ ratio: 1 });
+      const size = await page.evaluate(() => ({
+        viewport: innerWidth,
+        document: document.documentElement.scrollWidth,
+      }));
+      assert.ok(
+        size.document <= size.viewport,
+        `Automation ${width}px, folder=${!!folder}: ${JSON.stringify(size)}`,
+      );
+      if (!folder && width <= 760) {
+        const row = page.getByRole("button", {
+          name: `Actions for ${flow.name}`,
+          exact: true,
+        });
+        await expect(row).toBeInViewport({ ratio: 1 });
+        const target = await row.boundingBox();
+        assert.ok(target.width >= 44 && target.height >= 44);
+      }
+      measurements.push({ width, longFolder: !!folder, ...size });
+      if ([390, 768, 1280].includes(width))
+        await page.screenshot({
+          path: `${evidence}/screenshots/library-${width}${folder ? "-long-folder" : ""}.png`,
+          fullPage: true,
+        });
+    }
+    if (width === 390) {
+      const heights = [];
+      for (const path of ["/settings/general", "/settings/channels"]) {
+        await page.goto(`${origin}${path}`);
+        await expect(page.locator(".module-nav")).toBeVisible();
+        const nav = await page.locator(".module-nav").evaluate((el) => ({
+          height: el.getBoundingClientRect().height,
+          wrap: getComputedStyle(el).flexWrap,
+        }));
+        heights.push(nav.height);
+        assert.equal(nav.wrap, "nowrap");
+        await page.screenshot({
+          path: `${evidence}/screenshots/${path.split("/").at(-1)}-390.png`,
+          fullPage: true,
+        });
+      }
+      assert.equal(
+        heights[0],
+        heights[1],
+        "Settings navigation height stays deterministic",
+      );
+      await page.goto(`${origin}/contacts`);
+      await expect(
+        page.getByRole("link", { name: /Alex Fixture/ }),
+      ).toBeInViewport();
+      await expect(page.locator(".contact-mobile-meta")).toHaveText(
+        "instagram · unknown",
+      );
+      await page.screenshot({
+        path: `${evidence}/screenshots/contacts-390.png`,
+        fullPage: true,
+      });
+      await page.goto(`${origin}/settings/general`);
+      assert.equal(
+        await page
+          .getByRole("textbox", { name: "Workspace name", exact: true })
+          .evaluate((el) => getComputedStyle(el).fontSize),
+        "16px",
+      );
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${origin}/automation?layout=list`);
+  const contrast = async (selector, state) => {
+    const result = await page
+      .locator(selector)
+      .first()
+      .evaluate((el) => {
+        const parse = (c) =>
+          c
+            .match(/[\d.]+/g)
+            .slice(0, 3)
+            .map(Number);
+        let parent = el,
+          bg;
+        while (parent) {
+          const c = getComputedStyle(parent).backgroundColor;
+          if (c !== "rgba(0, 0, 0, 0)" && c !== "transparent") {
+            bg = c;
+            break;
+          }
+          parent = parent.parentElement;
+        }
+        const fg = getComputedStyle(el).color;
+        const luminance = (c) =>
+          parse(c)
+            .map((v) => {
+              const x = v / 255;
+              return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+            })
+            .reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0);
+        const a = luminance(fg),
+          b = luminance(bg || "rgb(255, 255, 255)");
+        return {
+          fg,
+          bg,
+          ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+        };
+      });
+    assert.ok(
+      result.ratio >= 4.5,
+      `${selector} ${state}: ${JSON.stringify(result)}`,
+    );
+    measurements.push({ selector, state, ...result });
+  };
+  for (const selector of [
+    ".library-table th:nth-child(2)",
+    ".library-view-controls .app-select",
+    ".library-view-toggle",
+    ".library-status-label",
+    ".library-trigger-state",
+  ]) {
+    await contrast(selector, "default");
+    await page.locator(selector).first().hover();
+    await contrast(selector, "hover");
+    const focus = page.locator(selector).first();
+    if (await focus.evaluate((el) => el.matches("button"))) {
+      await focus.focus();
+      await contrast(selector, "focus");
+    }
+  }
+  // Selected/active labels are measured without changing publication or delivery state.
+  await page
+    .locator(".library-status-label")
+    .first()
+    .evaluate((el) => el.classList.add("active"));
+  await contrast(".library-status-label.active", "active");
+  await page
+    .locator(".library-trigger-state")
+    .first()
+    .evaluate((el) => el.classList.add("is-on"));
+  await contrast(".library-trigger-state.is-on", "on");
+  writeFileSync(
+    `${evidence}/measurements.json`,
+    JSON.stringify(measurements, null, 2),
+  );
+  await api(`/api/folders?id=${longFolder.id}`, null, "DELETE");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(origin);
   await page
     .getByRole("button", { name: "Collapse navigation", exact: true })
     .click();
@@ -256,13 +434,11 @@ try {
   await touchPage.goto(`${origin}/automation`);
   const touchFilter = touchPage.getByRole("combobox", {
     name: "Filter by status",
+    // Radix hides background controls from the accessibility tree while open.
+    includeHidden: true,
   });
-  const touchBounds = await touchFilter.boundingBox();
-  const tapTrigger = () =>
-    touchPage.touchscreen.tap(
-      touchBounds.x + touchBounds.width / 2,
-      touchBounds.y + touchBounds.height / 2,
-    );
+  await expect(touchFilter).toBeVisible();
+  const tapTrigger = () => touchFilter.tap();
   for (let cycle = 0; cycle < 3; cycle++) {
     await tapTrigger();
     await expect(touchPage.getByRole("listbox")).toBeVisible();
@@ -392,7 +568,7 @@ try {
   await expect(
     page.getByRole("button", { name: "Spring launch", exact: true }),
   ).toBeVisible();
-  for (const width of [390, 760, 1024]) {
+  for (const width of [390, 760, 761, 768, 820, 1024, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await statusFilter.click();
     const mobileMenu = await page.getByRole("listbox").boundingBox();

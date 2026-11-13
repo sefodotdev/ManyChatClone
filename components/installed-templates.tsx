@@ -1,4 +1,5 @@
 "use client";
+import PageHeading from "./page-heading";
 import Link from "next/link";
 import type { InstalledTemplate } from "@/lib/backend-types";
 import { formatDate } from "@/lib/format";
@@ -11,7 +12,7 @@ export default function InstalledTemplates({ timezone }: { timezone: string }) {
   } = useCachedQuery<InstalledTemplate[]>("/api/templates");
   return (
     <section className="module-content">
-      <div className="page-heading">
+      <PageHeading>
         <div>
           <h1>Installed templates</h1>
           <p>
@@ -22,7 +23,7 @@ export default function InstalledTemplates({ timezone }: { timezone: string }) {
         <Link className="button primary" href="/automation?templates=1">
           Browse templates
         </Link>
-      </div>
+      </PageHeading>
       {error && (
         <p className="error-inline" role="alert">
           {error.message}{" "}

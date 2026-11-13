@@ -1,3 +1,5 @@
+import type { QueryName, QueryResults } from "../lib/backend-contracts";
+import type { LibraryResult } from "../lib/backend-types";
 import type { Automation, Channel, FlowMetrics, Contact } from "../lib/types";
 import { Store, fail, now, type Row } from "./store";
 import { operationQuery, OperationError } from "../lib/operation-filters";
@@ -138,31 +140,46 @@ export async function readiness(s: Store, ws: string) {
     }),
   };
 }
+export function read<N extends QueryName>(
+  s: Store,
+  ws: string,
+  name: N,
+  q: Record<string, string>,
+): Promise<QueryResults[N]>;
 export async function read(
   s: Store,
   ws: string,
   name: string,
   q: Record<string, string>,
-): Promise<any> {
+): Promise<
+  QueryResults[Exclude<QueryName, "account" | "activeWorkspace" | "identity">]
+> {
   if (name === "settings") return settings(s, ws);
+  if (name === "shell")
+    return {
+      settings: await settings(s, ws),
+      channels: await read(s, ws, "channels", {}),
+    };
   if (name === "channels")
     return (await s.all("channels", ws)).map((r) => r.data);
   if (name === "activity")
-    return (await s.all("jobs", ws))
-      .sort(
-        (a, b) =>
-          b.created.localeCompare(a.created) ||
-          b._creationTime - a._creationTime,
-      )
-      .slice(0, 100)
-      .map(deliveryRow);
+    return (
+      await s.ctx.db
+        .query("jobs")
+        .withIndex("by_workspace", (q) => q.eq("workspace", ws))
+        .order("desc")
+        .take(100)
+    ).map(deliveryRow);
   if (name === "stats") {
     const result = {
       sentDm: 0,
       sentReply: 0,
       byAutomation: {} as Record<string, number>,
     };
-    for (const r of await s.all("jobs", ws))
+    for (const r of await s.indexed("jobs", "by_workspace_status", {
+      workspace: ws,
+      status: "sent",
+    }))
       if (r.status === "sent") {
         if (r.data.action === "dm") {
           result.sentDm++;
@@ -180,7 +197,9 @@ export async function read(
       contactCount: await read(s, ws, "contactCount", {}),
       readiness: await readiness(s, ws),
       stats: await read(s, ws, "stats", {}),
-      automations: await read(s, ws, "automations", {}),
+      automations: (await s.all("automations", ws))
+        .reverse()
+        .map((r) => r.data as Automation),
       channels: await read(s, ws, "channels", {}),
       activity: await read(s, ws, "activity", {}),
     };
@@ -193,7 +212,7 @@ export async function read(
         name: r.name,
         ...(name === "tags"
           ? { usage: links.filter((l) => l.tag_id === r.id).length }
-          : { parentId: r.parentId || "" }),
+          : { parentId: ("parentId" in r ? r.parentId : "") || "" }),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -201,6 +220,7 @@ export async function read(
     if (q.id) {
       const a = await s.get("automations", q.id, ws);
       if (!a) fail("Automation not found.", 404);
+      if (q.record === "1") return { automation: a.data };
       return {
         automation: a.data,
         metrics: metrics(
@@ -214,14 +234,14 @@ export async function read(
           }),
         ),
         revisions: (
-          await s.indexed("revisions", "by_flow", {
-            workspace: ws,
-            automation_id: q.id,
-          })
-        )
-          .reverse()
-          .slice(0, 50)
-          .map((r) => ({ id: r.id, data: r.data, created: r.created })),
+          await s.ctx.db
+            .query("revisions")
+            .withIndex("by_flow", (range) =>
+              range.eq("workspace", ws).eq("automation_id", q.id),
+            )
+            .order("desc")
+            .take(50)
+        ).map((r) => ({ id: r.id, data: r.data, created: r.created })),
       };
     }
     const all = (await s.all("automations", ws))
@@ -257,23 +277,28 @@ export async function read(
         (trigger === "all" ||
           (a.triggerEnabled !== false) === (trigger === "enabled")),
     );
-    const jobs = await s.all("jobs", ws),
-      runs = await s.all("runs", ws);
-    const values: Record<
-      string,
-      { accepted: number; runs: number; uniqueContacts: number }
-    > = {};
-    for (const a of rows) {
+    // Name/date ordering needs metrics only for the visible page. Metric ordering
+    // must evaluate all matches and retains the explicit exact-report limit.
+    const values: LibraryResult["metrics"] = {};
+    const loadMetrics = async (a: Automation) => {
       const m = metrics(
-        runs.filter((r) => r.automation_id === a.id),
-        jobs.filter((j) => j.automationId === a.id),
+        await s.indexed("runs", "by_flow", {
+          workspace: ws,
+          automation_id: a.id,
+        }),
+        await s.indexed("jobs", "by_flow", {
+          workspace: ws,
+          automationId: a.id,
+        }),
       );
       values[a.id] = {
         accepted: m.dmsAccepted,
         runs: m.runs,
         uniqueContacts: m.uniqueContacts,
       };
-    }
+    };
+    if (sort === "sent" || sort === "runs")
+      await Promise.all(rows.map(loadMetrics));
     rows.sort((a, b) => {
       const x =
         sort === "name"
@@ -300,6 +325,8 @@ export async function read(
       pages = Math.max(1, Math.ceil(total / 20)),
       page = Math.min(pageInput, pages);
     rows = rows.slice((page - 1) * 20, page * 20);
+    if (sort === "name" || sort === "updated")
+      await Promise.all(rows.map(loadMetrics));
     return {
       rows,
       metrics: Object.fromEntries(rows.map((a) => [a.id, values[a.id]])),
@@ -328,6 +355,55 @@ export async function read(
             revisionId: r.revision_id,
             created: r.created,
           })),
+      };
+    }
+    if (q.browse === "1") {
+      const needle = (q.search || "").slice(0, 100).toLowerCase();
+      const opts = {
+        cursor: q.cursor || null,
+        numItems: needle ? 250 : 25,
+        maximumRowsRead: 250,
+        maximumBytesRead: 1_000_000,
+      };
+      if (q.tag) {
+        const result = await s.ctx.db
+          .query("contact_tags")
+          .withIndex("by_tag", (range) =>
+            range.eq("workspace", ws).eq("tag_id", q.tag),
+          )
+          .order("desc")
+          .paginate(opts);
+        const people = await Promise.all(
+          result.page.map((link) => s.get("contacts", link.contact_id, ws)),
+        );
+        const matches = people.filter(
+          (r): r is NonNullable<typeof r> =>
+            !!r &&
+            (!needle ||
+              r.name.toLowerCase().includes(needle) ||
+              r.author_id.toLowerCase().includes(needle)),
+        );
+        return {
+          items: await Promise.all(matches.map((r) => contact(s, ws, r))),
+          cursor: result.continueCursor,
+          isDone: result.isDone,
+        };
+      }
+      const result = await s.ctx.db
+        .query("contacts")
+        .withIndex("by_workspace", (range) => range.eq("workspace", ws))
+        .order("desc")
+        .paginate(opts);
+      const matches = result.page.filter(
+        (r) =>
+          !needle ||
+          r.name.toLowerCase().includes(needle) ||
+          r.author_id.toLowerCase().includes(needle),
+      );
+      return {
+        items: await Promise.all(matches.map((r) => contact(s, ws, r))),
+        cursor: result.continueCursor,
+        isDone: result.isDone,
       };
     }
     const page = Number(q.page || 1);
@@ -420,8 +496,103 @@ export async function read(
       if (e instanceof OperationError) fail(e.message, e.status);
       throw e;
     }
+    if (q.browse === "1") {
+      const opts = {
+        cursor: q.cursor || null,
+        numItems: f.search ? 500 : 50,
+        maximumRowsRead: 500,
+        maximumBytesRead: 1_000_000,
+      };
+      const queue = [];
+      let queueError: string | undefined;
+      try {
+        for (const status of ["pending", "processing", "review"]) {
+          const jobs = await s.indexed("jobs", "by_workspace_status", {
+            workspace: ws,
+            status,
+          });
+          if (jobs.length)
+            queue.push({
+              status,
+              count: jobs.length,
+              oldest: jobs[0].created,
+              nextDue: Math.min(...jobs.map((j) => j.due)),
+            });
+        }
+      } catch {
+        queue.length = 0;
+        queueError =
+          "Queue totals unavailable: an active outcome exceeds the exact-report limit.";
+      }
+      // Equality and date bounds run in the index before cursor pagination.
+      const historyQuery = f.logs
+        ? s.ctx.db.query("audit").withIndex("by_workspace", (range) => {
+            const scoped = range.eq("workspace", ws);
+            const start = f.from ? scoped.gte("created", f.from) : scoped;
+            return f.to ? start.lt("created", f.to) : start;
+          })
+        : f.status !== "all"
+          ? s.ctx.db.query("jobs").withIndex("by_workspace_status", (range) => {
+              const scoped = range.eq("workspace", ws).eq("status", f.status);
+              const start = f.from ? scoped.gte("created", f.from) : scoped;
+              return f.to ? start.lt("created", f.to) : start;
+            })
+          : f.automation
+            ? s.ctx.db.query("jobs").withIndex("by_workspace_flow", (range) => {
+                const scoped = range
+                  .eq("workspace", ws)
+                  .eq("automationId", f.automation);
+                const start = f.from ? scoped.gte("created", f.from) : scoped;
+                return f.to ? start.lt("created", f.to) : start;
+              })
+            : s.ctx.db.query("jobs").withIndex("by_workspace", (range) => {
+                const scoped = range.eq("workspace", ws);
+                const start = f.from ? scoped.gte("created", f.from) : scoped;
+                return f.to ? start.lt("created", f.to) : start;
+              });
+      const result = await historyQuery.order("desc").paginate(opts);
+      const rows = (result.page as Row[]).filter((r) => {
+        const j = r.data || {};
+        return (
+          (!f.search ||
+            (f.logs
+              ? `${r.action} ${r.resource}`
+              : `${j.automationName || ""} ${j.username || ""} ${j.comment || ""} ${r.error}`
+            )
+              .toLowerCase()
+              .includes(f.search.toLowerCase())) &&
+          (f.logs
+            ? !f.action || r.action === f.action
+            : (f.platform === "all" || j.platform === f.platform) &&
+              (!f.automation || j.automationId === f.automation))
+        );
+      });
+      const heartbeat = await s.get("runtime_state", "delivery-worker");
+      return {
+        logs: f.logs
+          ? rows.map((r) => ({
+              id: r.id,
+              workspace: r.workspace,
+              action: r.action,
+              resource: r.resource,
+              created: r.created,
+            }))
+          : [],
+        activity: f.logs ? [] : rows.map(deliveryRow),
+        cursor: result.continueCursor,
+        isDone: result.isDone,
+        queue,
+        ...(queueError ? { queueError } : {}),
+        worker: {
+          lastSeen: heartbeat?.updated || null,
+          healthy:
+            !!heartbeat && Date.now() - Date.parse(heartbeat.updated) < 120000,
+        },
+        fetchedAt: now(),
+      };
+    }
     const jobs = await s.all("jobs", ws);
-    let rows = f.logs ? await s.all("audit", ws) : jobs;
+    let rows: Row[] = f.logs ? await s.all("audit", ws) : jobs;
     rows = rows.filter((r) => {
       const j = r.data || {};
       return (

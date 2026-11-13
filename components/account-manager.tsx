@@ -1,4 +1,5 @@
 "use client";
+import PageHeading from "./page-heading";
 import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -72,7 +73,7 @@ export default function AccountManager({
       className={`account-shell ${creating && !platform ? "account-chooser-shell" : ""}`}
     >
       <AppHeader
-        title={creating ? "New Account" : "Manage Accounts"}
+        title="Accounts"
         className="account-header"
         brandHref="/account"
       >
@@ -95,8 +96,7 @@ export default function AccountManager({
               <Icon name="channels" size={62} weight="bold" />
             </span>
             <h1>
-              Where would you
-              <br />
+              Where would you <br />
               like to start?
             </h1>
             <p>Choose a channel. Each account gets its own workspace.</p>
@@ -132,7 +132,7 @@ export default function AccountManager({
         </main>
       ) : (
         <main className="account-content">
-          <div className="account-page-heading">
+          <PageHeading>
             <div>
               {creating && (
                 <Link className="back-link" href="/account/new">
@@ -159,7 +159,7 @@ export default function AccountManager({
                 New Account
               </Link>
             )}
-          </div>
+          </PageHeading>
           {q.get("notice") && (
             <p role="status" className="info-note">
               {q.get("notice")}

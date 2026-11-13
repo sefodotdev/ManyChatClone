@@ -2,7 +2,7 @@ import { commentGraphIssue } from "../lib/comment-graph";
 import { automationSchema } from "../lib/automation";
 import { messageSendMode } from "../lib/message-content";
 import type { Automation, Channel } from "../lib/types";
-import { Store, fail, uuid, now } from "./store";
+import { Store, fail, uuid } from "./store";
 export function liveAutomation(a: Automation): Automation {
   return {
     ...(a.published || a),

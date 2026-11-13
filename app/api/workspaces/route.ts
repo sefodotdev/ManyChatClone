@@ -23,11 +23,9 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   try {
-    const result = await backend(
-      body.action === "claim" ? "workspaces.claim" : "workspaces",
-      body.action === "claim" ? "action" : "mutation",
-      body,
-    );
+    const result = body.action === "claim"
+      ? await backend("workspaces.claim", "action", body)
+      : await backend("workspaces", "mutation", body);
     return Response.json(result.error ? { error: result.error } : result, {
       status: result.status || 200,
     });

@@ -1,10 +1,12 @@
 "use client";
+import PageHeading from "./page-heading";
+import { useCursorNavigation } from "./cursor-navigation";
 import Select, { SelectItem } from "./select";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { Activity, Channel } from "@/lib/types";
-import type { DeliveryDetail, OperationsHistory } from "@/lib/backend-types";
+import type { DeliveryDetail, OperationsPage } from "@/lib/backend-types";
 import { messageSendModeLabel } from "@/lib/message-content";
 import {
   dayBoundary,
@@ -18,7 +20,7 @@ import { useApi, useCachedQuery } from "./data-cache";
 import { Icon } from "./icons";
 import Modal from "./modal";
 import { LIVE_REFRESH_MS } from "@/lib/client-cache";
-type OperationsData = OperationsHistory;
+type OperationsData = OperationsPage;
 type Detail = DeliveryDetail;
 function deliveryLabel(row: Activity) {
   return row.action === "reply"
@@ -42,8 +44,10 @@ export default function Operations({
     pathname = usePathname();
   const query = new URLSearchParams(q.toString());
   if (channel) query.delete("platform");
+  query.set("browse", "1");
   query.set("view", logsOnly ? "logs" : "deliveries");
   const queryString = query.toString();
+  const pages = useCursorNavigation();
   const history = useCachedQuery<OperationsData>(
     `/api/operations?${queryString}`,
     LIVE_REFRESH_MS,
@@ -65,6 +69,7 @@ export default function Operations({
     setError("");
     const params = new URLSearchParams(q.toString());
     params.delete("page");
+    params.delete("cursor");
     for (const [key, value] of Object.entries(patch))
       value ? params.set(key, value) : params.delete(key);
     window.history.pushState(null, "", `${pathname}?${params}`);
@@ -88,30 +93,24 @@ export default function Operations({
         setDetailError((e as Error).message);
     }
   }
-  const page = data?.page || 1,
-    rows = data?.activity || [],
+  const rows = data?.activity || [],
     pending = rows.filter((r) => r.status === "pending").map((r) => r.id);
-  const movePage = (value: number) => {
-    const params = new URLSearchParams(q.toString());
-    params.set("page", String(value));
-    window.history.pushState(null, "", `${pathname}?${params}`);
-  };
   const pagination = data && (
     <div className="pagination">
       <button
         className="button secondary small"
-        disabled={loading || page === 1}
-        onClick={() => movePage(page - 1)}
+        disabled={loading || !pages.canPrevious}
+        onClick={pages.previous}
       >
         Previous
       </button>
       <span>
-        Page {page} of {data.pages} · {plural(data.total, "record")}
+        {plural(data.logs.length + data.activity.length, "record")} on this page
       </span>
       <button
         className="button secondary small"
-        disabled={loading || page >= data.pages}
-        onClick={() => movePage(page + 1)}
+        disabled={loading || data.isDone}
+        onClick={() => pages.next(data.cursor)}
       >
         Next
       </button>
@@ -119,7 +118,7 @@ export default function Operations({
   );
   return (
     <section className="module-content">
-      <div className="page-heading">
+      <PageHeading>
         <div>
           <h1>{logsOnly ? "Operational logs" : "Delivery activity"}</h1>
           <p>
@@ -136,12 +135,22 @@ export default function Operations({
           <Icon name="refresh" size={17} />
           Refresh
         </button>
-      </div>
+      </PageHeading>
       {error && (
         <p className="error-inline" role="alert">
           {error}
         </p>
       )}
+      {data?.queueError && (
+        <p className="error-inline" role="status">
+          {data.queueError}
+        </p>
+      )}
+      <p className="field-hint">
+        History is paginated. Search, platform and action filters apply to each
+        page; continue with Next until the end. Queue totals cover pending,
+        processing and review outcomes.
+      </p>
       {data && (
         <div className="info-note">
           <Icon name={data.worker.healthy ? "success" : "warning"} />
@@ -406,7 +415,7 @@ export default function Operations({
                 </tbody>
               </table>
             </div>
-            {data.total === 0 && (
+            {data.logs.length + data.activity.length === 0 && (
               <div className="empty-state">
                 <Icon name="activity" size={32} />
                 <h2>No matching records</h2>

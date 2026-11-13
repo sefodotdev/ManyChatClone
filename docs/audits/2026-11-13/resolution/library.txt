@@ -1,0 +1,4 @@
+> manychat-clone@0.1.0 test:library
+> node scripts/library-smoke.mjs
+
+Automation library smoke passed: shared dropdown appearance/positioning, keyboard selection, dismissal, dialog selection, mobile menus, list/grid, graph thumbnails, overflow actions, saved layout, nested folders, rename/move, search, bulk selection and safe folder removal.

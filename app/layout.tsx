@@ -1,7 +1,6 @@
 import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import { authProvider, clerkConfigured } from "@/lib/auth-config";
-import "@xyflow/react/dist/style.css";
 import "./globals.css";
 export const metadata: Metadata = {
   title: "Comment Studio · Workspace",

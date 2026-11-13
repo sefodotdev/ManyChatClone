@@ -1,0 +1,23 @@
+✔ Provisioned a dev deployment and saved its:
+    client URL as NEXT_PUBLIC_CONVEX_URL
+    HTTP actions URL as NEXT_PUBLIC_CONVEX_SITE_URL
+ to .env.local
+  Added ".env.local" to .gitignore
+
+Write your Convex functions in convex/
+Give us feedback at https://convex.dev/community or support@convex.dev
+View the Convex dashboard at https://dashboard.convex.dev/d/dapper-gecko-449
+
+▌ Developing against deployment:
+▌ [Development] seif-kh0304:manychat-clone:dev/seif-khaled (dev) (dashboard: https://dashboard.convex.dev/t/seif-kh0304/manychat-clone/dapper-gecko-449)
+▌ └─ https://dapper-gecko-449.eu-west-1.convex.cloud
+- Preparing Convex functions...
+
+A minor update is available for Convex (1.49.0 → 1.50.0)
+Changelog: https://github.com/get-convex/convex-js/blob/main/CHANGELOG.md#changelog
+Convex AI files are not installed. Run npx convex ai-files install to get started or npx convex ai-files disable to hide this message.
+✔ Added table indexes:
+  [+] jobs.by_workspace_flow   workspace, automationId, created, _creationTime
+  [+] jobs.by_workspace_status   workspace, status, created, _creationTime
+✔ 17:25:13 Convex functions ready! (13.19s)
+Verified development target: dapper-gecko-449. Original environment files preserved.

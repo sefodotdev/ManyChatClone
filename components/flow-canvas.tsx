@@ -1,4 +1,5 @@
 "use client";
+import "@xyflow/react/dist/style.css";
 import Select, { SelectItem } from "./select";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -21,7 +22,7 @@ import {
   type NodeChange,
 } from "@xyflow/react";
 import type { Automation, Channel } from "@/lib/types";
-import type { CommentGraph, CommentNodeId } from "@/lib/comment-graph";
+import type { CommentGraph } from "@/lib/comment-graph";
 import { commentGraphIssue } from "@/lib/comment-graph";
 import {
   messageNodes,
@@ -34,7 +35,6 @@ import CanvasConnection, {
 } from "./canvas-connection";
 import { commentFlow } from "@/lib/flow";
 import { Icon } from "./icons";
-import { PlatformIcon } from "./shared";
 import VariableText from "./variable-text";
 import { useMobileNodeEditor } from "./node-inspector";
 

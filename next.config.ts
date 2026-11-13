@@ -15,7 +15,7 @@ const config: NextConfig = {
           { key: "Cache-Control", value: "no-store" },
         ],
       },
-      ...["/fonts/InterVariable.woff2", "/dm-sans.woff2"].map((source) => ({
+      ...["/fonts/InterVariable.woff2"].map((source) => ({
         source,
         headers: [
           {

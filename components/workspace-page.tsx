@@ -13,44 +13,38 @@ export default async function Page() {
   // The route page preserves the exact return URL when redirecting unauthenticated
   // Clerk users. This layout persists the workspace shell during navigation.
   if (authProvider() === "clerk" && !authenticated) return null;
-  const dashboard = authenticated ? await backend("dashboard") : null;
+  const shell = authenticated ? await backend("shell") : null;
   return (
     <DataCacheProvider
       workspaceId={workspace?.id}
       key={`${(await clerkIdentity()) || "legacy"}:${workspace?.id || "anonymous"}`}
       initial={
-        dashboard
+        shell
           ? {
-              "/api/automations": dashboard.automations,
-              "/api/channels": dashboard.channels,
-              "/api/activity": dashboard.activity,
-              "/api/stats": dashboard.stats,
-              "/api/readiness": dashboard.readiness,
-              "/api/settings": dashboard.settings,
-              "/api/contacts?count=1": { total: dashboard.contactCount },
+              "/api/channels": shell.channels,
+              "/api/settings": shell.settings,
             }
           : {}
       }
     >
       <Studio
         initialSettings={
-          dashboard?.settings || {
+          shell?.settings || {
             name: "My workspace",
             timezone: "UTC",
             collapsedNav: false,
           }
         }
-        initialContactCount={dashboard?.contactCount ?? null}
+        initialContactCount={null}
         initial={{
-          readiness: dashboard?.readiness,
-          stats: dashboard?.stats || {
+          stats: {
             sentDm: 0,
             sentReply: 0,
             byAutomation: {},
           },
-          automations: dashboard?.automations || [],
-          channels: dashboard?.channels || [],
-          activity: dashboard?.activity || [],
+          automations: [],
+          channels: shell?.channels || [],
+          activity: [],
           setup: {
             authProvider: authProvider(),
             workspaceName: workspace?.name,

@@ -6,11 +6,6 @@ import {
   nodeButtons,
   nodeOutputs,
 } from "./message-content";
-export const commentNodeIds = [
-  "comment-trigger",
-  "public-response",
-  "private-reply",
-] as const;
 export type CommentNodeId = string;
 const nodeId = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/u);
 export const commentGraphSchema = z

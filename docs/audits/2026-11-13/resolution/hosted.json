@@ -1,0 +1,162 @@
+{
+  "url": "https://manychat-clone-lilac.vercel.app",
+  "backend": "dev:dapper-gecko-449",
+  "deployment": "dpl_7RmiMsf8Qqmk8CxjGYZFcq2Rx7VY",
+  "automation": [
+    {
+      "action": {
+        "left": 16,
+        "right": 157.97500610351562
+      },
+      "document": 305,
+      "headerSize": "14px",
+      "requestedWidth": 320,
+      "width": 320
+    },
+    {
+      "action": {
+        "left": 217.22500610351562,
+        "right": 359.20001220703125
+      },
+      "document": 375,
+      "headerSize": "14px",
+      "requestedWidth": 390,
+      "width": 390
+    },
+    {
+      "action": {
+        "left": 547.8624877929688,
+        "right": 718.3999938964844
+      },
+      "document": 746,
+      "headerSize": "14px",
+      "requestedWidth": 761,
+      "width": 762
+    },
+    {
+      "action": {
+        "left": 554.2625122070312,
+        "right": 724.8000183105469
+      },
+      "document": 753,
+      "headerSize": "14px",
+      "requestedWidth": 768,
+      "width": 768
+    },
+    {
+      "action": {
+        "left": 606.2625122070312,
+        "right": 776.8000183105469
+      },
+      "document": 805,
+      "headerSize": "14px",
+      "requestedWidth": 820,
+      "width": 820
+    },
+    {
+      "action": {
+        "left": 810.2625122070312,
+        "right": 980.8000183105469
+      },
+      "document": 1009,
+      "headerSize": "14px",
+      "requestedWidth": 1024,
+      "width": 1024
+    },
+    {
+      "action": {
+        "left": 1050.2625732421875,
+        "right": 1220.8000793457031
+      },
+      "document": 1265,
+      "headerSize": "14px",
+      "requestedWidth": 1280,
+      "width": 1280
+    }
+  ],
+  "secondaryNavigationAndChooser": [
+    {
+      "document": 390,
+      "inputSize": null,
+      "navHeight": 71.20000457763672,
+      "navWrap": "nowrap",
+      "path": "/settings/general",
+      "width": 390
+    },
+    {
+      "document": 375,
+      "inputSize": null,
+      "navHeight": 71.20000457763672,
+      "navWrap": "nowrap",
+      "path": "/settings/channels",
+      "width": 390
+    },
+    {
+      "document": 390,
+      "heading": "Where would you like to start?",
+      "inputSize": null,
+      "navWrap": null,
+      "path": "/account/new",
+      "width": 390
+    }
+  ],
+  "input": {
+    "inputSize": "16px",
+    "width": 390
+  },
+  "contrast": [
+    {
+      "bg": "rgb(245, 245, 245)",
+      "fg": "rgb(112, 112, 112)",
+      "ratio": 4.542288769612194,
+      "selector": ".library-table th:nth-child(2)"
+    },
+    {
+      "bg": "rgb(245, 245, 245)",
+      "fg": "rgb(112, 112, 112)",
+      "ratio": 4.542288769612194,
+      "selector": ".library-view-controls .app-select"
+    },
+    {
+      "bg": "rgb(245, 245, 245)",
+      "fg": "rgb(112, 112, 112)",
+      "ratio": 4.542288769612194,
+      "selector": ".library-view-toggle"
+    },
+    {
+      "bg": "rgb(235, 247, 240)",
+      "fg": "rgb(23, 107, 73)",
+      "ratio": 5.901316504235843,
+      "selector": ".library-status-label"
+    },
+    {
+      "bg": "rgb(35, 117, 79)",
+      "fg": "rgb(255, 255, 255)",
+      "ratio": 5.631712547272679,
+      "selector": ".library-trigger-state"
+    },
+    {
+      "bg": "rgb(237, 245, 255)",
+      "fg": "rgb(112, 112, 112)",
+      "ratio": 4.5054766675709415,
+      "selector": ".library-trigger-line",
+      "state": "selected"
+    }
+  ],
+  "retainedDeliveryOutcomes": {
+    "before": {
+      "sent": 1,
+      "review": 1
+    },
+    "after": {
+      "sent": 1,
+      "review": 1
+    }
+  },
+  "deliveryConfiguration": {
+    "enabled": true,
+    "environment": "development",
+    "developmentTesting": true
+  },
+  "note": "Read-only hosted checks. T3 rounded a requested 761px viewport to 762px; disposable Playwright checked exactly 761px. Real account screenshots are not committed."
+}

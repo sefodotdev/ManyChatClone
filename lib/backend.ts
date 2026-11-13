@@ -6,12 +6,46 @@ import { createHmac } from "node:crypto";
 import { api } from "../convex/_generated/api";
 import { authProvider, clerkConfigured } from "./auth-config";
 
+import type {
+  QueryName,
+  QueryResults,
+  MutationName,
+  MutationResults,
+  ActionName,
+  ActionResults,
+  ContactExport,
+} from "./backend-contracts";
+
+export function backend(
+  name: "contacts",
+  kind: "query",
+  body: unknown,
+  q: { export: "1" },
+): Promise<ContactExport>;
+export function backend<N extends QueryName>(
+  name: N,
+  kind?: "query",
+  body?: unknown,
+  q?: Record<string, string>,
+): Promise<QueryResults[N]>;
+export function backend<N extends MutationName>(
+  name: N,
+  kind: "mutation",
+  body?: unknown,
+  q?: Record<string, string>,
+): Promise<MutationResults[N]>;
+export function backend<N extends ActionName>(
+  name: N,
+  kind: "action",
+  body?: unknown,
+  q?: Record<string, string>,
+): Promise<ActionResults[N]>;
 export async function backend(
-  name: string,
+  name: QueryName | MutationName | ActionName,
   kind: "query" | "mutation" | "action" = "query",
   body: unknown = {},
   q: Record<string, string> = {},
-): Promise<any> {
+): Promise<unknown> {
   const url = process.env.CONVEX_URL || process.env.NEXT_PUBLIC_CONVEX_URL;
   if (!url)
     throw new Error("Configure CONVEX_URL for the verified Convex deployment.");
@@ -45,14 +79,17 @@ export async function backend(
     return client.query(api.account.catalog, {});
   if (kind === "query")
     return client.query(api.api.get, { name, q, ...credentials });
-  if (kind === "mutation")
+  if (kind === "mutation") {
+    if (!body || typeof body !== "object" || Array.isArray(body))
+      throw new Error("Expected an operation object.");
     return client.mutation(api.api.update, {
       name,
       method: q.method || "POST",
-      body,
+      body: body as Record<string, unknown>,
       q,
       ...credentials,
     });
+  }
   return client.action(api.integrations.execute, {
     name,
     body,

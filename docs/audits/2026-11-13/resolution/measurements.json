@@ -1,0 +1,184 @@
+[
+  {
+    "width": 320,
+    "longFolder": false,
+    "viewport": 320,
+    "document": 320
+  },
+  {
+    "width": 320,
+    "longFolder": true,
+    "viewport": 320,
+    "document": 320
+  },
+  {
+    "width": 390,
+    "longFolder": false,
+    "viewport": 390,
+    "document": 390
+  },
+  {
+    "width": 390,
+    "longFolder": true,
+    "viewport": 390,
+    "document": 390
+  },
+  {
+    "width": 761,
+    "longFolder": false,
+    "viewport": 761,
+    "document": 761
+  },
+  {
+    "width": 761,
+    "longFolder": true,
+    "viewport": 761,
+    "document": 761
+  },
+  {
+    "width": 768,
+    "longFolder": false,
+    "viewport": 768,
+    "document": 768
+  },
+  {
+    "width": 768,
+    "longFolder": true,
+    "viewport": 768,
+    "document": 768
+  },
+  {
+    "width": 820,
+    "longFolder": false,
+    "viewport": 820,
+    "document": 820
+  },
+  {
+    "width": 820,
+    "longFolder": true,
+    "viewport": 820,
+    "document": 820
+  },
+  {
+    "width": 1024,
+    "longFolder": false,
+    "viewport": 1024,
+    "document": 1024
+  },
+  {
+    "width": 1024,
+    "longFolder": true,
+    "viewport": 1024,
+    "document": 1024
+  },
+  {
+    "width": 1280,
+    "longFolder": false,
+    "viewport": 1280,
+    "document": 1280
+  },
+  {
+    "width": 1280,
+    "longFolder": true,
+    "viewport": 1280,
+    "document": 1280
+  },
+  {
+    "selector": ".library-table th:nth-child(2)",
+    "state": "default",
+    "fg": "rgb(112, 112, 112)",
+    "bg": "rgb(245, 245, 245)",
+    "ratio": 4.542288769612194
+  },
+  {
+    "selector": ".library-table th:nth-child(2)",
+    "state": "hover",
+    "fg": "rgb(112, 112, 112)",
+    "bg": "rgb(245, 245, 245)",
+    "ratio": 4.542288769612194
+  },
+  {
+    "selector": ".library-view-controls .app-select",
+    "state": "default",
+    "fg": "rgb(112, 112, 112)",
+    "bg": "rgb(245, 245, 245)",
+    "ratio": 4.542288769612194
+  },
+  {
+    "selector": ".library-view-controls .app-select",
+    "state": "hover",
+    "fg": "rgb(112, 112, 112)",
+    "bg": "rgb(245, 245, 245)",
+    "ratio": 4.542288769612194
+  },
+  {
+    "selector": ".library-view-controls .app-select",
+    "state": "focus",
+    "fg": "rgb(112, 112, 112)",
+    "bg": "rgb(245, 245, 245)",
+    "ratio": 4.542288769612194
+  },
+  {
+    "selector": ".library-view-toggle",
+    "state": "default",
+    "fg": "rgb(112, 112, 112)",
+    "bg": "rgb(245, 245, 245)",
+    "ratio": 4.542288769612194
+  },
+  {
+    "selector": ".library-view-toggle",
+    "state": "hover",
+    "fg": "rgb(112, 112, 112)",
+    "bg": "rgb(245, 245, 245)",
+    "ratio": 4.542288769612194
+  },
+  {
+    "selector": ".library-view-toggle",
+    "state": "focus",
+    "fg": "rgb(73, 110, 151)",
+    "bg": "rgb(245, 245, 245)",
+    "ratio": 4.86347293623175
+  },
+  {
+    "selector": ".library-status-label",
+    "state": "default",
+    "fg": "rgb(112, 112, 112)",
+    "bg": "rgb(244, 244, 244)",
+    "ratio": 4.5024948619197485
+  },
+  {
+    "selector": ".library-status-label",
+    "state": "hover",
+    "fg": "rgb(112, 112, 112)",
+    "bg": "rgb(244, 244, 244)",
+    "ratio": 4.5024948619197485
+  },
+  {
+    "selector": ".library-trigger-state",
+    "state": "default",
+    "fg": "rgb(255, 255, 255)",
+    "bg": "rgb(98, 98, 98)",
+    "ratio": 6.09972980752698
+  },
+  {
+    "selector": ".library-trigger-state",
+    "state": "hover",
+    "fg": "rgb(255, 255, 255)",
+    "bg": "rgb(98, 98, 98)",
+    "ratio": 6.09972980752698
+  },
+  {
+    "selector": ".library-status-label.active",
+    "state": "active",
+    "fg": "rgb(23, 107, 73)",
+    "bg": "rgb(235, 247, 240)",
+    "ratio": 5.901316504235843
+  },
+  {
+    "selector": ".library-trigger-state.is-on",
+    "state": "on",
+    "fg": "rgb(255, 255, 255)",
+    "bg": "rgb(35, 117, 79)",
+    "ratio": 5.631712547272679
+  }
+]

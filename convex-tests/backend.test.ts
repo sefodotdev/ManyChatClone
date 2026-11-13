@@ -1,12 +1,36 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
+import type { FunctionReference } from "convex/server";
 import { convexTest } from "convex-test";
 import { createHmac } from "node:crypto";
 import schema from "../convex/schema";
 import { api, internal } from "../convex/_generated/api";
 import { encrypt } from "../lib/security";
 import { Store } from "../convex/store";
-import { MetaError } from "../lib/meta";
 
+// Raw dispatch remains untrusted here; runtime assertions cover each response.
+// Application callers use the concrete contracts in lib/backend.ts.
+const rawGet = api.api.get as FunctionReference<
+  "query",
+  "public",
+  {
+    name: string;
+    q?: Record<string, string>;
+    credential?: { gateway: string; session: string };
+  },
+  any
+>;
+const rawUpdate = api.api.update as FunctionReference<
+  "mutation",
+  "public",
+  {
+    name: string;
+    method: string;
+    body: any;
+    q?: Record<string, string>;
+    credential?: { gateway: string; session: string };
+  },
+  any
+>;
 const modules = {
   "../convex/account.ts": () => import("../convex/account"),
   "../convex/_generated/api.js": () => import("../convex/_generated/api"),
@@ -58,16 +82,20 @@ const alice = () =>
   });
 const bob = () =>
   t.withIdentity({ subject: "bob", issuer: "https://test.clerk.accounts.dev" });
-const create = (client = alice(), name = "Alice's studio") =>
-  client.mutation(api.api.update, {
+const create = (client = alice(), name = "Alice's studio"): Promise<any> =>
+  client.mutation(rawUpdate, {
     name: "workspaces",
     method: "POST",
     body: { action: "create", name },
   });
-const save = (body: any, method = "POST", q: Record<string, string> = {}) =>
-  alice().mutation(api.api.update, { name: "automations", method, body, q });
-const get = (name: string, q: Record<string, string> = {}) =>
-  alice().query(api.api.get, { name, q });
+const save = (
+  body: any,
+  method = "POST",
+  q: Record<string, string> = {},
+): Promise<any> =>
+  alice().mutation(rawUpdate, { name: "automations", method, body, q });
+const get = (name: string, q: Record<string, string> = {}): Promise<any> =>
+  alice().query(rawGet, { name, q });
 async function seed() {
   const w = await create();
   await t.run(async (ctx) => {
@@ -137,24 +165,24 @@ describe("workspace authorization and data parity", () => {
       });
     });
     expect(
-      await t.query(api.api.get, {
+      await t.query(rawGet, {
         name: "activeWorkspace",
         credential: { gateway: "g".repeat(64), session: "legacy-session" },
       }),
     ).toBeNull();
   });
   it("rejects unauthenticated direct backend access and forged legacy credentials", async () => {
-    await expect(t.query(api.api.get, { name: "automations" })).rejects.toThrow(
+    await expect(t.query(rawGet, { name: "automations" })).rejects.toThrow(
       /Sign in/,
     );
     await expect(
-      t.query(api.api.get, {
+      t.query(rawGet, {
         name: "automations",
         credential: { gateway: "forged", session: "owner" },
       }),
     ).rejects.toThrow(/Sign in/);
     await expect(
-      alice().query(api.api.get, { name: "automations" }),
+      alice().query(rawGet, { name: "automations" }),
     ).rejects.toThrow(/Sign in/);
   });
   it("checks membership even if a user's active workspace is corrupted", async () => {
@@ -166,11 +194,9 @@ describe("workspace authorization and data parity", () => {
         active_workspace: b.id,
       });
     });
-    expect(
-      await alice().query(api.api.get, { name: "activeWorkspace" }),
-    ).toBeNull();
+    expect(await alice().query(rawGet, { name: "activeWorkspace" })).toBeNull();
     await expect(
-      alice().mutation(api.api.update, {
+      alice().mutation(rawUpdate, {
         name: "workspaces",
         method: "POST",
         body: { action: "switch", id: b.id },
@@ -182,19 +208,19 @@ describe("workspace authorization and data parity", () => {
     await create();
     await create(bob(), "Bob");
     const draft = await save({ ...rule, channelId: "" });
-    expect(await bob().query(api.api.get, { name: "automations" })).toEqual([]);
+    expect(await bob().query(rawGet, { name: "automations" })).toEqual([]);
     await expect(
-      bob().query(api.api.get, { name: "automations", q: { id: draft.id } }),
+      bob().query(rawGet, { name: "automations", q: { id: draft.id } }),
     ).rejects.toThrow(/not found/);
     await expect(
-      bob().mutation(api.api.update, {
+      bob().mutation(rawUpdate, {
         name: "automations",
         method: "POST",
         body: { ...draft, name: "stolen" },
       }),
     ).rejects.toThrow(/not found/);
     await expect(
-      bob().query(api.api.get, { name: "operations", q: { id: "other-job" } }),
+      bob().query(rawGet, { name: "operations", q: { id: "other-job" } }),
     ).rejects.toThrow(/not found/);
     expect((await get("automations"))[0].name).toBe(rule.name);
   });
@@ -264,7 +290,7 @@ describe("workspace authorization and data parity", () => {
     expect(draft.channelId).toBe(channel.id);
     expect(draft.platform).toBe("instagram");
     const { templates } = await import("../lib/templates");
-    const installed = await alice().mutation(api.api.update, {
+    const installed = await alice().mutation(rawUpdate, {
       name: "templates",
       method: "POST",
       body: {
@@ -358,9 +384,8 @@ describe("workspace authorization and data parity", () => {
     await t.run(async (ctx) =>
       new Store(ctx).put("channels", {
         id: channel.id,
-        workspace: (
-          await alice().query(api.api.get, { name: "activeWorkspace" })
-        ).id,
+        workspace: (await alice().query(rawGet, { name: "activeWorkspace" }))
+          .id,
         pageId: channel.pageId,
         data: channel,
         token: encrypt("fixture-token"),
@@ -380,7 +405,7 @@ describe("workspace authorization and data parity", () => {
     await save({}, "DELETE", { id: published.id });
     const restored = await save({ ...saved, intent: "restore" });
     expect(restored.status).toBe("paused");
-    await alice().mutation(api.api.update, {
+    await alice().mutation(rawUpdate, {
       name: "channels",
       method: "DELETE",
       body: {},
@@ -392,7 +417,7 @@ describe("workspace authorization and data parity", () => {
   it("tags, folders, settings and library metadata preserve ownership", async () => {
     const { published } = await seed();
     await t.mutation(internal.delivery.ingest, { events: [event()] });
-    const folder = await alice().mutation(api.api.update, {
+    const folder = await alice().mutation(rawUpdate, {
       name: "folders",
       method: "POST",
       body: { name: "Folder" },
@@ -408,19 +433,19 @@ describe("workspace authorization and data parity", () => {
     );
     expect(duplicate.status).toBe("draft");
     expect(duplicate.published).toBeUndefined();
-    const tag = await alice().mutation(api.api.update, {
+    const tag = await alice().mutation(rawUpdate, {
         name: "tags",
         method: "POST",
         body: { name: "Customer" },
       }),
       person = (await get("contacts")).items[0];
-    await alice().mutation(api.api.update, {
+    await alice().mutation(rawUpdate, {
       name: "contacts",
       method: "POST",
       body: { id: person.id, tagId: tag.id, remove: false },
     });
     expect((await get("contacts", { tag: tag.id })).total).toBe(1);
-    await alice().mutation(api.api.update, {
+    await alice().mutation(rawUpdate, {
       name: "settings",
       method: "POST",
       body: { name: "Renamed", timezone: "Africa/Cairo", collapsedNav: true },
@@ -433,7 +458,7 @@ describe("workspace authorization and data parity", () => {
   it("nested folders preserve hierarchy, scoped names and running automations on removal", async () => {
     const { published } = await seed();
     const folder = (body: any) =>
-      alice().mutation(api.api.update, {
+      alice().mutation(rawUpdate, {
         name: "folders",
         method: "POST",
         body,
@@ -454,7 +479,7 @@ describe("workspace authorization and data parity", () => {
       { id: published.id, action: "move", folderId: child.id },
       "PATCH",
     );
-    await alice().mutation(api.api.update, {
+    await alice().mutation(rawUpdate, {
       name: "folders",
       method: "DELETE",
       body: {},
@@ -475,27 +500,27 @@ describe("workspace authorization and data parity", () => {
   it("rejects foreign folder parents and cannot mutate foreign folders", async () => {
     await create();
     await create(bob(), "Bob's studio");
-    const foreign = await bob().mutation(api.api.update, {
+    const foreign = await bob().mutation(rawUpdate, {
       name: "folders",
       method: "POST",
       body: { name: "Private" },
     });
     await expect(
-      alice().mutation(api.api.update, {
+      alice().mutation(rawUpdate, {
         name: "folders",
         method: "POST",
         body: { name: "Child", parentId: foreign.id },
       }),
     ).rejects.toThrow(/Parent folder not found/);
     await expect(
-      alice().mutation(api.api.update, {
+      alice().mutation(rawUpdate, {
         name: "folders",
         method: "POST",
         body: { id: foreign.id, name: "Renamed" },
       }),
     ).rejects.toThrow(/Folder not found/);
     await expect(
-      alice().mutation(api.api.update, {
+      alice().mutation(rawUpdate, {
         name: "folders",
         method: "DELETE",
         body: {},
@@ -503,7 +528,7 @@ describe("workspace authorization and data parity", () => {
       }),
     ).rejects.toThrow(/Folder not found/);
     expect(await get("folders")).toEqual([]);
-    expect((await bob().query(api.api.get, { name: "folders" }))[0].name).toBe(
+    expect((await bob().query(rawGet, { name: "folders" }))[0].name).toBe(
       "Private",
     );
   });
@@ -511,7 +536,7 @@ describe("workspace authorization and data parity", () => {
     await create();
     const { templates } = await import("../lib/templates");
     const recipe = templates[0];
-    const r = await alice().mutation(api.api.update, {
+    const r = await alice().mutation(rawUpdate, {
       name: "templates",
       method: "POST",
       body: {
@@ -748,7 +773,7 @@ describe("safe scheduled delivery", () => {
     await seed();
     const j = await oneClaim();
     await t.action(internal.send.deliver, { id: j.id, attempt: j.attempts });
-    await alice().mutation(api.api.update, {
+    await alice().mutation(rawUpdate, {
       name: "operations",
       method: "POST",
       body: {
@@ -768,7 +793,7 @@ describe("safe scheduled delivery", () => {
     const list = await jobs();
     const pending = list.find((j) => j.status === "pending")!;
     await expect(
-      alice().mutation(api.api.update, {
+      alice().mutation(rawUpdate, {
         name: "operations",
         method: "POST",
         body: { action: "cancel", ids: [pending.id, "missing"] },
@@ -818,9 +843,7 @@ describe("account channels and one-channel workspaces", () => {
   }
   it("can authorize and browse accounts before any workspace exists, with no credentials exposed", async () => {
     await authorize([asset(), asset("instagram", "222")]);
-    expect(
-      await alice().query(api.api.get, { name: "activeWorkspace" }),
-    ).toBeNull();
+    expect(await alice().query(rawGet, { name: "activeWorkspace" })).toBeNull();
     const catalog = await alice().query(api.account.catalog, {});
     expect(catalog.items).toHaveLength(2);
     expect(catalog.items.every((item: any) => !item.connected)).toBe(true);
@@ -915,7 +938,7 @@ describe("account channels and one-channel workspaces", () => {
       "messaging_postbacks",
       "messaging_optins",
     ]);
-    await alice().mutation(api.api.update, {
+    await alice().mutation(rawUpdate, {
       name: "workspaces",
       method: "POST",
       body: { action: "switch", id: facebook.workspace.id },
@@ -996,7 +1019,7 @@ describe("account channels and one-channel workspaces", () => {
       platform: "facebook",
       channelId: "facebook:111",
     });
-    await alice().mutation(api.api.update, {
+    await alice().mutation(rawUpdate, {
       name: "channels",
       method: "POST",
       body: { id: "facebook:111", action: "disable" },
@@ -1004,7 +1027,7 @@ describe("account channels and one-channel workspaces", () => {
     const again = await connectAccount();
     expect(again.workspace.id).toBe(first.workspace.id);
     expect(again.channel.enabled).toBe(false);
-    await alice().mutation(api.api.update, {
+    await alice().mutation(rawUpdate, {
       name: "channels",
       method: "DELETE",
       body: {},

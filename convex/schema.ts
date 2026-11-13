@@ -52,6 +52,8 @@ export default defineSchema({
     .index("by_stable_id", ["id"])
     .index("by_workspace", ["workspace", "created"])
     .index("by_status_due", ["status", "due"])
+    .index("by_workspace_status", ["workspace", "status", "created"])
+    .index("by_workspace_flow", ["workspace", "automationId", "created"])
     .index("by_flow", ["workspace", "automationId"])
     .index("by_channel", ["workspace", "channelId"]),
   message_sessions: defineTable({
@@ -117,7 +119,16 @@ export default defineSchema({
   })
     .index("by_stable_id", ["id"])
     .index("by_workspace", ["workspace", "name"]),
-  workspace_settings: document(),
+  workspace_settings: defineTable({
+    ...scoped,
+    data: v.object({
+      name: v.optional(v.string()),
+      timezone: v.optional(v.string()),
+      collapsedNav: v.optional(v.boolean()),
+    }),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace"]),
   audit: defineTable({
     ...scoped,
     ...created,

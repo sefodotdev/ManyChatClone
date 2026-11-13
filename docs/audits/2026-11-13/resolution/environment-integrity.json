@@ -1,0 +1,8 @@
+{
+  "files": [
+    ".env.local",
+    ".env.convex.local"
+  ],
+  "checksumsUnchanged": true,
+  "verifiedAfterDeployment": true
+}

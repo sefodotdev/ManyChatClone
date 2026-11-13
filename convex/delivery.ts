@@ -249,7 +249,7 @@ export const pump = internalMutation({
         if (previous.status !== "sent") continue;
       }
       const lane = await s.get("delivery_lanes", row.channelId);
-      if (lane?.job || lane?.nextAt > Date.now()) continue;
+      if (lane?.job || (lane?.nextAt ?? 0) > Date.now()) continue;
       const attempt = row.attempts + 1;
       await s.patch(row, {
         status: "processing",

@@ -10,8 +10,6 @@ export type IdentityWorkspace = {
     pictureUrl?: string;
   };
 };
-export async function identityWorkspaces(
-  _userId: string,
-): Promise<IdentityWorkspace[]> {
+export async function identityWorkspaces(): Promise<IdentityWorkspace[]> {
   return (await backend("identity")).items;
 }

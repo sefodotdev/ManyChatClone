@@ -7,10 +7,11 @@ workspace switcher, folders, tags, installations, media, details and histories
 also fetched again on every mount or open.
 
 The app now uses SWR with an in-memory cache owned by each authenticated
-account/workspace shell. Server-rendered dashboard/catalog data seeds that
-cache. The workspace layout persists across workspace navigation; the account
+account/workspace shell. Server-rendered essential shell data (settings and
+channels) and the account catalog seed that cache. Optional dashboard reports
+load only in mounted screens, independently from shell hydration. The workspace layout persists across workspace navigation; the account
 layout persists between account management and creation. URL-only filters use
-Next.js's integrated History API, avoiding another server dashboard render.
+Next.js's integrated History API, avoiding another server shell render.
 
 | Data                                                             | Fresh for            | Background updates                                                |
 | ---------------------------------------------------------------- | -------------------- | ----------------------------------------------------------------- |

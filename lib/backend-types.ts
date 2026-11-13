@@ -52,3 +52,14 @@ export type OperationsHistory = {
   worker: { lastSeen: string | null; healthy: boolean };
   fetchedAt: string;
 };
+
+/** Cursor pages may contain no matches; isDone alone determines exhaustion. */
+export type ContactsPage = {
+  items: import("./types").Contact[];
+  cursor: string;
+  isDone: boolean;
+};
+export type OperationsPage = Omit<
+  OperationsHistory,
+  "page" | "pages" | "total"
+> & { cursor: string; isDone: boolean; queueError?: string };

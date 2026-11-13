@@ -1,4 +1,6 @@
 import { internalMutation, query } from "./_generated/server";
+import type { WithoutSystemFields } from "convex/server";
+import type { Doc } from "./_generated/dataModel";
 import { v } from "convex/values";
 import {
   Store,
@@ -149,7 +151,7 @@ export const change = internalMutation({
       fail("Authorize this channel from your account first.", 404);
     const channelId = `${asset.platform}:${asset.account_id}`;
     if (a.kind === "reserve") {
-      if (asset.attempt && asset.attempt_expires > Date.now())
+      if (asset.attempt && (asset.attempt_expires ?? 0) > Date.now())
         fail("This channel is already being connected. Please wait.", 409);
       const existing = await s.get("channels", channelId);
       if (existing) await ownedWorkspace(s, userId, existing.workspace);
@@ -201,13 +203,13 @@ export const change = internalMutation({
         lock.expires <= Date.now()
       )
         fail("Connection changed. Please try again.", 409);
-      if (asset.attempt_expires <= Date.now())
+      if ((asset.attempt_expires ?? 0) <= Date.now())
         fail("Connection expired. Try again.", 410);
       const existing = await s.get("channels", channelId);
       const bound = await s.indexed("workspaces", "by_channel", {
         channel_id: channelId,
       });
-      let workspace = existing
+      let workspace: WithoutSystemFields<Doc<"workspaces">> | null = existing
         ? await ownedWorkspace(s, userId, existing.workspace)
         : bound.length
           ? await ownedWorkspace(s, userId, bound[0].id)
@@ -223,7 +225,9 @@ export const change = internalMutation({
             "Each workspace manages one channel. Connect this channel from your account.",
             409,
           );
-        await s.patch(workspace, { channel_id: channelId });
+        await s.patch((await s.get("workspaces", workspace.id))!, {
+          channel_id: channelId,
+        });
       } else {
         workspace = {
           id: uuid(),

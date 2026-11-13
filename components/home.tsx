@@ -1,4 +1,5 @@
 "use client";
+import PageHeading from "./page-heading";
 import Link from "next/link";
 import type { DashboardData } from "@/lib/types";
 import { Icon } from "./icons";
@@ -8,9 +9,13 @@ import { plural } from "@/lib/format";
 export default function Home({
   data,
   contactCount,
+  statsState,
+  automationsState,
   timezone,
 }: {
   data: DashboardData;
+  statsState: "ready" | "loading" | "error";
+  automationsState: "ready" | "loading" | "error";
   contactCount: number | null;
   timezone: string;
 }) {
@@ -28,7 +33,7 @@ export default function Home({
     ).length;
   return (
     <section className="module-content home-content">
-      <div className="page-heading">
+      <PageHeading>
         <div>
           <h1>Welcome {data.setup.workspaceName?.trim().split(/\s+/)[0]}</h1>
           <p>Automate comments and messages for this workspace's account.</p>
@@ -37,7 +42,7 @@ export default function Home({
           <Icon name="plus" size={17} />
           New automation
         </Link>
-      </div>
+      </PageHeading>
       <section className="onboarding-summary panel">
         <div>
           <span className="eyebrow">
@@ -108,9 +113,30 @@ export default function Home({
       </div>
       <dl className="metrics">
         {[
-          ["Enabled live automations", active],
-          ["Public sends accepted", data.stats.sentReply],
-          ["Private sends accepted", data.stats.sentDm],
+          [
+            "Enabled live automations",
+            automationsState === "ready"
+              ? active
+              : automationsState === "error"
+                ? "Unavailable"
+                : "Loading…",
+          ],
+          [
+            "Public sends accepted",
+            statsState === "ready"
+              ? data.stats.sentReply
+              : statsState === "error"
+                ? "Unavailable"
+                : "Loading…",
+          ],
+          [
+            "Private sends accepted",
+            statsState === "ready"
+              ? data.stats.sentDm
+              : statsState === "error"
+                ? "Unavailable"
+                : "Loading…",
+          ],
           ["Identified contacts", contactCount ?? "Unavailable"],
         ].map(([label, value]) => (
           <div className="metric" key={label}>

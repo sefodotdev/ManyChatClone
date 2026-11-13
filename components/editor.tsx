@@ -13,7 +13,6 @@ import {
 import Link from "next/link";
 import type { Automation, Channel, Media, FlowMetrics } from "@/lib/types";
 import { automationSchema, renderMessage } from "@/lib/automation";
-import { PlatformIcon } from "./shared";
 import { useApi, useCachedQuery } from "./data-cache";
 import { Icon } from "./icons";
 import Modal from "./modal";

@@ -19,6 +19,13 @@ import {
 } from "./store";
 import { workspaces, workspaceAction, rateLimit, link } from "./identity";
 import { read } from "./reads";
+import type {
+  QueryResults,
+  QueryName,
+  MutationName,
+  MutationResults,
+} from "../lib/backend-contracts";
+import { isQueryName, isMutationName } from "../lib/backend-contracts";
 import { write } from "./writes";
 
 export const credentialValidator = v.optional(
@@ -31,7 +38,7 @@ const args = {
 };
 export const get = query({
   args,
-  handler: async (ctx, a): Promise<any> => {
+  handler: async (ctx, a): Promise<QueryResults[QueryName]> => {
     if (a.name === "activeWorkspace") return activeWorkspace(ctx, a.credential);
     if (a.name === "identity") {
       const id = await user(ctx);
@@ -41,13 +48,15 @@ export const get = query({
       };
     }
     const ws = await requireWorkspace(ctx, a.credential);
+    if (!isQueryName(a.name)) fail("Unknown query.", 404);
     return clean(await read(new Store(ctx), ws.id, a.name, a.q || {}));
   },
 });
 export const update = mutation({
-  args: { ...args, method: v.string(), body: v.any() },
-  handler: async (ctx, a): Promise<any> => {
+  args: { ...args, method: v.string(), body: v.record(v.string(), v.any()) },
+  handler: async (ctx, a): Promise<MutationResults[MutationName]> => {
     const s = new Store(ctx);
+    if (!isMutationName(a.name)) fail("Unknown mutation.", 404);
     if (a.name === "workspaces")
       return clean(await workspaceAction(s, await user(ctx), a.body));
     const ws = await requireWorkspace(ctx, a.credential),
@@ -80,13 +89,13 @@ export const integrationRead = internalQuery({
     if (a.kind === "channel") {
       const row = await s.get("channels", a.id || "", ws.id);
       if (!row) fail("Account not found.", 404);
-      return { workspace: ws.id, ...row };
+      return { ...row, workspace: ws.id };
     }
     if (a.kind === "pages") {
       const r = await s.get("pending", `pages:${a.id}`, ws.id);
       if (!r || r.expires <= Date.now())
         fail("Connection expired. Start again.", 410);
-      return { workspace: ws.id, ...r };
+      return { ...r, workspace: ws.id };
     }
     fail("Invalid integration read.");
   },
