@@ -1,0 +1,5 @@
+
+> manychat-clone@0.1.0 smoke
+> node scripts/smoke.mjs
+
+Production smoke passed: isolated signup/login, cross-workspace read/update/delete protection, OAuth state and Page-choice isolation, private delivery statistics, contact/tag/folder/settings/revision/operations/CSV/readiness/catalog/library-metadata isolation, malformed input handling, deep links, password hashing, and logout. Also verified: password login, protected APIs, draft persistence, activation guard, CSRF, webhook verification, missing-configuration redirect, statistics, and logout.

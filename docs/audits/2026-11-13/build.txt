@@ -1,0 +1,56 @@
+
+> manychat-clone@0.1.0 build
+> next build
+
+▲ Next.js 16.4.5 (Turbopack)
+- Environments: .env.local
+✓ Running next.config.ts took 197ms
+- Experiments (use with caution):
+  · optimizePackageImports
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 2.3s
+  Running TypeScript ...
+  Finished TypeScript in 7.8s ...
+  Collecting page data using 7 workers ...
+  Generating static pages using 7 workers (0/20) ...
+  Generating static pages using 7 workers (5/20) 
+  Generating static pages using 7 workers (10/20) 
+  Generating static pages using 7 workers (15/20) 
+✓ Generating static pages using 7 workers (20/20) in 529ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /_not-found
+├ ƒ /[[...path]]
+├ ƒ /account
+├ ƒ /account/new
+├ ƒ /api/account/channels
+├ ƒ /api/activity
+├ ƒ /api/automations
+├ ƒ /api/channels
+├ ƒ /api/contacts
+├ ƒ /api/folders
+├ ƒ /api/meta/callback
+├ ƒ /api/meta/connect
+├ ƒ /api/meta/pages
+├ ƒ /api/meta/webhook
+├ ƒ /api/operations
+├ ƒ /api/readiness
+├ ƒ /api/session
+├ ƒ /api/settings
+├ ƒ /api/stats
+├ ƒ /api/tags
+├ ƒ /api/templates
+├ ƒ /api/workspaces
+├ ƒ /onboarding
+├ ƒ /sign-in/[[...sign-in]]
+├ ƒ /sign-in/tasks
+├ ƒ /sign-up/[[...sign-up]]
+└ ƒ /sso-callback
+
+
+ƒ Proxy (Middleware)
+
+ƒ  (Dynamic)  server-rendered on demand
+

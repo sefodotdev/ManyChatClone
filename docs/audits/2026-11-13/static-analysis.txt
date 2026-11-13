@@ -1,0 +1,47 @@
+EXPORTS_WITH_DECLARATION_ONLY [
+  {
+    "file": "components/connection-dialog.tsx",
+    "line": 91,
+    "name": "ConnectionDialog"
+  },
+  {
+    "file": "components/connection-dialog.tsx",
+    "line": 110,
+    "name": "SetupDialog"
+  },
+  {
+    "file": "components/shared.tsx",
+    "line": 14,
+    "name": "Brand"
+  },
+  {
+    "file": "components/workspace-page.tsx",
+    "line": 8,
+    "name": "dynamic"
+  },
+  {
+    "file": "lib/auth.ts",
+    "line": 27,
+    "name": "workspaceId"
+  },
+  {
+    "file": "lib/comment-graph.ts",
+    "line": 9,
+    "name": "commentNodeIds"
+  },
+  {
+    "file": "proxy.ts",
+    "line": 9,
+    "name": "proxy"
+  },
+  {
+    "file": "proxy.ts",
+    "line": 30,
+    "name": "config"
+  }
+]
+MODULES_WITH_NO_STATIC_IMPORTS [
+  "components/connection-dialog.tsx",
+  "lib/migrations.ts"
+]
+CSS_CLASSES_WITH_NO_LITERAL_REFERENCE ["woff2","dark","meta-button","studio-mark","topbar-actions","edition-label","folder-row","nav-caption","step-kicker","channels-grid","channel-card","channel-card-body","channel-card-title","connection-record","onboarding-panel","page-options","page-option","radio-dot","editor-layout","builder-steps","builder-step","step-number","builder-note","trigger-control","step-footer","preview-title","modal-note","connectingto","node-kind-icon","node-state-dot","node-variant-count","inspector-kind","auth-brand-symbol","onboarding-choice","automation-card","builder-view-toolbar","action-label","message-button-editor","node-output-list","preview-answer","message-button-settings","initial-content-limit","quick-reply-hint","publish-suffix"]

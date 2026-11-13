@@ -1,0 +1,616 @@
+{
+  "rules": 1494,
+  "hardcodedColorDeclarations": 575,
+  "repeatedSelectorContexts": [
+    {
+      "selector": " :root",
+      "lines": [
+        662,
+        5089
+      ]
+    },
+    {
+      "selector": " .module-layout",
+      "lines": [
+        1168,
+        5202
+      ]
+    },
+    {
+      "selector": " .module-nav",
+      "lines": [
+        1173,
+        5206
+      ]
+    },
+    {
+      "selector": " .module-nav h2",
+      "lines": [
+        1181,
+        5211
+      ]
+    },
+    {
+      "selector": " .module-nav .selected",
+      "lines": [
+        1198,
+        5225
+      ]
+    },
+    {
+      "selector": " .panel",
+      "lines": [
+        1241,
+        5253
+      ]
+    },
+    {
+      "selector": " .login-page",
+      "lines": [
+        2290,
+        5256
+      ]
+    },
+    {
+      "selector": " .login-story",
+      "lines": [
+        2296,
+        5259
+      ]
+    },
+    {
+      "selector": "@media (max-width: 760px) .sidebar.mobile-open",
+      "lines": [
+        2503,
+        3604
+      ]
+    },
+    {
+      "selector": "@media (max-width: 760px) .module-layout",
+      "lines": [
+        2535,
+        5838
+      ]
+    },
+    {
+      "selector": "@media (max-width: 760px) .module-nav",
+      "lines": [
+        2539,
+        5841
+      ]
+    },
+    {
+      "selector": "@media (max-width: 760px) .module-nav > a,\n  .module-nav > button",
+      "lines": [
+        2550,
+        5847
+      ]
+    },
+    {
+      "selector": " .flow-workspace",
+      "lines": [
+        2824,
+        4868
+      ]
+    },
+    {
+      "selector": " .flow-workspace .react-flow__edge-path",
+      "lines": [
+        2842,
+        3633
+      ]
+    },
+    {
+      "selector": " .automation-node",
+      "lines": [
+        2868,
+        4876
+      ]
+    },
+    {
+      "selector": " .automation-node:hover",
+      "lines": [
+        2879,
+        4877
+      ]
+    },
+    {
+      "selector": " .automation-node.is-selected",
+      "lines": [
+        2883,
+        4878
+      ]
+    },
+    {
+      "selector": " .automation-node.is-disconnected",
+      "lines": [
+        2887,
+        4879
+      ]
+    },
+    {
+      "selector": " .node-type",
+      "lines": [
+        2932,
+        3611
+      ]
+    },
+    {
+      "selector": " .node-detail",
+      "lines": [
+        2994,
+        3597
+      ]
+    },
+    {
+      "selector": " .node-message",
+      "lines": [
+        3000,
+        3594
+      ]
+    },
+    {
+      "selector": " .node-footer",
+      "lines": [
+        3011,
+        3627
+      ]
+    },
+    {
+      "selector": " .node-inspector .field-label",
+      "lines": [
+        3286,
+        3583
+      ]
+    },
+    {
+      "selector": " .node-inspector input[type=\"checkbox\"]",
+      "lines": [
+        3306,
+        3591
+      ]
+    },
+    {
+      "selector": " .node-inspector .field-hint",
+      "lines": [
+        3312,
+        3630
+      ]
+    },
+    {
+      "selector": " .inspector-footer",
+      "lines": [
+        3367,
+        4340
+      ]
+    },
+    {
+      "selector": "@media (max-width: 1200px) .node-editor .editor-header",
+      "lines": [
+        3441,
+        4388
+      ]
+    },
+    {
+      "selector": "@media (max-width: 1200px) .node-editor .editor-header-actions",
+      "lines": [
+        3444,
+        4392
+      ]
+    },
+    {
+      "selector": "@media (max-width: 650px) .node-builder-layout.has-inspector .add-step-menu > .button",
+      "lines": [
+        3546,
+        3549
+      ]
+    },
+    {
+      "selector": " .auth-page",
+      "lines": [
+        3637,
+        5172
+      ]
+    },
+    {
+      "selector": " .auth-story-panel",
+      "lines": [
+        3644,
+        5185
+      ]
+    },
+    {
+      "selector": " .auth-main",
+      "lines": [
+        3702,
+        5175
+      ]
+    },
+    {
+      "selector": " .auth-create-link",
+      "lines": [
+        3722,
+        5181
+      ]
+    },
+    {
+      "selector": " .workspace-onboarding",
+      "lines": [
+        3983,
+        5265
+      ]
+    },
+    {
+      "selector": " .workspace-onboarding > section",
+      "lines": [
+        3994,
+        5269
+      ]
+    },
+    {
+      "selector": "@media (max-width: 760px) .auth-main",
+      "lines": [
+        4187,
+        5821
+      ]
+    },
+    {
+      "selector": " .node-editor.compact-editor .editor-header",
+      "lines": [
+        4776,
+        5275
+      ]
+    },
+    {
+      "selector": "@media (min-width: 761px) and (max-width: 1020px) .compact-editor .editor-header .status",
+      "lines": [
+        4825,
+        4858
+      ]
+    },
+    {
+      "selector": " .preview-content-block",
+      "lines": [
+        4998,
+        5072
+      ]
+    },
+    {
+      "selector": " .preview-outgoing-row",
+      "lines": [
+        5009,
+        5073
+      ]
+    },
+    {
+      "selector": " .preview-typing",
+      "lines": [
+        5021,
+        5075
+      ]
+    }
+  ],
+  "candidateRules": [
+    {
+      "line": 1028,
+      "end": 1036,
+      "selector": ".studio-mark"
+    },
+    {
+      "line": 1215,
+      "end": 1219,
+      "selector": ".folder-row"
+    },
+    {
+      "line": 1220,
+      "end": 1223,
+      "selector": ".folder-row > a"
+    },
+    {
+      "line": 1732,
+      "end": 1736,
+      "selector": ".channels-grid"
+    },
+    {
+      "line": 1737,
+      "end": 1742,
+      "selector": ".channel-card"
+    },
+    {
+      "line": 1743,
+      "end": 1745,
+      "selector": ".channel-card-body"
+    },
+    {
+      "line": 1746,
+      "end": 1751,
+      "selector": ".channel-card-title"
+    },
+    {
+      "line": 1752,
+      "end": 1754,
+      "selector": ".channel-card-title h2"
+    },
+    {
+      "line": 1755,
+      "end": 1759,
+      "selector": ".channel-card-body > p"
+    },
+    {
+      "line": 1760,
+      "end": 1763,
+      "selector": ".connection-record"
+    },
+    {
+      "line": 1764,
+      "end": 1766,
+      "selector": ".connection-record:last-of-type"
+    },
+    {
+      "line": 1796,
+      "end": 1802,
+      "selector": ".onboarding-panel"
+    },
+    {
+      "line": 1831,
+      "end": 1836,
+      "selector": ".page-options"
+    },
+    {
+      "line": 1837,
+      "end": 1845,
+      "selector": ".page-option"
+    },
+    {
+      "line": 1850,
+      "end": 1852,
+      "selector": ".page-option > span:nth-child(2)"
+    },
+    {
+      "line": 1853,
+      "end": 1856,
+      "selector": ".page-option small"
+    },
+    {
+      "line": 1857,
+      "end": 1862,
+      "selector": ".radio-dot"
+    },
+    {
+      "line": 1919,
+      "end": 1923,
+      "selector": ".editor-layout"
+    },
+    {
+      "line": 1924,
+      "end": 1928,
+      "selector": ".builder-steps"
+    },
+    {
+      "line": 1929,
+      "end": 1933,
+      "selector": ".builder-steps .nav-caption"
+    },
+    {
+      "line": 1934,
+      "end": 1944,
+      "selector": ".builder-step"
+    },
+    {
+      "line": 1945,
+      "end": 1948,
+      "selector": ".builder-step > strong"
+    },
+    {
+      "line": 1953,
+      "end": 1963,
+      "selector": ".step-number"
+    },
+    {
+      "line": 1969,
+      "end": 1975,
+      "selector": ".builder-note"
+    },
+    {
+      "line": 1976,
+      "end": 1980,
+      "selector": ".builder-note h3"
+    },
+    {
+      "line": 1981,
+      "end": 1986,
+      "selector": ".trigger-control"
+    },
+    {
+      "line": 1987,
+      "end": 1991,
+      "selector": ".trigger-control label"
+    },
+    {
+      "line": 1992,
+      "end": 1997,
+      "selector": ".trigger-control small"
+    },
+    {
+      "line": 2027,
+      "end": 2034,
+      "selector": ".step-footer"
+    },
+    {
+      "line": 2041,
+      "end": 2047,
+      "selector": ".preview-title"
+    },
+    {
+      "line": 2239,
+      "end": 2246,
+      "selector": ".modal-note"
+    },
+    {
+      "line": 2395,
+      "end": 2397,
+      "selector": ".editor-layout"
+    },
+    {
+      "line": 2403,
+      "end": 2405,
+      "selector": ".editor-layout"
+    },
+    {
+      "line": 2409,
+      "end": 2411,
+      "selector": ".builder-steps"
+    },
+    {
+      "line": 2418,
+      "end": 2420,
+      "selector": ".channels-grid"
+    },
+    {
+      "line": 2429,
+      "end": 2431,
+      "selector": ".editor-layout"
+    },
+    {
+      "line": 2432,
+      "end": 2440,
+      "selector": ".builder-steps"
+    },
+    {
+      "line": 2441,
+      "end": 2445,
+      "selector": ".builder-steps .nav-caption,\n  .builder-note,\n  .trigger-control"
+    },
+    {
+      "line": 2446,
+      "end": 2450,
+      "selector": ".builder-step"
+    },
+    {
+      "line": 2451,
+      "end": 2453,
+      "selector": ".builder-step > svg"
+    },
+    {
+      "line": 2558,
+      "end": 2560,
+      "selector": ".folder-row"
+    },
+    {
+      "line": 2597,
+      "end": 2600,
+      "selector": ".editor-layout"
+    },
+    {
+      "line": 2601,
+      "end": 2605,
+      "selector": ".builder-steps"
+    },
+    {
+      "line": 2606,
+      "end": 2610,
+      "selector": ".builder-step"
+    },
+    {
+      "line": 2622,
+      "end": 2625,
+      "selector": ".preview-title"
+    },
+    {
+      "line": 2659,
+      "end": 2661,
+      "selector": ".channel-card-body"
+    },
+    {
+      "line": 2710,
+      "end": 2712,
+      "selector": ".preview-title"
+    },
+    {
+      "line": 2948,
+      "end": 2957,
+      "selector": ".node-kind-icon"
+    },
+    {
+      "line": 3031,
+      "end": 3033,
+      "selector": ".node-variant-count"
+    },
+    {
+      "line": 3275,
+      "end": 3279,
+      "selector": ".inspector-kind"
+    },
+    {
+      "line": 3661,
+      "end": 3666,
+      "selector": ".auth-brand-symbol"
+    },
+    {
+      "line": 4016,
+      "end": 4023,
+      "selector": ".onboarding-choice"
+    },
+    {
+      "line": 4024,
+      "end": 4030,
+      "selector": ".onboarding-choice > button"
+    },
+    {
+      "line": 4231,
+      "end": 4233,
+      "selector": ".onboarding-choice > button"
+    },
+    {
+      "line": 4266,
+      "end": 4271,
+      "selector": ".automation-card"
+    },
+    {
+      "line": 4276,
+      "end": 4278,
+      "selector": ".automation-card p"
+    },
+    {
+      "line": 4579,
+      "end": 4579,
+      "selector": ".message-button-editor"
+    },
+    {
+      "line": 4580,
+      "end": 4580,
+      "selector": ".message-button-editor input"
+    },
+    {
+      "line": 4596,
+      "end": 4596,
+      "selector": ".node-output-list"
+    },
+    {
+      "line": 4611,
+      "end": 4611,
+      "selector": ".preview-answer"
+    },
+    {
+      "line": 4612,
+      "end": 4612,
+      "selector": ".preview-answer input"
+    },
+    {
+      "line": 4694,
+      "end": 4694,
+      "selector": ".message-button-settings"
+    },
+    {
+      "line": 4710,
+      "end": 4710,
+      "selector": ".initial-content-limit"
+    },
+    {
+      "line": 4714,
+      "end": 4714,
+      "selector": ".quick-reply-hint"
+    }
+  ],
+  "candidateRuleLines": 304
+}

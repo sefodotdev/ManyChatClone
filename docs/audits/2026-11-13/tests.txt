@@ -1,0 +1,79 @@
+
+> manychat-clone@0.1.0 test
+> tsx --test tests/*.test.ts && vitest run
+
+✔ keyword matches whole words, phrases and Unicode, without matching substrings (16.61735ms)
+✔ any-comment rules honor platform, post, and enabled status (0.513449ms)
+✔ validates keyword requirements, unsafe links and complete DM length (43.341578ms)
+✔ preserves parent IDs while matching top-level comments by default (2.684373ms)
+✔ encrypts tokens with authenticated encryption and rejects tampering (5.401149ms)
+✔ validates webhook signatures against the raw body (1.674754ms)
+✔ exclusions win over inclusions and any-comment matching, including normalized Unicode (5.895095ms)
+✔ message variable validation rejects unsupported fields and expanded overflow (5.486906ms)
+✔ contact CSV export quotes cells and neutralizes spreadsheet formulas (19.854096ms)
+✔ graph schema rejects invalid connections, duplicate targets and unsafe positions (17.647347ms)
+✔ an empty draft node renders an add-content placeholder (15.229585ms)
+✔ canvas content retains full message text and stable ports across supported blocks (18.248594ms)
+✔ undo and redo preserve operational state and publication while restoring document edges and positions (45.407877ms)
+✔ workspace calendar boundaries honor daylight saving and invalid dates (70.903741ms)
+✔ draft comparisons ignore API field ordering (0.479415ms)
+✔ Clerk is the default and missing keys do not enable password access (9.097668ms)
+✔ login return links accept product routes and reject external or API destinations (6.373389ms)
+✔ authentication errors show actionable messages without debug details (0.998468ms)
+✔ API detail codes take precedence over the Core 3 error envelope (0.428844ms)
+✔ channel setup distinguishes a local callback address from missing credentials (27.429034ms)
+✔ empty message drafts save while publication and evaluation require content (33.477248ms)
+✔ button payloads have independent outputs and use immutable session references (4.4384ms)
+✔ publishing rejects dangling outputs, unreachable messages, cycles and invalid initial blocks (1.071867ms)
+✔ Instagram initial private replies retain buttons and quick replies in one comment-addressed DM (2.205191ms)
+✔ comment flows keep private replies distinct from window messages, including legacy nodes (2.877575ms)
+✔ Instagram initial image replies are supported while collection and multi-message content remain blocked (0.781429ms)
+✔ variables render verified names, collected values and explicit fallbacks (1.80226ms)
+✔ collection validates input without treating a comment or button click as consent (1.534147ms)
+✔ new messages preserve the graph and connect a specific button (2.798933ms)
+✔ dynamic content refuses internal endpoints, redirects by contract and executable branches (20.143263ms)
+✔ variable chips preserve serialized values and leave unknown or unfinished text untouched (1.466225ms)
+✔ variable text limits never split a recognized placeholder (1.184648ms)
+✔ duplicating a message gives nested content fresh IDs and preserves outgoing branches without adding an incoming edge (3.15399ms)
+✔ message copies refresh gallery and quick-reply identities and remap every output (2.406441ms)
+✔ reordering buttons preserves identities and outgoing branches (1.304899ms)
+✔ quick replies reject button templates and media as their final block (3.890939ms)
+✔ duplicating content regenerates nested identities and preserves branch targets (2.416936ms)
+✔ node outputs keep independent buttons, subscription and Next Step branches (47.588426ms)
+✔ creating a node at a connector drop preserves existing branches and clamps its position (0.832574ms)
+✔ Meta discovery reconciles granted Pages omitted from the accounts edge (113.223218ms)
+✔ grant inspection failures preserve available Pages with an explicit warning (6.648553ms)
+✔ token inspection parameters are redacted from provider errors (0.719204ms)
+✔ account pictures never expose access tokens or unsafe image URLs (0.956454ms)
+(node:2115505) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ offline exporter snapshots consistently, preserves IDs and ciphertext, and refuses overwrite (608.85279ms)
+(node:2115657) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ versioned migration preserves existing records, snapshots live content once and is repeatable (26.826986ms)
+✔ migration errors roll back schema and data together (4.506789ms)
+✔ public tunnel configuration requires a single HTTPS hostname and a valid local port (4.369683ms)
+✔ assigned tunnel URL is read explicitly so an unavailable requested name cannot silently replace the canonical address (0.836222ms)
+✔ tunnel relay accepts idle sockets without opening the app connection and preserves request safety boundaries (69.05193ms)
+✔ a workspace account supplies the platform and Page for new and recovered drafts (4.848712ms)
+✔ development sends require both live mode and a development-only opt-in (0.851913ms)
+ℹ tests 51
+ℹ suites 0
+ℹ pass 51
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8404.683663
+
+ RUN  v5.1.0 /home/seif/dev/AppsClone/ManyChatClone
+
+
+ Test Files  3 passed (3)
+      Tests  80 passed (80)
+   Start at  16:22:59
+   Duration  13.20s (import 56%, environment 25%, tests 19%, transform 1%)
+
+    Isolate  3 workers spawned · ~1.22s startup each (spawn + environment, per file)
+             at least ~2.43s faster with isolate: false — reuses workers across files instead of one per file
+

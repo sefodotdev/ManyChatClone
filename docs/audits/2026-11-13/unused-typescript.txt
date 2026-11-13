@@ -1,0 +1,10 @@
+client-tests/profile-menu.test.tsx(2,8): error TS6133: 'React' is declared but its value is never read.
+components/editor.tsx(16,1): error TS6133: 'PlatformIcon' is declared but its value is never read.
+components/flow-canvas.tsx(24,29): error TS6196: 'CommentNodeId' is declared but never used.
+components/flow-canvas.tsx(37,1): error TS6133: 'PlatformIcon' is declared but its value is never read.
+components/library.tsx(19,3): error TS6133: 'automations' is declared but its value is never read.
+convex-tests/backend.test.ts(8,1): error TS6133: 'MetaError' is declared but its value is never read.
+convex/automations.ts(5,29): error TS6133: 'now' is declared but its value is never read.
+convex/writes.ts(10,27): error TS6196: 'Channel' is declared but never used.
+lib/passwords.ts(2,3): error TS6133: 'randomBytes' is declared but its value is never read.
+tests/automation.test.ts(41,7): error TS6133: 'channel' is declared but its value is never read.

@@ -1,0 +1,5 @@
+
+> manychat-clone@0.1.0 test:ui
+> node scripts/ui-smoke.mjs
+
+UI smoke passed: default node canvas, drag/layout persistence, add/remove response nodes, keyboard edge deletion, handle reconnection, publication validation, live/draft separation, preview isolation, recovery/history, contacts/settings, responsive fit and keyboard dialogs, catalog installation, full-history URL filtering and evidence-based review resolution.
