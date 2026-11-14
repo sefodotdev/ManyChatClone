@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { Platform } from "@/lib/types";
@@ -148,7 +148,25 @@ export default function FacebookConnection({
   );
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshPending = useRef(false);
+  const loading = catalogQuery.isLoading || refreshing;
   const feedback = error || catalogQuery.error?.message || q.get("error");
+
+  async function refreshList() {
+    if (refreshPending.current || busy || catalogQuery.isLoading) return;
+    refreshPending.current = true;
+    setRefreshing(true);
+    setError("");
+    try {
+      await catalogQuery.refresh();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      refreshPending.current = false;
+      setRefreshing(false);
+    }
+  }
 
   async function connect(page: AccountChannel) {
     if (busy) return;
@@ -165,7 +183,7 @@ export default function FacebookConnection({
           method: "POST",
           body: JSON.stringify({ assetId: page.assetId }),
         });
-      else throw new Error("Refresh Meta access to connect this account.");
+      else throw new Error("Update Meta permissions to connect this account.");
       window.location.assign("/");
     } catch (err) {
       setError((err as Error).message);
@@ -177,12 +195,12 @@ export default function FacebookConnection({
     <main className="facebook-connect">
       <FacebookConnectionIntro reconnect={!!reconnect} platform={platform} />
       <section
-        className={`facebook-connect-main${catalogQuery.isLoading ? " is-loading" : ""}`}
+        className={`facebook-connect-main${loading ? " is-loading" : ""}`}
         aria-labelledby="facebook-pages-heading"
       >
         <div className="facebook-connect-heading">
           <h2 id="facebook-pages-heading">
-            {catalogQuery.isLoading
+            {loading
               ? `Finding your ${label}…`
               : reconnect
                 ? `Reconnect your ${instagram ? "Instagram account" : "Facebook Page"}.`
@@ -212,9 +230,9 @@ export default function FacebookConnection({
           role="region"
           aria-label={label}
           tabIndex={0}
-          aria-busy={catalogQuery.isLoading || !!busy}
+          aria-busy={loading || !!busy}
         >
-          {catalogQuery.isLoading ? (
+          {loading ? (
             <FacebookPageSkeleton label={label} />
           ) : pages.length > 0 ? (
             <ul>
@@ -273,7 +291,7 @@ export default function FacebookConnection({
                         id={`page-help-${page.accountId}`}
                       >
                         {configured
-                          ? "Refresh Meta access and grant permission to manage this account."
+                          ? "Update Meta permissions to manage this account."
                           : "Meta connection is being configured."}
                       </span>
                     )}
@@ -316,10 +334,12 @@ export default function FacebookConnection({
             <div className="facebook-connect-help-body">
               <p>
                 {instagram
-                  ? "Use the Facebook profile that manages the linked Page. Select the Page and Instagram account, and allow the requested permissions when refreshing Meta access."
-                  : "Make sure you’re logged into the Facebook account that manages your Page. Refresh Facebook access, select the missing Page and allow the requested permissions."}
+                  ? "Use the Facebook profile that manages the linked Page. Update Meta permissions, select the Page and Instagram account, and allow the requested access."
+                  : "Make sure you’re logged into the Facebook account that manages your Page. Update Meta permissions, select the missing Page and allow the requested access."}
               </p>
-              {configured && <a href={authorization}>Refresh Meta access</a>}
+              {configured && (
+                <a href={authorization}>Update Meta permissions</a>
+              )}
             </div>
           </details>
           {!instagram && (
@@ -331,15 +351,13 @@ export default function FacebookConnection({
               Create new Page
             </a>
           )}
-          {configured ? (
-            <a href={authorization}>
-              {instagram ? "Refresh account list" : "Refresh Page list"}
-            </a>
-          ) : (
-            <button disabled>
-              {instagram ? "Refresh account list" : "Refresh Page list"}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={refreshList}
+            disabled={loading || !!busy}
+          >
+            {instagram ? "Refresh account list" : "Refresh Page list"}
+          </button>
         </footer>
       </section>
     </main>

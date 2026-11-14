@@ -6,6 +6,7 @@ import type { AccountCatalog } from "../lib/account-types";
 let query = "platform=instagram";
 const mocks = vi.hoisted(() => ({
   api: vi.fn(),
+  refresh: vi.fn(),
   catalog: vi.fn<
     () => {
       data?: AccountCatalog;
@@ -34,7 +35,10 @@ vi.mock("next/link", () => ({
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: null }) }));
 vi.mock("../components/data-cache", () => ({
   useApi: () => mocks.api,
-  useCachedQuery: mocks.catalog,
+  useCachedQuery: () => ({
+    ...mocks.catalog(),
+    refresh: mocks.refresh,
+  }),
 }));
 vi.mock("../components/profile-menu", () => ({ default: () => null }));
 vi.mock("../components/app-header", () => ({
@@ -54,6 +58,7 @@ beforeEach(() => {
     data: { items: [], workspaces: [], active: null },
   });
   mocks.api.mockReset();
+  mocks.refresh.mockReset();
   query = "platform=instagram";
   host = document.createElement("div");
   document.body.append(host);
@@ -117,7 +122,7 @@ it("keeps Facebook onboarding specific to Pages", async () => {
     "I can’t see the Page I want",
   );
 });
-it("shows the Page loading skeleton only during the initial catalog request", async () => {
+it("shows the Page loading skeleton during the initial catalog request", async () => {
   query = "platform=facebook";
   mocks.catalog.mockReturnValue({ isLoading: true });
   await render();
@@ -187,9 +192,69 @@ it("lists Business Suite Instagram accounts and connects only the selected autho
   expect(host.querySelector('[role="alert"]')?.textContent).toBe(
     "Selection test",
   );
-  expect(host.querySelector("footer > a")?.getAttribute("href")).toContain(
-    "platform=instagram&method=facebook",
+  expect(
+    host.querySelector(".facebook-connect-help-body a")?.getAttribute("href"),
+  ).toContain("platform=instagram&method=facebook");
+  expect(host.querySelector("footer > button")?.textContent).toBe(
+    "Refresh account list",
   );
+});
+it.each(["platform=facebook", "platform=instagram&method=facebook"])(
+  "refreshes the authorized catalog in place with the skeleton while pending: %s",
+  async (selection) => {
+    query = selection;
+    mocks.catalog.mockReturnValue({
+      data: { items: [facebookPage], workspaces: [], active: null },
+    });
+    let complete!: () => void;
+    mocks.refresh.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          complete = resolve;
+        }),
+    );
+    await render();
+    const refresh = host.querySelector<HTMLButtonElement>("footer > button")!;
+    expect(refresh.getAttribute("href")).toBeNull();
+    await act(async () => {
+      refresh.click();
+      refresh.click();
+    });
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(
+      host.querySelectorAll(".facebook-connect-skeleton-row"),
+    ).toHaveLength(3);
+    expect(host.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(refresh.disabled).toBe(true);
+    expect(mocks.api).not.toHaveBeenCalled();
+    await act(async () => complete());
+    expect(host.querySelector(".facebook-connect-skeleton")).toBeNull();
+    expect(refresh.disabled).toBe(false);
+  },
+);
+it("keeps the last Page list and allows another refresh after a failure", async () => {
+  query = "platform=facebook";
+  mocks.catalog.mockReturnValue({
+    data: { items: [facebookPage], workspaces: [], active: null },
+  });
+  mocks.refresh.mockRejectedValueOnce(
+    new Error("The list could not be refreshed."),
+  );
+  await render();
+  const refresh = host.querySelector<HTMLButtonElement>("footer > button")!;
+  await act(async () => refresh.click());
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+    "The list could not be refreshed.",
+  );
+  expect(host.querySelector(".facebook-connect-page-name")?.textContent).toBe(
+    facebookPage.name,
+  );
+  expect(host.querySelector(".facebook-connect-skeleton")).toBeNull();
+  expect(refresh.disabled).toBe(false);
+  mocks.refresh.mockResolvedValue(undefined);
+  await act(async () => refresh.click());
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(mocks.refresh).toHaveBeenCalledTimes(2);
 });
 it("connects the authorized Page asset and keeps provider failures visible", async () => {
   query = "platform=facebook";

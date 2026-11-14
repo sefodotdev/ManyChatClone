@@ -420,6 +420,54 @@ try {
       });
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
+  const beforeRefresh = page.url();
+  const refreshedCatalog = await (
+    await page.request.get(`${origin}/api/account/channels`)
+  ).json();
+  refreshedCatalog.items.find((item) => item.platform === "facebook").name =
+    "Refreshed Facebook Page";
+  let releaseRefresh;
+  const refreshPending = new Promise((resolve) => {
+    releaseRefresh = resolve;
+  });
+  await page.route("**/api/account/channels", async (route) => {
+    await refreshPending;
+    await route.fulfill({ json: refreshedCatalog });
+  });
+  await page
+    .getByRole("button", { name: "Refresh Page list", exact: true })
+    .click();
+  await expect(page.locator(".facebook-connect-skeleton-row")).toHaveCount(3);
+  assert.equal(
+    page.url(),
+    beforeRefresh,
+    "Refreshing does not navigate to Meta",
+  );
+  releaseRefresh();
+  await expect(
+    page.getByText("Refreshed Facebook Page", { exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".facebook-connect-skeleton")).toHaveCount(0);
+  assert.equal(page.url(), beforeRefresh);
+  await page.unroute("**/api/account/channels");
+  await page.route("**/api/account/channels", (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: "Page list refresh is temporarily unavailable." },
+    }),
+  );
+  await page
+    .getByRole("button", { name: "Refresh Page list", exact: true })
+    .click();
+  await expect(
+    page.locator(".facebook-connect-main").getByRole("alert"),
+  ).toHaveText("Page list refresh is temporarily unavailable.");
+  await expect(
+    page.getByText("Refreshed Facebook Page", { exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".facebook-connect-skeleton")).toHaveCount(0);
+  assert.equal(page.url(), beforeRefresh);
+  await page.unroute("**/api/account/channels");
   // Render the actual streamed fallback markup as an isolated CSS fixture to
   // verify its animation independently of the disposable backend's response time.
   await page.evaluate((html) => {

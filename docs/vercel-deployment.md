@@ -671,9 +671,9 @@ reference's split layout: gray introduction panel, Messenger artwork, Page
 avatars and names, individual actions, and help/create/refresh links. The desktop
 Page list scrolls inside its panel; mobile uses a stacked layout. Page actions
 retain the existing authorized asset, workspace-switch and scoped reconnect
-flows. Missing Page guidance opens inline, and refreshing returns through
-Facebook authorization to discover newly granted Pages. No cross-account admin
-lookup or access-request workflow was introduced.
+flows. Missing Page guidance opens inline. List refresh reloads the authenticated
+catalog in place, while explicit access changes use Facebook authorization. No
+cross-account admin lookup or access-request workflow was introduced.
 
 The account layout streams an animated three-row skeleton while its existing
 server catalog fetch is pending. The same skeleton handles an initial client
@@ -692,3 +692,28 @@ Frontend deployment `dpl_AZsGWEfFotPvWZopoya9cw1yRGWQ` is **READY** on
 confirmed the new Facebook styles, animation and reduced-motion rules, plus
 unauthorized protection on account, workspace and automation APIs. Convex and
 delivery configuration were unchanged; verification sent no real messages.
+
+### In-place Page and account list refresh — 14 November 2026
+
+“Refresh Page list” and the Meta Business Suite Instagram picker’s “Refresh
+account list” now reload the authenticated account catalog on the current screen.
+The button bypasses the browser cache and shows the existing three-row animated
+skeleton until the request settles. Duplicate clicks are ignored; a failed
+request restores the last list with an inline error and permits another attempt.
+Automatic background revalidation continues to retain the visible cached list.
+Initial connection, targeted reconnect and the separate “Update Meta permissions”
+help action retain their existing authorization flows.
+
+Validation passed 81 Node tests, 167 Vitest tests, typecheck, production build,
+isolated API smoke and the full Clerk integration smoke. The browser check holds
+the catalog response to verify the skeleton, then verifies changed list data,
+an unchanged URL, and retention of the list after a failed refresh. An initial
+Clerk attempt encountered a provider fetch error before reaching the picker;
+the completed rerun passed the complete sign-in and workspace flow.
+
+Frontend deployment `dpl_G5KKZMJiyxC3ezETbXZUvWrbtYSR` is **READY** at
+<https://manychat-clone-lilac.vercel.app> (deployment:
+`manychat-clone-bf0fk9nsr-seif-khaleds-projects-3ddbd0bd.vercel.app`). Hosted checks
+confirmed the updated picker client bundle and protected account, workspace and
+automation APIs. No Convex functions, environment settings or delivery behavior
+were changed by this update.
