@@ -618,26 +618,46 @@ export const freezeDynamic = internalMutation({
   },
 });
 
-// Called only after raw webhook signature verification, and only for a person
-// already bound to a delivered conversation in this account.
+// Called only for a fresh incoming interaction after raw signature verification.
+// That interaction permits profile lookup even before the first automation or
+// conversation exists. Comments alone never enter this path.
 export const profileContext = internalQuery({
-  args: { platform: v.string(), accountId: v.string(), senderId: v.string() },
+  args: {
+    platform: v.string(),
+    accountId: v.string(),
+    senderId: v.string(),
+    eventId: v.string(),
+  },
   handler: async (ctx, a) => {
     const s = new Store(ctx),
       channel = await s.get("channels", `${a.platform}:${a.accountId}`);
     if (!channel || channel.data.enabled === false) return null;
-    const sessions = await s.indexed("message_sessions", "by_recipient", {
-      channelId: channel.id,
-      recipientId: a.senderId,
+    if (
+      await s.get("events", `message:${a.platform}:${a.accountId}:${a.eventId}`)
+    )
+      return null;
+    const scoped = {
+      workspace: channel.workspace,
+      platform: a.platform,
+      account_id: a.accountId,
+    };
+    const mapped = await s.indexed("contacts", "by_messaging", {
+      ...scoped,
+      messaging_id: a.senderId,
     });
-    const session = sessions
-      .filter((r) => r.expires > Date.now())
-      .sort((a, b) => b.updated - a.updated)[0];
-    if (!session) return null;
-    const fields = session.data.variables;
+    const people = mapped.length
+      ? mapped
+      : await s.indexed("contacts", "by_person", {
+          ...scoped,
+          author_id: a.senderId,
+        });
+    const fields = people[0]?.fields || {};
     if (
       fields.full_name &&
-      (process.env.META_USER_LOCALE_ENABLED !== "true" || fields.locale)
+      fields.first_name &&
+      (a.platform !== "facebook" ||
+        process.env.META_USER_LOCALE_ENABLED !== "true" ||
+        fields.locale)
     )
       return null;
     return { token: channel.token };

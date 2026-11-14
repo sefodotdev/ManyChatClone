@@ -36,6 +36,19 @@ export async function enqueueNode(
   initial = false,
 ) {
   let d = session.data;
+  const contact = d.contactId
+    ? await s.get("contacts", d.contactId, session.workspace)
+    : null;
+  if (contact)
+    d = {
+      ...d,
+      variables: {
+        ...d.variables,
+        ...contact.fields,
+        contact_id: contact.id,
+        subscription_status: contact.subscription,
+      },
+    };
   s.eventChain = d.eventChain || [];
   const count = (d.executedSteps || 0) + 1;
   if (count > 100) {
@@ -552,25 +565,30 @@ export async function ingestInteraction(
     current.data.triggerEnabled === false
   )
     return;
+  const contact = d.contactId
+    ? await s.get("contacts", d.contactId, c.workspace)
+    : null;
+  // Refresh before any early return or retry rendering, not just a successful
+  // branch. Contact edits and newly fetched profiles must survive in the session.
+  d.variables = {
+    ...d.variables,
+    ...contact?.fields,
+    ...e.variables,
+    ...(contact
+      ? {
+          contact_id: contact.id,
+          subscription_status: contact.subscription,
+          subscribed: contact.fields?.subscribed || "",
+        }
+      : {}),
+    ...(e.text ? { last_text_input: e.text } : {}),
+  };
   const node = messageNodes(d.flow).find((n) => n.id === d.currentNodeId);
   if (!node) {
     if (
       d.flow.steps?.some((step: AutomationStep) => step.id === d.currentNodeId)
     ) {
-      const contact = d.contactId
-        ? await s.get("contacts", d.contactId, c.workspace)
-        : null;
-      const variables = {
-        ...d.variables,
-        ...e.variables,
-        ...(contact
-          ? {
-              subscription_status: contact.subscription,
-              subscribed: contact.fields?.subscribed || "",
-            }
-          : {}),
-        ...(e.text ? { last_text_input: e.text } : {}),
-      };
+      const variables = d.variables;
       await s.patch(session, {
         data: {
           ...d,
@@ -687,20 +705,9 @@ export async function ingestInteraction(
     target = branchTarget(d.flow, node.id, "next");
     if (!target) return;
   } else return;
-  const contact = d.contactId
-    ? await s.get("contacts", d.contactId, c.workspace)
-    : null;
   const variables = {
     ...d.variables,
-    ...e.variables,
-    ...(contact
-      ? {
-          subscription_status: contact.subscription,
-          subscribed: contact.fields?.subscribed || "",
-        }
-      : {}),
     ...captured,
-    last_text_input: e.text,
   };
   if (contact)
     await s.patch(contact, {

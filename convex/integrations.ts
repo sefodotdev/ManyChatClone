@@ -249,12 +249,20 @@ export const execute = action({
           events: events.slice(offset, offset + 50),
         });
       for (const event of messages) {
-        if (!/^\d+$/u.test(event.senderId) || event.optinStatus) continue;
+        if (
+          !/^\d+$/u.test(event.senderId) ||
+          event.optinStatus ||
+          event.opensWindow === false ||
+          Date.now() - event.timestamp > 24 * 3600000 ||
+          event.timestamp > Date.now() + 300000
+        )
+          continue;
         try {
           const context = await ctx.runQuery(internal.delivery.profileContext, {
             platform: event.platform,
             accountId: event.accountId,
             senderId: event.senderId,
+            eventId: event.id,
           });
           if (!context) continue;
           const fields =
