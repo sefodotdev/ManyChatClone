@@ -5,6 +5,7 @@ import type {
 import { ConvexError } from "convex/values";
 import type { QueryCtx, MutationCtx } from "./_generated/server";
 import type { DataModel, Doc, TableNames } from "./_generated/dataModel";
+import { emitContactChange } from "./trigger_runtime";
 
 // Flexible JSON payloads preserve the application's stable public IDs and historical
 // revisions. Indexed ownership fields are validated separately by the schema.
@@ -17,6 +18,9 @@ export const now = () => new Date().toISOString();
 export const uuid = () => crypto.randomUUID();
 
 export class Store {
+  eventChain: string[] = [];
+  eventOrigin?: string;
+  suppressContactEvents = false;
   private reader: QueryCtx["db"];
   constructor(public ctx: QueryCtx | MutationCtx) {
     this.reader = ctx.db;
@@ -122,6 +126,7 @@ export class Store {
         clean(value) as WithOptionalSystemFields<Doc<T>>,
       );
     else await this.writer().insert(table, clean(value));
+    await emitContactChange(this, table, old, value);
   }
   async insert<T extends TableNames>(
     table: T,
@@ -129,12 +134,38 @@ export class Store {
   ) {
     if (await this.get(table, value.id)) fail("Record already exists.", 409);
     await this.writer().insert(table, clean(value));
+    await emitContactChange(this, table, null, value);
   }
   async patch(row: Row, value: Row) {
+    const before = await this.reader.get(row._id);
     await this.writer().patch(row._id, clean(value));
+    const table =
+      row.author_id !== undefined && row.account_id !== undefined
+        ? "contacts"
+        : row.tag_id !== undefined && row.contact_id !== undefined
+          ? "contact_tags"
+          : row.sequence_id !== undefined && row.contact_id !== undefined
+            ? "sequence_memberships"
+            : "";
+    if (before && table)
+      await emitContactChange(this, table, before, {
+        ...before,
+        ...clean(value),
+      });
   }
   async remove(row: Row | null) {
-    if (row) await this.writer().delete(row._id);
+    if (row) {
+      await this.writer().delete(row._id);
+      const table =
+        row.author_id !== undefined && row.account_id !== undefined
+          ? "contacts"
+          : row.tag_id !== undefined && row.contact_id !== undefined
+            ? "contact_tags"
+            : row.sequence_id !== undefined && row.contact_id !== undefined
+              ? "sequence_memberships"
+              : "";
+      if (table) await emitContactChange(this, table, row, null);
+    }
   }
   async audit(workspace: string, action: string, resource: string) {
     await this.insert("audit", {

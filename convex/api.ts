@@ -210,6 +210,9 @@ export const integrationUpdate = internalMutation({
         ...r.data,
         health: b.health,
         healthMessage: b.healthMessage,
+        // A successful identity read cannot repair a revoked messaging grant.
+        reauthorizationRequired:
+          b.reauthorizationRequired || r.data.reauthorizationRequired || false,
         checkedAt: now(),
       };
       await s.patch(r, { data });

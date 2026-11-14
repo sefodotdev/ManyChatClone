@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { Automation } from "./types";
+import { triggerIssue } from "./triggers";
+import { stepOutputs, stepsIssue } from "./automation-steps";
 import {
   contentIssue,
   messageNodes,
@@ -65,8 +67,12 @@ export const commentGraphSchema = z
   });
 export type CommentGraph = z.infer<typeof commentGraphSchema>;
 export function commentGraphIssue(a: Partial<Automation>): string | null {
+  const entryIssue = triggerIssue(a);
+  if (entryIssue) return entryIssue;
   const content = contentIssue(a);
   if (content) return content;
+  const stepIssue = stepsIssue(a);
+  if (stepIssue) return stepIssue;
   if (!a.graph)
     return a.messageNodes &&
       (a.messageNodes.length > 1 ||
@@ -76,7 +82,7 @@ export function commentGraphIssue(a: Partial<Automation>): string | null {
       ? "Connect every message before publishing."
       : null;
   const edges = a.graph.edges,
-    nodes = messageNodes(a);
+    nodes = [...messageNodes(a), ...(a.steps || [])];
   const targets = new Set(
     edges.filter((e) => e.source === "comment-trigger").map((e) => e.target),
   );
@@ -103,10 +109,14 @@ export function commentGraphIssue(a: Partial<Automation>): string | null {
     )
       return "Remove connections to missing or initial messages.";
     const handle = edge.sourceHandle;
-    if (!nodeOutputs(source).some((output) => output.id === handle))
+    if (
+      !("type" in source ? stepOutputs(source) : nodeOutputs(source)).some(
+        (output) => output.id === handle,
+      )
+    )
       return "Connect a message from a valid button or next-step output.";
   }
-  for (const node of nodes)
+  for (const node of messageNodes(a))
     for (const button of nodeButtons(node).filter((b) => b.action === "node")) {
       if (
         !edges.some((e) => e.source === node.id && e.sourceHandle === button.id)

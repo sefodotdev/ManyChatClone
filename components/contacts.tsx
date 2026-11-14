@@ -13,6 +13,10 @@ import { Icon } from "./icons";
 import Modal from "./modal";
 import { LIVE_REFRESH_MS } from "@/lib/client-cache";
 import { messageVariables } from "@/lib/message-variables";
+import {
+  ContactEventControls,
+  SequenceManager,
+} from "./contact-event-controls";
 type Tag = { id: string; name: string; usage: number };
 export default function Contacts({
   id,
@@ -37,6 +41,9 @@ export default function Contacts({
       automationId: string;
       revisionId: string;
       created: string;
+      outcome?: string;
+      reason?: string;
+      triggerType?: string;
     }[];
   }>(id ? `/api/contacts?id=${encodeURIComponent(id)}` : null, LIVE_REFRESH_MS);
   const data = listQuery.data,
@@ -45,6 +52,7 @@ export default function Contacts({
     detail = detailQuery.data?.contact ?? null,
     loading = !data && listQuery.isLoading;
   const [actionError, setError] = useState(""),
+    [sequencesOpen, setSequencesOpen] = useState(false),
     [tagOpen, setTagOpen] = useState(false),
     [tagName, setTagName] = useState(""),
     [busy, setBusy] = useState(false);
@@ -113,11 +121,17 @@ export default function Contacts({
           <div>
             <h1>Contacts</h1>
             <p>
-              People identified in matching comments. Subscription permission
-              remains unknown.
+              People who interact with this account. Manage their fields, tags,
+              sequences and automation history.
             </p>
           </div>
           <div className="row-actions">
+            <button
+              className="button secondary"
+              onClick={() => setSequencesOpen(true)}
+            >
+              Manage sequences
+            </button>
             <a
               href="/api/contacts?format=csv"
               className="button secondary"
@@ -304,6 +318,7 @@ export default function Contacts({
               </Fragment>
             ))}
           </dl>
+          <ContactEventControls contact={detail} />
           <h3>Tags</h3>
           <div className="tag-controls">
             {tags.map((t) => (
@@ -338,6 +353,13 @@ export default function Contacts({
                 <Icon name="automation" size={16} />
                 <span>
                   View automation <small>{date(r.created)}</small>
+                  {r.triggerType && (
+                    <small>
+                      {r.triggerType.replaceAll("-", " ")} ·{" "}
+                      {r.outcome || "started"}
+                    </small>
+                  )}
+                  {r.reason && <small>{r.reason}</small>}
                 </span>
                 <Icon name="external" size={15} />
               </Link>
@@ -396,6 +418,9 @@ export default function Contacts({
             </div>
           </form>
         </Modal>
+      )}
+      {sequencesOpen && (
+        <SequenceManager onClose={() => setSequencesOpen(false)} />
       )}
     </div>
   );

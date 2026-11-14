@@ -6,10 +6,12 @@ export default function InlineNodeName({
   value,
   disabled,
   onChange,
+  kind = "message",
 }: {
   value: string;
   disabled: boolean;
   onChange: (name: string) => void;
+  kind?: "message" | "step" | "trigger";
 }) {
   const [editing, setEditing] = useState(false),
     [draft, setDraft] = useState(value);
@@ -33,7 +35,13 @@ export default function InlineNodeName({
         <input
           ref={input}
           className="inline-node-name-input"
-          aria-label="Message name"
+          aria-label={
+            kind === "step"
+              ? "Step name"
+              : kind === "trigger"
+                ? "Trigger name"
+                : "Message name"
+          }
           value={draft}
           maxLength={80}
           disabled={disabled}
@@ -58,8 +66,8 @@ export default function InlineNodeName({
             <button
               type="button"
               className="icon-button rename-node-button"
-              aria-label="Rename message"
-              title="Rename message"
+              aria-label={`Rename ${kind}`}
+              title={`Rename ${kind}`}
               onClick={() => {
                 cancelled.current = false;
                 setDraft(value);

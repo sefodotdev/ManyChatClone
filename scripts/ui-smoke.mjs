@@ -7,6 +7,8 @@ import { createServer } from "node:net";
 import { testBackend } from "./test-backend.mjs";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
+import { verifyControlSteps } from "./control-steps-check.mjs";
+import { verifyReconnectBanner } from "./reconnect-banner-check.mjs";
 const portServer = createServer();
 await new Promise((resolve) => portServer.listen(0, "127.0.0.1", resolve));
 const port = portServer.address().port;
@@ -142,6 +144,7 @@ try {
     .fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Welcome My" })).toBeVisible();
+  await verifyReconnectBanner({ page, backend, channel, origin });
   await expect(page.locator("body")).toHaveCSS("font-family", /InterVariable/);
   await page
     .getByRole("button", { name: "Collapse navigation", exact: true })
@@ -284,6 +287,19 @@ try {
   await expect(
     page.getByRole("combobox", { name: "Channel", exact: true }),
   ).toHaveCount(0);
+  await expect(
+    canvas.getByText("A Trigger is an event that starts your Automation.", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await page
+    .locator(".trigger-overview")
+    .getByRole("button", { name: "+ New Trigger", exact: true })
+    .click();
+  await page
+    .getByRole("dialog", { name: "New Trigger", exact: true })
+    .getByRole("button", { name: /User comments on your Post or Reel/ })
+    .click();
   await expect(canvas.getByText(/UI fixture account/)).toBeVisible();
   await page.getByRole("textbox", { name: /Excluded keywords/ }).fill("STOP");
   await page.getByRole("textbox", { name: /Excluded keywords/ }).press("Enter");
@@ -465,16 +481,33 @@ try {
     .getByRole("textbox", { name: "Automation name", exact: true })
     .hover();
   await expect(privateDelete).toHaveCount(0);
-  const reentryPoint = await connectionPoint(privateEdge, 0.65);
+  // Re-enter near the target: the earlier fork position can belong to the
+  // public response's wider hit area, so it does not test this edge's re-entry.
+  const reentryPoint = await connectionPoint(privateEdge, 0.9);
+  assert.equal(
+    await page.evaluate(
+      ({ x, y }) =>
+        document
+          .elementFromPoint(x, y)
+          ?.closest(".react-flow__edge")
+          ?.getAttribute("data-id"),
+      reentryPoint,
+    ),
+    "comment-trigger:private-reply",
+  );
+  await page.mouse.move(reentryPoint.x, reentryPoint.y + 80);
+  await expect(page.locator(".connection-delete-toolbar")).toHaveCount(0);
   await page.mouse.move(reentryPoint.x, reentryPoint.y);
-  await expect.poll(async () => {
-    const bounds = await floatingDelete.boundingBox();
-    if (!bounds) return Infinity;
-    return Math.max(
-      Math.abs(bounds.x + bounds.width / 2 - reentryPoint.x),
-      Math.abs(bounds.y + bounds.height + 24 - reentryPoint.y),
-    );
-  }).toBeLessThanOrEqual(2);
+  await expect
+    .poll(async () => {
+      const bounds = await floatingDelete.boundingBox();
+      if (!bounds) return Infinity;
+      return Math.max(
+        Math.abs(bounds.x + bounds.width / 2 - reentryPoint.x),
+        Math.abs(bounds.y + bounds.height + 24 - reentryPoint.y),
+      );
+    })
+    .toBeLessThanOrEqual(2);
   if (process.env.UI_ARTIFACT_DIR)
     await page.screenshot({
       path: join(process.env.UI_ARTIFACT_DIR, "connection-delete-desktop.png"),
@@ -703,6 +736,11 @@ try {
   );
 
   await toolbarAction("View published");
+  await expect(page.locator(".trigger-overview")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Remove comment trigger", exact: true }),
+  ).toBeDisabled();
+  await page.locator(".trigger-configured-main").click();
   await expect(
     page.getByRole("heading", { name: "Published revision", exact: true }),
   ).toBeVisible();
@@ -1108,7 +1146,7 @@ try {
     page.getByRole("combobox", { name: "Connected account", exact: true }),
   ).toHaveCount(0);
   await expect(page.locator(".automation-node.trigger")).toContainText(
-    "Facebook workspace fixture",
+    "Click to add a Trigger.",
   );
   await page
     .getByRole("textbox", { name: "Automation name", exact: true })
@@ -1948,6 +1986,18 @@ try {
     exact: true,
   });
   await expect(nextPicker).toBeVisible();
+  for (const name of [
+    "Messenger",
+    "AI Step",
+    "Actions",
+    "Condition",
+    "Randomizer",
+    "Smart Delay",
+    "Start Automation",
+  ])
+    await expect(
+      nextPicker.getByRole("button", { name, exact: true }),
+    ).toBeVisible();
   await nextPicker.getByRole("button", { name: "Cancel", exact: true }).click();
   assert.deepEqual(
     (await backend.rows("automations")).find((row) => row.data.id === themeId)
@@ -1968,6 +2018,7 @@ try {
       ),
     });
   await endDot.click();
+  await nextPicker.locator("summary").click();
   await nextPicker
     .getByRole("combobox", { name: "Connect existing message", exact: true })
     .click();
@@ -2960,6 +3011,13 @@ try {
     "Interactive previews never create runtime records",
   );
   await page.keyboard.press("Escape");
+  await verifyControlSteps({
+    page,
+    backend,
+    origin,
+    theme,
+    workspace: themeSource.workspace,
+  });
   assert.deepEqual(pageErrors, [], "Browser runtime errors");
   await context.close();
   console.log(

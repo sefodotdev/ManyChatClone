@@ -1,4 +1,5 @@
 import { messageNodeSchema, contentIssue } from "./message-content";
+import { automationStepSchema } from "./automation-steps";
 import {
   nameVariables,
   renderVariables,
@@ -8,11 +9,13 @@ import {
 import { commentGraphSchema } from "./comment-graph";
 import { z } from "zod";
 import type { Automation, Platform } from "./types";
+import { entryTriggerSchema, entryTriggers, triggerContains } from "./triggers";
 export const automationSchema = z
   .object({
     id: z.string().uuid().optional(),
     graph: commentGraphSchema.optional(),
     messageNodes: z.array(messageNodeSchema).max(50).optional(),
+    steps: z.array(automationStepSchema).max(50).optional(),
     name: z.string().trim().min(1).max(100),
     platform: z.enum(["instagram", "facebook"]),
     channelId: z.string().max(100).default(""),
@@ -29,6 +32,8 @@ export const automationSchema = z
       .default([]),
     firstLevelOnly: z.boolean().default(true),
     triggerEnabled: z.boolean().default(true),
+    commentTriggerConfigured: z.boolean().optional(),
+    entryTriggers: z.array(entryTriggerSchema).max(20).optional(),
     replyVariants: z
       .array(z.string().trim().min(1).max(1000))
       .max(10)
@@ -62,11 +67,34 @@ export const automationSchema = z
       "Keep the complete DM, including its link, under 1,000 characters.",
     path: ["dm"],
   })
-  .refine((a) => a.trigger !== "keywords" || a.keywords.length > 0, {
-    message: "Add at least one keyword.",
-    path: ["keywords"],
-  })
+  .refine(
+    (a) =>
+      !entryTriggers(a as Partial<Automation>).some(
+        (t) => t.enabled && t.type.endsWith("-comment"),
+      ) ||
+      a.trigger !== "keywords" ||
+      a.keywords.length > 0,
+    {
+      message: "Add at least one keyword.",
+      path: ["keywords"],
+    },
+  )
   .superRefine((a, ctx) => {
+    const ids = [
+      ...(a.messageNodes || []).map((n) => n.id),
+      ...(a.steps || []).map((n) => n.id),
+    ];
+    if (
+      new Set(ids).size !== ids.length ||
+      (a.steps || []).some((n) =>
+        ["comment-trigger", "public-response", "private-reply"].includes(n.id),
+      )
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["steps"],
+        message: "Use unique step IDs.",
+      });
     const messages = [a.dm, a.publicReply, ...a.replyVariants];
     if (messages.some((text) => unknownVariables(text).length))
       ctx.addIssue({
@@ -103,6 +131,7 @@ export const automationSchema = z
       });
   });
 export type CommentEvent = {
+  isLive?: boolean;
   id: string;
   accountId: string;
   platform: Platform;
@@ -117,17 +146,19 @@ export type CommentEvent = {
   timestamp: number;
 };
 export function containsKeyword(text: string, keyword: string) {
-  const needle = keyword
-    .normalize("NFKC")
-    .toLocaleLowerCase()
-    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(
-    `(?<![\\p{L}\\p{N}_])${needle}(?![\\p{L}\\p{N}_])`,
-    "u",
-  ).test(text.normalize("NFKC").toLocaleLowerCase());
+  return triggerContains(text, keyword);
 }
 export function matchReason(a: Automation, event: CommentEvent): string | null {
   if (a.deletedAt || a.status !== "active") return "Automation is not live.";
+  if (
+    !entryTriggers(a).some(
+      (t) =>
+        t.enabled &&
+        t.type ===
+          (event.isLive ? "instagram-live" : `${event.platform}-comment`),
+    )
+  )
+    return "No matching comment trigger is configured.";
   if (a.triggerEnabled === false) return "Comment trigger is disabled.";
   if (a.platform !== event.platform) return "Comment is on another platform.";
   if (a.postId && a.postId !== event.postId)
@@ -180,14 +211,15 @@ export function extractComments(payload: unknown): CommentEvent[] {
         { id?: string; username?: string; name?: string } | undefined;
       if (
         p.object === "instagram" &&
-        change.field === "comments" &&
-        typeof v.id === "string" &&
+        ["comments", "live_comments"].includes(change.field) &&
+        typeof (v.id || v.comment_id) === "string" &&
         typeof v.text === "string"
       ) {
         const media = v.media as { id?: string } | undefined;
 
         events.push({
-          id: v.id,
+          id: String(v.id || v.comment_id),
+          ...(change.field === "live_comments" ? { isLive: true } : {}),
           parentId: typeof v.parent_id === "string" ? v.parent_id : undefined,
           accountId: entry.id,
           platform: "instagram",
@@ -195,7 +227,11 @@ export function extractComments(payload: unknown): CommentEvent[] {
           text: v.text,
           username: from?.username || "Instagram user",
           authorId: from?.id || "",
-          timestamp: entry.time ? entry.time * 1000 : Date.now(),
+          timestamp: entry.time
+            ? entry.time > 1000000000000
+              ? entry.time
+              : entry.time * 1000
+            : Date.now(),
         });
       }
       if (

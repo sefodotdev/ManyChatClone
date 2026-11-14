@@ -20,6 +20,16 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Learned AI preferences
 
+- Use connection-focused Instagram onboarding with the reference split layout, no account table, search, count, or separate Connect row; connect the freshly authenticated account directly. Retain the Facebook Page picker and verify supported provider options. <!-- ai-preference: AP-20261114-140000 -->
+
+- Support separate Facebook and Instagram connection choices, including direct Instagram authorization without requiring a linked Facebook Page; retain the Facebook flow and verify provider details rather than inferring them from a screenshot. <!-- ai-preference: AP-20261114-130000 -->
+
+- Scope reconnect notices, actions, dismissal and completion to the current workspace Page. Do not show an account-wide banner or remaining-workspace count; reconnecting one workspace clears its notice without acknowledging others. <!-- ai-preference: AP-20261114-033120 -->
+
+- Match trigger-specific reference settings with editable mint headers: QR size, logo, background removal, colors, preview, download and activation; Ads setup guidance; referral URL copy, custom Ref and payload field. Keep Facebook Shop as a trigger without a separate edit page. <!-- ai-preference: AP-20261114-120000 -->
+
+- Match the Randomizer and Smart Delay reference colors, icons, and corresponding settings; retain distinct Randomizer branch colors across canvas ports and settings. <!-- ai-preference: AP-20261113-120000 -->
+
 - Apply the Automation visual language across shared headers, navigation, and common page surfaces, preserving page-specific actions and specialized editor controls. <!-- ai-preference: AP-20261111-171241 -->
 
 - Toggle shared dropdowns open and closed on repeated trigger clicks or taps; prevent immediate reopening and preserve selection, keyboard interaction, and outside dismissal. <!-- ai-preference: AP-20261111-152529 -->

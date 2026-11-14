@@ -42,8 +42,25 @@ import {
   addMessage,
   removeMessage,
   duplicateMessage,
+  addStep,
 } from "@/lib/message-editing";
 import ConversationPreview from "./conversation-preview";
+import StepSettings from "./step-settings";
+import TriggerPicker from "./trigger-picker";
+import TriggerOverview from "./trigger-overview";
+import TriggerSettings from "./trigger-settings";
+import { triggerChoice, triggerName } from "@/lib/trigger-catalog";
+import {
+  entryTriggers,
+  commentEntry,
+  hasWindowEntry,
+  hasCommentEntry,
+  newEntryTrigger,
+  triggerSummary,
+  type EntryTrigger,
+  type TriggerType,
+} from "@/lib/triggers";
+import { stepSummary } from "@/lib/automation-steps";
 export const newAutomation = commentDraft;
 export default function Editor({
   initial,
@@ -120,6 +137,9 @@ export default function Editor({
   ) => dispatch({ type: "replace", value });
   const [builderView, setBuilderView] = useState<"flow" | "basic">("flow"),
     [step, setStep] = useState(0),
+    [triggerEditing, setTriggerEditing] = useState(false),
+    [selectedTriggerId, setSelectedTriggerId] = useState("comment"),
+    [triggerPickerOpen, setTriggerPickerOpen] = useState(false),
     [inspectorOpen, setInspectorOpen] = useState(true),
     [inspectorRequested, setInspectorRequested] = useState(false),
     [previewOpen, setPreviewOpen] = useState(false),
@@ -189,9 +209,17 @@ export default function Editor({
     };
   }, [previewOpen]);
   const inspectorVisible = inspectorOpen && (!mobile || inspectorRequested);
+  const selectedTrigger =
+    entryTriggers(published ? form.published || form : form).find(
+      (t) => t.id === selectedTriggerId,
+    ) || entryTriggers(published ? form.published || form : form)[0];
   const inspectorMessage =
     step >= 2
       ? messageNodes(published ? form.published || form : form)[step - 2]
+      : undefined;
+  const inspectorStep =
+    step >= 100
+      ? (published ? form.published || form : form).steps?.[step - 100]
       : undefined;
   const dirty =
     documentDirty ||
@@ -291,6 +319,47 @@ export default function Editor({
     setResult(null);
     setError("");
   }, []);
+  function updateEntries(triggers: EntryTrigger[]) {
+    const next = { ...form, entryTriggers: triggers };
+    const privateMode = hasCommentEntry(next) || !hasWindowEntry(next);
+    update({
+      entryTriggers: triggers,
+      commentTriggerConfigured: hasCommentEntry(next),
+      ...(form.messageNodes
+        ? {
+            messageNodes: form.messageNodes.map((node) =>
+              node.id === "private-reply"
+                ? {
+                    ...node,
+                    sendMode: privateMode
+                      ? ("private_reply" as const)
+                      : ("within_window" as const),
+                    name: ["Initial private reply", "First message"].includes(
+                      node.name,
+                    )
+                      ? privateMode
+                        ? "Initial private reply"
+                        : "First message"
+                      : node.name,
+                  }
+                : node,
+            ),
+          }
+        : {}),
+    });
+  }
+  function chooseTrigger(type: TriggerType) {
+    const triggers = entryTriggers(form),
+      existing = triggers.find((trigger) => trigger.type === type);
+    const trigger = existing || {
+      ...newEntryTrigger(type),
+      ...(type === "facebook-qr" ? { enabled: false } : {}),
+    };
+    if (!existing) updateEntries([...triggers, trigger]);
+    setSelectedTriggerId(trigger.id);
+    setTriggerPickerOpen(false);
+    setTriggerEditing(type !== "facebook-shop");
+  }
   const travel = useCallback(
     (type: "undo" | "redo") => {
       if (saving || published) return;
@@ -332,6 +401,7 @@ export default function Editor({
   const selectNode = useCallback((selected: number) => {
     setPreviewOpen(false);
     setStep(selected);
+    setTriggerEditing(false);
     setInspectorRequested(true);
     setInspectorOpen(true);
   }, []);
@@ -842,13 +912,11 @@ export default function Editor({
               onClick={() => selectNode(0)}
             >
               <Icon name="automation" />
-              <strong>Comment trigger</strong>
+              <strong>When...</strong>
               <span>
-                {(published ? form.published || form : form).trigger === "any"
-                  ? "Any comment"
-                  : (published ? form.published || form : form).keywords?.join(
-                      ", ",
-                    )}
+                {entryTriggers(published ? form.published || form : form).length
+                  ? `${entryTriggers(published ? form.published || form : form).length} configured trigger(s)`
+                  : "Add a trigger"}
               </span>
             </button>
             <h2>Independent responses</h2>
@@ -889,6 +957,19 @@ export default function Editor({
                   <span>{nodeSummary(n)}</span>
                 </button>
               ))}
+            {(published ? form.published || form : form).steps?.map(
+              (node, i) => (
+                <button
+                  key={node.id}
+                  className={`basic-step ${step === 100 + i ? "selected" : ""}`}
+                  onClick={() => selectNode(100 + i)}
+                >
+                  <Icon name="flow" />
+                  <strong>{node.name}</strong>
+                  <span>{stepSummary(node)}</span>
+                </button>
+              ),
+            )}
             <p className="field-hint">
               Public and private responses start independently from a matching
               comment. Layout and connections are shared with Flow builder.
@@ -907,7 +988,18 @@ export default function Editor({
             readOnly={published || saving}
             onSelect={selectNode}
             onDeselect={deselectNode}
+            onNewTrigger={() => {
+              selectNode(0);
+              setTriggerPickerOpen(true);
+            }}
             onGraphChange={changeGraph}
+            onAddStep={(type, source, handle, position) => {
+              const added = addStep(form, type, source, handle, position);
+              if (added) {
+                update(added.patch);
+                selectNode(added.step);
+              }
+            }}
             onAddMessage={(source, handle, position) => {
               const { patch, step } = addMessage(
                 form,
@@ -984,9 +1076,65 @@ export default function Editor({
         {inspectorVisible && !previewOpen && (
           <NodeInspector fullScreen={mobile} onClose={deselectNode}>
             <div
-              className={`inspector-topbar ${inspectorMessage ? "message-inspector-header" : ""}`}
+              className={`inspector-topbar ${step === 0 ? "trigger-inspector-header" : ""} ${inspectorMessage ? "message-inspector-header" : ""} ${inspectorStep && ["randomizer", "smart_delay"].includes(inspectorStep.type) ? `control-step-header control-${inspectorStep.type}` : ""}`}
             >
-              {inspectorMessage ? (
+              {step === 0 && triggerEditing && selectedTrigger ? (
+                <>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label="All triggers"
+                    onClick={() => setTriggerEditing(false)}
+                  >
+                    <Icon name="back" size={20} />
+                  </button>
+                  <InlineNodeName
+                    key={selectedTrigger.id}
+                    kind="trigger"
+                    value={triggerName(selectedTrigger)}
+                    disabled={published || saving}
+                    onChange={(name) =>
+                      updateEntries(
+                        entryTriggers(form).map((trigger) =>
+                          trigger.id === selectedTrigger.id
+                            ? { ...trigger, name }
+                            : trigger,
+                        ),
+                      )
+                    }
+                  />
+                </>
+              ) : inspectorStep ? (
+                <>
+                  {["randomizer", "smart_delay"].includes(
+                    inspectorStep.type,
+                  ) && (
+                    <span className="inspector-control-icon">
+                      <Icon
+                        name={
+                          inspectorStep.type === "randomizer"
+                            ? "randomizer"
+                            : "clock"
+                        }
+                        size={23}
+                      />
+                    </span>
+                  )}
+                  <InlineNodeName
+                    key={inspectorStep.id}
+                    kind="step"
+                    value={inspectorStep.name}
+                    disabled={published || saving}
+                    onChange={(name) =>
+                      update({
+                        steps: form.steps?.map((s) =>
+                          s.id === inspectorStep.id ? { ...s, name } : s,
+                        ),
+                      })
+                    }
+                  />
+                </>
+              ) : inspectorMessage ? (
                 <InlineNodeName
                   key={inspectorMessage.id}
                   value={inspectorMessage.name}
@@ -1007,7 +1155,7 @@ export default function Editor({
                     name={step === 0 ? "automation" : "comment"}
                     size={18}
                   />
-                  {["Comment trigger", "Public response"][step]}
+                  {["When...", "Public response"][step]}
                 </span>
               )}
               <button
@@ -1018,7 +1166,37 @@ export default function Editor({
                 <Icon name="close" size={17} />
               </button>
             </div>
-            {published ? (
+            {step === 0 && !triggerEditing ? (
+              <div className="builder-form trigger-inspector-body">
+                <TriggerOverview
+                  a={published ? form.published || form : form}
+                  disabled={controlsLocked}
+                  onAdd={() => setTriggerPickerOpen(true)}
+                  onToggle={(id) =>
+                    updateEntries(
+                      entryTriggers(form).map((trigger) =>
+                        trigger.id === id
+                          ? { ...trigger, enabled: !trigger.enabled }
+                          : trigger,
+                      ),
+                    )
+                  }
+                  onEdit={(trigger) => {
+                    setSelectedTriggerId(trigger.id);
+                    setTriggerEditing(true);
+                  }}
+                  onRemove={(id) =>
+                    updateEntries(
+                      entryTriggers(form).filter(
+                        (trigger) => trigger.id !== id,
+                      ),
+                    )
+                  }
+                  onSelect={selectNode}
+                  onGraphChange={changeGraph}
+                />
+              </div>
+            ) : published ? (
               <div className="published-panel">
                 <h2>Published revision</h2>
                 <p>
@@ -1030,26 +1208,65 @@ export default function Editor({
                   Revision: {form.publishedRevisionId}
                 </p>
               </div>
+            ) : step === 0 &&
+              selectedTrigger &&
+              !commentEntry(selectedTrigger.type) ? (
+              <section className="builder-form trigger-detail-body">
+                <fieldset disabled={saving} className="editor-fields">
+                  <TriggerSettings
+                    trigger={selectedTrigger}
+                    channel={channel}
+                    onChange={(next) =>
+                      updateEntries(
+                        entryTriggers(form).map((trigger) =>
+                          trigger.id === next.id ? next : trigger,
+                        ),
+                      )
+                    }
+                  />
+                </fieldset>
+              </section>
             ) : (
               <section className="builder-form">
                 {step < 2 ? (
                   <div className="step-heading">
-                    <h1>{["Comment trigger", "Public response"][step]}</h1>
+                    <h1>{["When...", "Public response"][step]}</h1>
                     <p>
                       {step === 0
                         ? "Choose posts and matching rules for this workspace's account."
                         : "An optional response under the matching comment."}
                     </p>
                   </div>
+                ) : inspectorStep ? (
+                  ["randomizer", "smart_delay"].includes(
+                    inspectorStep.type,
+                  ) ? null : (
+                    <p className="field-hint">{stepSummary(inspectorStep)}</p>
+                  )
                 ) : (
                   <p className="message-delivery-mode">
                     Send{" "}
                     <span>
-                      {inspectorMessage?.id === "private-reply"
-                        ? "as Private Reply"
-                        : "within 24 hour window"}
+                      {inspectorMessage?.sendMode === "within_window"
+                        ? "within 24 hour window"
+                        : inspectorMessage?.id === "private-reply"
+                          ? "as Private Reply"
+                          : "within 24 hour window"}
                     </span>
                   </p>
+                )}
+                {step === 0 && selectedTrigger && (
+                  <TriggerSettings
+                    trigger={selectedTrigger}
+                    channel={channel}
+                    onChange={(next) =>
+                      updateEntries(
+                        entryTriggers(form).map((trigger) =>
+                          trigger.id === next.id ? next : trigger,
+                        ),
+                      )
+                    }
+                  />
                 )}
                 {step === 0 && form.id && (
                   <label className="check-field live-trigger-toggle">
@@ -1466,7 +1683,16 @@ export default function Editor({
                       </div>
                     </>
                   )}
-                  {step >= 2 && (
+                  {inspectorStep && (
+                    <StepSettings
+                      step={inspectorStep}
+                      a={form}
+                      onChange={update}
+                      onSelect={selectNode}
+                      timezone={timezone}
+                    />
+                  )}
+                  {step >= 2 && step < 100 && (
                     <MessageComposer
                       disabled={saving}
                       a={form}
@@ -1481,6 +1707,22 @@ export default function Editor({
               </section>
             )}
             <div className="inspector-footer">
+              {step === 0 && triggerEditing && !published && (
+                <button
+                  type="button"
+                  className="button primary full"
+                  disabled={writeBusy || (!dirty && !autosaveError)}
+                  onClick={() => void save("save")}
+                >
+                  {writeBusy
+                    ? "Saving…"
+                    : autosaveError
+                      ? "Retry save"
+                      : dirty
+                        ? "Save"
+                        : "✓ Saved"}
+                </button>
+              )}
               <button
                 className="button primary full"
                 onClick={() => setInspectorOpen(false)}
@@ -1495,6 +1737,14 @@ export default function Editor({
               </small>
             </div>
           </NodeInspector>
+        )}
+        {triggerPickerOpen && !controlsLocked && (
+          <TriggerPicker
+            platform={platform}
+            configured={entryTriggers(form).map((trigger) => trigger.type)}
+            onClose={() => setTriggerPickerOpen(false)}
+            onChoose={chooseTrigger}
+          />
         )}
         {previewOpen && (
           <aside
@@ -1591,6 +1841,7 @@ export default function Editor({
                   comment,
                 ])}
                 a={previewDocument}
+                timezone={timezone}
                 firstName={testName}
                 comment={comment}
                 channel={previewChannel}
@@ -1974,6 +2225,14 @@ function Definition({ a }: { a: Partial<Automation> }) {
       <dd>
         {a.platform} / {a.channelId || "None"}
       </dd>
+      <dt>Triggers</dt>
+      <dd>
+        {entryTriggers(a).map((trigger) => (
+          <p key={trigger.id}>
+            {triggerChoice(trigger.type).category}: {triggerSummary(a, trigger)}
+          </p>
+        ))}
+      </dd>
       <dt>Post scope</dt>
       <dd>{a.postId || "All posts"}</dd>
       <dt>Included words</dt>
@@ -1994,6 +2253,12 @@ function Definition({ a }: { a: Partial<Automation> }) {
             )
           : "Off"}
       </dd>
+      {a.steps?.map((node) => (
+        <Fragment key={node.id}>
+          <dt>{node.name}</dt>
+          <dd>{stepSummary(node)}</dd>
+        </Fragment>
+      ))}
       {messageNodes(a).map((n) => (
         <Fragment key={n.id}>
           <dt>{n.name}</dt>

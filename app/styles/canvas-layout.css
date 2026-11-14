@@ -410,6 +410,7 @@
   margin: 0 5px;
 }
 .flow-warning {
+  pointer-events: none;
   position: absolute;
   bottom: 78px;
   left: 22px;

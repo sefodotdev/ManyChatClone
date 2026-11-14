@@ -10,9 +10,22 @@ import {
   nodeButtons,
   nodeSummary,
   type ContentBlock,
+  type MessageNode,
 } from "../lib/message-content";
+import {
+  chooseBranch,
+  conditionMatches,
+  type AutomationStep,
+} from "../lib/automation-steps";
+import type { Automation } from "../lib/types";
+import { scheduledDelay, validTimezone } from "../lib/step-scheduling";
 import { nameVariables, renderVariables } from "../lib/message-variables";
 import type { MessagingEvent } from "../lib/messaging-events";
+import {
+  messagingContact,
+  routeMessaging,
+  bindMessagingRecipient,
+} from "./trigger_runtime";
 
 export async function enqueueNode(
   s: Store,
@@ -22,9 +35,42 @@ export async function enqueueNode(
   eventKey: string,
   initial = false,
 ) {
-  const d = session.data,
-    flow = d.flow;
-  const node = messageNodes(flow).find((n) => n.id === nodeId);
+  let d = session.data;
+  s.eventChain = d.eventChain || [];
+  const count = (d.executedSteps || 0) + 1;
+  if (count > 100) {
+    await s.patch(session, {
+      data: {
+        ...d,
+        ready: false,
+        waiting: null,
+        stepError: "Conversation stopped after 100 steps.",
+      },
+    });
+    return;
+  }
+  d = { ...d, executedSteps: count };
+  session = { ...session, data: d };
+  const flow = d.flow;
+  const step: AutomationStep | undefined = flow.steps?.find(
+    (n: AutomationStep) => n.id === nodeId,
+  );
+  if (step && step.type !== "ai") {
+    await executeStep(s, ctx, session, step, eventKey);
+    return;
+  }
+  const node: MessageNode | undefined =
+    step?.type === "ai"
+      ? {
+          id: step.id,
+          name: step.name,
+          sendMode: "within_window",
+          quickReplies: [],
+          blocks: [
+            { id: "ai-reply", type: "text", text: "AI reply", buttons: [] },
+          ],
+        }
+      : messageNodes(flow).find((n) => n.id === nodeId);
   if (!node) return;
   const sendMode = messageSendMode(node);
   if ((sendMode === "private_reply") !== initial)
@@ -68,6 +114,12 @@ export async function enqueueNode(
         action: "dm",
         sendMode,
         nodeId,
+        ...(step?.type === "ai"
+          ? {
+              aiPrompt: step.prompt,
+              aiInput: d.variables.last_text_input || "",
+            }
+          : {}),
         ...(block.type === "dynamic"
           ? {
               dynamicUrl: block.url,
@@ -118,6 +170,226 @@ export async function enqueueNode(
   });
   await ctx.scheduler.runAfter(0, internal.delivery.pump, {});
 }
+
+async function executeStep(
+  s: Store,
+  ctx: MutationCtx,
+  session: Row,
+  step: AutomationStep,
+  eventKey: string,
+) {
+  let d = {
+    ...session.data,
+    currentNodeId: step.id,
+    ready: false,
+    waiting: null,
+  };
+  let handle = "next";
+  if (step.type === "condition")
+    handle = conditionMatches(step, d.variables) ? "yes" : "no";
+  if (step.type === "randomizer") {
+    const contact = d.contactId
+      ? await s.get("contacts", d.contactId, session.workspace)
+      : null;
+    const key = `${d.flow.id}:${step.id}`;
+    const previous =
+      step.randomEveryTime === false
+        ? contact?.randomizerChoices?.[key]
+        : undefined;
+    handle =
+      previous && step.branches.some((b) => b.id === previous)
+        ? previous
+        : chooseBranch(step, Math.random());
+    if (contact && step.randomEveryTime === false && handle !== previous)
+      await s.patch(contact, {
+        randomizerChoices: { ...contact.randomizerChoices, [key]: handle },
+      });
+  }
+  if (step.type === "actions") {
+    const contact = d.contactId
+      ? await s.get("contacts", d.contactId, session.workspace)
+      : null;
+    const variables = { ...d.variables };
+    for (const action of step.actions) {
+      if (action.type === "set_field") {
+        variables[action.field] = renderVariables(
+          action.value,
+          variables,
+          d.flow.firstNameFallback,
+        );
+        if (action.field === "full_name")
+          Object.assign(variables, nameVariables(variables.full_name));
+      } else if (contact) {
+        if (!(await s.get("tags", action.tagId, session.workspace))) {
+          await s.patch(session, {
+            data: { ...d, stepError: "The action's tag no longer exists." },
+          });
+          return;
+        }
+        const id = JSON.stringify([
+          session.workspace,
+          contact.id,
+          action.tagId,
+        ]);
+        if (action.type === "remove_tag")
+          await s.remove(await s.get("contact_tags", id, session.workspace));
+        else
+          await s.put("contact_tags", {
+            id,
+            workspace: session.workspace,
+            contact_id: contact.id,
+            tag_id: action.tagId,
+          });
+      }
+    }
+    d = { ...d, variables };
+    if (contact)
+      await s.patch(contact, {
+        fields: variables,
+        ...(variables.full_name ? { name: variables.full_name } : {}),
+        updated: now(),
+      });
+  }
+  if (step.type === "start_automation") {
+    const row = await s.get(
+      "automations",
+      step.automationId,
+      session.workspace,
+    );
+    const target: Automation | undefined = row
+      ? {
+          ...(row.data.published || row.data),
+          id: row.id,
+          status: row.data.status,
+          triggerEnabled: row.data.triggerEnabled,
+          deletedAt: row.data.deletedAt,
+          publishedRevisionId: row.data.publishedRevisionId,
+        }
+      : undefined;
+    if (
+      !target ||
+      target.status !== "active" ||
+      target.deletedAt ||
+      target.triggerEnabled === false ||
+      target.channelId !== session.channelId ||
+      target.platform !== d.flow.platform
+    ) {
+      await s.patch(session, {
+        data: {
+          ...d,
+          stepError: "The selected automation is unavailable for this account.",
+        },
+      });
+      return;
+    }
+    // Starting a flow inside a conversation sends its entry message through the
+    // verified recipient/window, never as another comment private reply.
+    const flow = {
+      ...target,
+      messageNodes: messageNodes(target).map((n) =>
+        n.id === "private-reply"
+          ? { ...n, sendMode: "within_window" as const }
+          : n,
+      ),
+    };
+    d = {
+      ...d,
+      flow,
+      base: {
+        ...d.base,
+        automationId: target.id,
+        automationName: target.name,
+        revisionId: target.publishedRevisionId || `legacy:${target.id}`,
+      },
+    };
+    await s.patch(session, { data: d, updated: Date.now() });
+    await s.insert("runs", {
+      id: `${eventKey}:start:${step.id}:${d.executedSteps}`,
+      workspace: session.workspace,
+      automation_id: target.id,
+      revision_id: d.base.revisionId,
+      contact_id: d.contactId || null,
+      created: now(),
+    });
+    await enqueueNode(
+      s,
+      ctx,
+      { ...session, data: d },
+      "private-reply",
+      `${eventKey}:start:${d.executedSteps}`,
+    );
+    return;
+  }
+  if (step.type === "smart_delay") {
+    const workspace = await s.get(
+      "workspace_settings",
+      session.workspace,
+      session.workspace,
+    );
+    let due: number | null;
+    const timezone =
+      validTimezone(d.variables.timezone) ||
+      validTimezone(workspace?.data.timezone) ||
+      "UTC";
+    try {
+      due = scheduledDelay(
+        step,
+        Date.now(),
+        d.variables,
+        workspace?.data.timezone || "UTC",
+      );
+    } catch (error) {
+      await s.patch(session, {
+        data: { ...d, stepError: (error as Error).message },
+        updated: Date.now(),
+      });
+      return;
+    }
+    if (due === null) {
+      await s.patch(session, {
+        data: {
+          ...d,
+          stepError: "The selected delay date has already passed.",
+        },
+        updated: Date.now(),
+      });
+      return;
+    }
+    const token = `${eventKey}:${step.id}:${d.executedSteps}`;
+    d = {
+      ...d,
+      waiting: {
+        type: "smart_delay",
+        token,
+        due,
+        sendHours: step.sendHours || null,
+        timezone,
+      },
+    };
+    await s.patch(session, { data: d, updated: Date.now() });
+    await s.patch(session, {
+      expires: Math.max(session.expires, due + 7 * 86400000),
+    });
+    await ctx.scheduler.runAt(due, internal.delivery.resumeStep, {
+      sessionId: session.id,
+      workspace: session.workspace,
+      nodeId: step.id,
+      token,
+      eventKey,
+    });
+    return;
+  }
+  await s.patch(session, { data: d, updated: Date.now() });
+  const target = branchTarget(d.flow, step.id, handle);
+  if (target)
+    await enqueueNode(
+      s,
+      ctx,
+      { ...session, data: d },
+      target,
+      `${eventKey}:${step.id}`,
+    );
+}
 export async function deliveredNode(
   s: Store,
   ctx: MutationCtx,
@@ -137,7 +409,14 @@ export async function deliveredNode(
     const contact = session.data.contactId
       ? await s.get("contacts", session.data.contactId, job.workspace)
       : null;
-    if (contact) await s.patch(contact, { messaging_id: recipientId });
+    if (contact)
+      await bindMessagingRecipient(
+        s,
+        ctx,
+        contact,
+        recipientId,
+        session.channelId,
+      );
   }
   const d = session.data;
   if (!job.data.lastInNode || d.currentNodeId !== job.data.nodeId) return;
@@ -150,13 +429,18 @@ export async function deliveredNode(
     (node) => node.id === job.data.nodeId,
   );
   if (
-    job.data.nodeId === "private-reply" ||
+    (job.data.nodeId === "private-reply" &&
+      job.data.sendMode !== "within_window") ||
     job.data.collection ||
     (delivered &&
       nodeButtons(delivered).some((button) => button.action === "node"))
   )
     return;
-  const target = branchTarget(d.flow, job.data.nodeId, "next");
+  const target = branchTarget(
+    d.flow,
+    job.data.nodeId,
+    job.data.nodeId === "private-reply" ? "response" : "next",
+  );
   if (target)
     await enqueueNode(
       s,
@@ -171,6 +455,7 @@ export async function ingestInteraction(
   ctx: MutationCtx,
   e: MessagingEvent,
 ) {
+  s.eventChain = [];
   if (
     Date.now() - e.timestamp > 24 * 3600000 ||
     e.timestamp > Date.now() + 300000
@@ -181,6 +466,39 @@ export async function ingestInteraction(
   const eventKey = `message:${e.platform}:${e.accountId}:${e.id}`;
   if (await s.get("events", eventKey)) return;
   await s.insert("events", { id: eventKey, created: Date.now() });
+  s.eventOrigin = eventKey;
+  const prior = (
+    await s.indexed("message_sessions", "by_recipient", {
+      channelId: c.id,
+      recipientId: e.senderId,
+    })
+  )
+    .filter((row) => row.workspace === c.workspace && row.expires > Date.now())
+    .sort((a, b) => b.updated - a.updated)[0];
+  const priorFlow = prior
+    ? await s.get("automations", prior.data.flow.id, c.workspace)
+    : null;
+  const continuing =
+    prior &&
+    priorFlow?.data.status === "active" &&
+    !priorFlow.data.deletedAt &&
+    priorFlow.data.triggerEnabled !== false &&
+    (!e.kind || e.kind === "message") &&
+    (prior.data.waiting ||
+      !prior.data.ready ||
+      branchTarget(
+        prior.data.flow,
+        prior.data.currentNodeId,
+        prior.data.currentNodeId === "private-reply" ? "response" : "next",
+      ));
+  if (continuing) s.eventChain = prior.data.eventChain || [prior.data.flow.id];
+  const person = await messagingContact(s, e, c);
+  if (
+    person &&
+    !continuing &&
+    (await routeMessaging(s, ctx, e, c, person, eventKey))
+  )
+    return;
   if (e.optinStatus) {
     const people = await s.indexed("contacts", "by_messaging", {
       workspace: c.workspace,
@@ -235,7 +553,40 @@ export async function ingestInteraction(
   )
     return;
   const node = messageNodes(d.flow).find((n) => n.id === d.currentNodeId);
-  if (!node) return;
+  if (!node) {
+    if (
+      d.flow.steps?.some((step: AutomationStep) => step.id === d.currentNodeId)
+    ) {
+      const contact = d.contactId
+        ? await s.get("contacts", d.contactId, c.workspace)
+        : null;
+      const variables = {
+        ...d.variables,
+        ...e.variables,
+        ...(contact
+          ? {
+              subscription_status: contact.subscription,
+              subscribed: contact.fields?.subscribed || "",
+            }
+          : {}),
+        ...(e.text ? { last_text_input: e.text } : {}),
+      };
+      await s.patch(session, {
+        data: {
+          ...d,
+          variables,
+          lastInteraction: Math.max(d.lastInteraction || 0, e.timestamp),
+        },
+        updated: Date.now(),
+      });
+      if (contact)
+        await s.patch(contact, {
+          fields: { ...contact.fields, ...variables },
+          updated: now(),
+        });
+    }
+    return;
+  }
   // Every genuine reply refreshes the window, even if it fails a collection
   // validator or has no fallback branch. URL buttons have no reply payload.
   if (!e.optinStatus) {
@@ -254,7 +605,7 @@ export async function ingestInteraction(
       expires: Date.now() + 7 * 86400000,
     });
   }
-  if (!d.ready) return;
+  if (!d.ready || (!e.text && !parts && !e.optinStatus)) return;
   let target: string | undefined,
     captured: Record<string, string> = {};
   if (e.optinStatus) {

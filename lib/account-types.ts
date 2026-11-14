@@ -10,6 +10,7 @@ export type AccountChannel = {
   pictureUrl?: string;
   workspace?: { id: string; name: string; slug: string };
   connected: boolean;
+  reconnect?: import("./meta-connection").ReconnectNotice;
 };
 export type AccountCatalog = {
   items: AccountChannel[];

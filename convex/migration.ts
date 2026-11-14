@@ -14,6 +14,9 @@ export const tables = [
   "message_sessions",
   "tags",
   "contact_tags",
+  "sequences",
+  "sequence_memberships",
+  "trigger_schedules",
   "runs",
   "folders",
   "workspace_settings",
@@ -71,12 +74,15 @@ export const importBatch = internalMutation({
       fail("Invalid migration batch.");
     const s = new Store(ctx),
       old = await s.get("migration_batches", a.batch);
+    s.suppressContactEvents = true;
     if (old) {
       if (old.digest !== a.digest) fail("Migration batch digest changed.", 409);
       return { imported: old.count, resumed: true };
     }
     for (const input of a.rows) {
       const row = { ...input };
+      if (a.table === "sequence_memberships") row.status = "paused";
+      if (a.table === "trigger_schedules") row.status = "cancelled";
       if (
         a.table === "jobs" &&
         ["pending", "processing"].includes(row.status)

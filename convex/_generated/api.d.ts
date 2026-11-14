@@ -20,7 +20,10 @@ import type * as maintenance from "../maintenance.js";
 import type * as migration from "../migration.js";
 import type * as reads from "../reads.js";
 import type * as send from "../send.js";
+import type * as sequence_runtime from "../sequence_runtime.js";
 import type * as store from "../store.js";
+import type * as trigger_runtime from "../trigger_runtime.js";
+import type * as triggers from "../triggers.js";
 import type * as writes from "../writes.js";
 
 import type {
@@ -42,7 +45,10 @@ declare const fullApi: ApiFromModules<{
   migration: typeof migration;
   reads: typeof reads;
   send: typeof send;
+  sequence_runtime: typeof sequence_runtime;
   store: typeof store;
+  trigger_runtime: typeof trigger_runtime;
+  triggers: typeof triggers;
   writes: typeof writes;
 }>;
 

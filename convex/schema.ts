@@ -77,7 +77,10 @@ export default defineSchema({
     name: v.string(),
     subscription: v.string(),
     fields: v.optional(v.any()),
+    randomizerChoices: v.optional(v.record(v.string(), v.string())),
     messaging_id: v.optional(v.string()),
+    last_interaction: v.optional(v.number()),
+    custom_fields: v.optional(v.record(v.string(), v.string())),
     updated: v.string(),
   })
     .index("by_stable_id", ["id"])
@@ -92,6 +95,36 @@ export default defineSchema({
   tags: defineTable({ ...scoped, name: v.string() })
     .index("by_stable_id", ["id"])
     .index("by_workspace", ["workspace", "name"]),
+  sequences: document(),
+  sequence_memberships: defineTable({
+    ...scoped,
+    contact_id: v.string(),
+    sequence_id: v.string(),
+    token: v.string(),
+    step: v.number(),
+    started: v.number(),
+    status: v.string(),
+    steps: v.array(
+      v.object({ automationId: v.string(), delaySeconds: v.number() }),
+    ),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace"])
+    .index("by_contact", ["workspace", "contact_id"])
+    .index("by_sequence", ["workspace", "sequence_id"]),
+  trigger_schedules: defineTable({
+    ...scoped,
+    automationId: v.string(),
+    revisionId: v.string(),
+    triggerId: v.string(),
+    contactId: v.string(),
+    due: v.number(),
+    token: v.string(),
+    status: v.string(),
+  })
+    .index("by_stable_id", ["id"])
+    .index("by_workspace", ["workspace"])
+    .index("by_contact", ["workspace", "contactId"]),
   contact_tags: defineTable({
     ...scoped,
     contact_id: v.string(),
@@ -107,6 +140,9 @@ export default defineSchema({
     automation_id: v.string(),
     revision_id: v.string(),
     contact_id: v.union(v.string(), v.null()),
+    triggerType: v.optional(v.string()),
+    outcome: v.optional(v.string()),
+    reason: v.optional(v.string()),
   })
     .index("by_stable_id", ["id"])
     .index("by_workspace", ["workspace", "created"])

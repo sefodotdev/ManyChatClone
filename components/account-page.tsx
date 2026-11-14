@@ -17,6 +17,7 @@ export default async function AccountPage({
     <AccountManager
       creating={creating}
       configured={setupMissing().length === 0}
+      instagramUnifiedConfigured={!!process.env.META_INSTAGRAM_LOGIN_CONFIG_ID}
     />
   );
 }

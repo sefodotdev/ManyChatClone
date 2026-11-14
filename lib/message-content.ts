@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Automation } from "./types";
+import { hasCommentEntry, hasWindowEntry } from "./triggers";
 import {
   renderVariables,
   unknownVariables,
@@ -130,8 +131,14 @@ export function messageNodes(a: Partial<Automation>): MessageNode[] {
     : [
         {
           id: "private-reply",
-          name: "Initial private reply",
-          sendMode: "private_reply",
+          name:
+            hasWindowEntry(a) && !hasCommentEntry(a)
+              ? "First message"
+              : "Initial private reply",
+          sendMode:
+            hasWindowEntry(a) && !hasCommentEntry(a)
+              ? "within_window"
+              : "private_reply",
           blocks: [
             {
               id: "initial-text",
@@ -215,7 +222,8 @@ export function contentIssue(
     return "Each message must have a unique ID.";
   const root = nodes.find((n) => n.id === "private-reply");
   if (!root) return "Add the initial private reply.";
-  if (messageSendMode(root) !== "private_reply")
+  const privateEntry = hasCommentEntry(a) || !hasWindowEntry(a);
+  if (privateEntry && messageSendMode(root) !== "private_reply")
     return "The first message after a comment trigger must use Send as a Private Reply. A comment does not open the 24-hour messaging window.";
   if (
     nodes.some(
@@ -223,15 +231,19 @@ export function contentIssue(
     )
   )
     return "Follow-up messages must use Send within 24-hour window and wait for the contact to interact. Only the initial message can be a private reply.";
+  if (!privateEntry && messageSendMode(root) !== "within_window")
+    return "Message and contact triggers must send their first message within the verified messaging window.";
   if (
-    root.blocks.length > 1 ||
-    (root.blocks[0] &&
-      ["delay", "messenger_list", "dynamic"].includes(root.blocks[0].type))
+    privateEntry &&
+    (root.blocks.length > 1 ||
+      (root.blocks[0] &&
+        ["delay", "messenger_list", "dynamic"].includes(root.blocks[0].type)))
   )
     return "The initial private reply can contain one message. Add further content to a button's next message.";
   // A comment private reply uses the same button/quick-reply payloads as DMs,
   // but is addressed to the comment and limited to one content block.
   if (
+    privateEntry &&
     a.platform === "instagram" &&
     root.blocks[0] &&
     !supportsInitialPrivateReply(a.platform, root.blocks[0].type)

@@ -59,7 +59,7 @@ const backend = await testBackend({
   META_APP_ID: "fixture-app",
   META_APP_SECRET: "unusable-provider-fixture",
   META_API_VERSION: "v27.0",
-  META_LOGIN_CONFIG_ID: "",
+  META_LOGIN_CONFIG_ID: "older-saved-user-token-config",
   META_WEBHOOK_VERIFY_TOKEN: "unusable-webhook-fixture",
 });
 const child = spawn(
@@ -133,8 +133,8 @@ try {
   );
   assert.equal(screen.status, 200);
   assert.ok(
-    (await screen.text()).includes("Continue with Meta"),
-    "Configured HTTPS workspace should offer channel authorization.",
+    (await screen.text()).includes("Manage Accounts"),
+    "Disconnected workspace should offer the account connection flow.",
   );
   for (const platform of ["facebook", "instagram"]) {
     const response = await requestLocal(
@@ -145,6 +145,18 @@ try {
     const url = new URL(response.headers.get("location"));
     assert.equal(url.hostname, "www.facebook.com");
     assert.equal(url.searchParams.get("client_id"), "fixture-app");
+    assert.equal(
+      url.searchParams.get("config_id"),
+      "older-saved-user-token-config",
+    );
+    assert.equal(url.searchParams.get("auth_type"), "rerequest");
+    assert.equal(
+      url.searchParams.get("override_default_response_type"),
+      "true",
+    );
+    assert.ok(
+      url.searchParams.get("scope").split(",").includes("business_management"),
+    );
     assert.equal(
       url.searchParams.get("redirect_uri"),
       publicOrigin + "/api/meta/callback",

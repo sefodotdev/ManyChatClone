@@ -9,6 +9,7 @@ export const messageVariables = [
   { key: "subscription_status", label: "Subscription Status" },
   { key: "contact_id", label: "Contact Id" },
   { key: "locale", label: "Locale" },
+  { key: "timezone", label: "Timezone" },
 ] as const;
 export type VariableKey = (typeof messageVariables)[number]["key"];
 export type VariableValues = Partial<Record<VariableKey, string>>;

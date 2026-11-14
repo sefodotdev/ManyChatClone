@@ -1,6 +1,7 @@
 import { automationSchema } from "./automation";
 import { commentGraphIssue } from "./comment-graph";
 import type { Automation, Channel } from "./types";
+import { triggerIssue } from "./triggers";
 export type PublicationIssue = {
   message: string;
   step: number;
@@ -26,6 +27,8 @@ export function publicationIssues(
     }
   const graph = commentGraphIssue(a);
   if (graph) issues.push({ message: graph, step: 0 });
+  const entry = triggerIssue(a, Date.now());
+  if (entry && entry !== graph) issues.push({ message: entry, step: 0 });
   const channel = channels.find(
     (c) => c.id === a.channelId && c.platform === a.platform,
   );

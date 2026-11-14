@@ -21,7 +21,13 @@ import {
   normalizeWorkspace,
 } from "../lib/passwords";
 import { extractComments } from "../lib/automation";
+import { discoverInstagramAccounts } from "../lib/instagram-unified";
 import { fail, clean, trusted } from "./store";
+import {
+  META_CONNECTION_REVISION,
+  requiredMetaPermissions,
+  requiredPageSubscriptions,
+} from "../lib/meta-connection";
 
 // This validator is kept here too because a Node action cannot import a file
 // registering query/mutation functions into its runtime bundle.
@@ -46,81 +52,23 @@ export const execute = action({
       });
     const account = (kind: string, body: any = {}): Promise<any> =>
       ctx.runMutation(internal.account.change, { kind, body: clean(body) });
-    if (a.name === "account.oauth.start")
-      return account("state", {
-        platform: b.platform,
-        reconnectId: b.reconnectId,
-      });
-    if (a.name === "account.oauth.exchange") {
-      const selection = await account("consumeState", {
-        state: String(b.state || ""),
-      });
-      if (b.cancelled)
-        fail("Connection cancelled. Your existing workspaces are unchanged.");
-      if (typeof b.code !== "string" || !b.code)
-        fail("Meta did not return an authorization code.");
-      const { pages, warnings } = await discoverPages(
-        await exchangeCode(b.code),
-      );
-      const items = pages.flatMap((p) => [
-        {
-          platform: "facebook",
-          accountId: p.id,
-          pageId: p.id,
-          name: p.name,
-          username: p.name,
-          pictureUrl: p.pictureUrl,
-          token: encrypt(p.token),
-        },
-        ...(p.instagram?.id
-          ? [
-              {
-                platform: "instagram",
-                accountId: p.instagram.id,
-                pageId: p.id,
-                name: p.instagram.username || p.name,
-                username: p.instagram.username || "",
-                pictureUrl: safeProfilePicture(p.instagram.profile_picture_url),
-                token: encrypt(p.token),
-              },
-            ]
-          : []),
-      ]);
-      if (!items.length)
-        fail(
-          ["Meta did not return any accessible accounts.", ...warnings].join(
-            " ",
-          ),
-        );
-      await account("saveAssets", { items });
-      return {
-        count: items.length,
-        warnings,
-        platform: selection.platform,
-        ...(selection.reconnectId
-          ? { reconnectId: selection.reconnectId }
-          : {}),
-      };
-    }
-    if (a.name === "account.connect") {
-      const asset = await account("reserve", {
-        assetId: String(b.assetId || ""),
-      });
-      // Facebook Login installs the app on the linked Page for both platforms.
-      // Instagram's `comments` field belongs to the app dashboard's Instagram
-      // object, never this Page edge. Meta requires any valid Page field here.
+    const connectAccount = async (assetId: string) => {
+      const asset = await account("reserve", { assetId });
+      const unified = asset.data.connection?.method === "instagram_unified";
+      // Facebook credentials install through the Page; Unified Login installs
+      // on the Instagram account itself. Their subscription fields never mix.
       const fields = [
         ...new Set([
-          ...(asset.subscribedFields || []),
-          "feed",
-          ...(asset.platform === "facebook"
-            ? ["messages", "messaging_postbacks", "messaging_optins"]
-            : []),
+          ...(unified ? [] : asset.subscribedFields || []),
+          ...requiredPageSubscriptions(
+            asset.platform,
+            asset.data.connection?.method,
+          ),
         ]),
       ];
       try {
         const result = await graph<{ success?: boolean }>(
-          `${asset.pageId}/subscribed_apps`,
+          `${unified ? asset.account_id : asset.pageId}/subscribed_apps`,
           decrypt(asset.token),
           "POST",
           { subscribed_fields: fields },
@@ -143,7 +91,138 @@ export const execute = action({
         if (error instanceof MetaError) fail(error.message, 502);
         throw error;
       }
+    };
+    if (a.name === "account.oauth.start")
+      return account("state", {
+        platform: b.platform,
+        reconnectId: b.reconnectId,
+        method: b.method,
+      });
+    if (a.name === "account.oauth.exchange") {
+      const selection = await account("consumeState", {
+        state: String(b.state || ""),
+      });
+      if (b.cancelled)
+        fail("Connection cancelled. Your existing workspaces are unchanged.");
+      if (typeof b.code !== "string" || !b.code)
+        fail("Meta did not return an authorization code.");
+      let items: any[], warnings: string[];
+      if (selection.method === "instagram_unified") {
+        try {
+          const discovered = await discoverInstagramAccounts(
+            await exchangeCode(b.code, true),
+            selection.configId,
+          );
+          items = discovered.items.map((item) => ({
+            ...item,
+            token: encrypt(item.token),
+          }));
+          warnings = discovered.warnings;
+        } catch (error) {
+          if (error instanceof MetaError) fail(error.message, 502);
+          throw error;
+        }
+      } else {
+        const discovered = await discoverPages(
+          await exchangeCode(b.code),
+          selection.platform === "instagram",
+        );
+        warnings = discovered.warnings;
+        items = discovered.pages
+          .flatMap((p) => [
+            {
+              platform: "facebook",
+              accountId: p.id,
+              pageId: p.id,
+              name: p.name,
+              username: p.name,
+              pictureUrl: p.pictureUrl,
+              token: encrypt(p.token),
+              connection: {
+                revision: META_CONNECTION_REVISION,
+                permissions: p.permissions || [],
+              },
+            },
+            ...(p.instagram?.id
+              ? [
+                  {
+                    platform: "instagram",
+                    accountId: p.instagram.id,
+                    pageId: p.id,
+                    name: p.instagram.username || p.name,
+                    username: p.instagram.username || "",
+                    pictureUrl: safeProfilePicture(
+                      p.instagram.profile_picture_url,
+                    ),
+                    token: encrypt(p.token),
+                    connection: {
+                      revision: META_CONNECTION_REVISION,
+                      permissions: p.permissions || [],
+                    },
+                  },
+                ]
+              : []),
+          ])
+          .filter((item) => item.platform === selection.platform);
+      }
+      if (!items.length)
+        fail(
+          ["Meta did not return any accessible accounts.", ...warnings].join(
+            " ",
+          ),
+        );
+      if (
+        selection.platform === "instagram" &&
+        !selection.reconnectId &&
+        items.length !== 1
+      )
+        fail(
+          "Meta shared more than one Instagram account. Connect again and select only the Instagram account you want to add. No workspace was created.",
+        );
+      // A reconnect must use this approval's exact asset, never a cached Page
+      // that Meta omitted. Other granted assets remain available for onboarding.
+      const saved = await account("saveAssets", { items });
+      const installId =
+        selection.reconnectId ||
+        (selection.platform === "instagram"
+          ? `instagram:${items[0].accountId}`
+          : undefined);
+      if (installId) {
+        const item = items.find(
+          (item) => `${item.platform}:${item.accountId}` === installId,
+        );
+        if (!item)
+          fail(
+            [
+              "Meta did not grant access to the Page or Instagram account for this workspace. Reconnect and select this account in Meta's access settings. Your workspace has not been updated.",
+              ...warnings,
+            ].join(" "),
+          );
+        const missingPermissions = requiredMetaPermissions(
+          item.platform as "facebook" | "instagram",
+          item.connection.method,
+        ).filter((scope) => !item.connection.permissions.includes(scope));
+        if (missingPermissions.length)
+          fail(
+            `Meta did not grant all permissions needed for this workspace. Missing permissions: ${missingPermissions.join(", ")}. Open Edit settings when reconnecting and allow the requested access for this account. If Meta does not offer it, the service operator must update the app's Facebook Login for Business configuration and check its access level.`,
+          );
+        const asset = saved.assets.find(
+          (asset: { channelId: string }) => asset.channelId === installId,
+        );
+        await connectAccount(asset.assetId);
+      }
+      return {
+        count: items.length,
+        warnings,
+        platform: selection.platform,
+        ...(selection.platform === "instagram" ? { connected: true } : {}),
+        ...(selection.reconnectId
+          ? { reconnectId: selection.reconnectId, reconnected: true }
+          : {}),
+      };
     }
+    if (a.name === "account.connect")
+      return connectAccount(String(b.assetId || ""));
     if (a.name === "webhook") {
       if (typeof b.raw !== "string" || b.raw.length > 1000000)
         fail("Payload too large.", 413);
@@ -284,10 +363,7 @@ export const execute = action({
       const fields = [
         ...new Set([
           ...(reserved.subscribedFields || []),
-          "feed",
-          ...(data.platform === "facebook"
-            ? ["messages", "messaging_postbacks", "messaging_optins"]
-            : []),
+          ...requiredPageSubscriptions(data.platform),
         ]),
       ];
       const subscription = await graph(
@@ -317,6 +393,10 @@ export const execute = action({
             ? safeProfilePicture(p.instagram.profile_picture_url)
             : p.pictureUrl,
         subscription: { fields, checkedAt: new Date().toISOString() },
+        connection: {
+          revision: META_CONNECTION_REVISION,
+          permissions: p.permissions || [],
+        },
       };
       return update("saveChannel", {
         workspace: r.workspace,
@@ -342,6 +422,7 @@ export const execute = action({
             : null,
         };
       }
+      let reauthorizationRequired = false;
       let health = "healthy",
         healthMessage =
           "Meta accepted an identity read. This check does not verify messaging permission or recipient delivery.";
@@ -351,11 +432,16 @@ export const execute = action({
           token,
         );
         if (identity.id !== c.accountId)
-          throw new Error(
+          throw new MetaError(
             "Meta returned a different account identity. Reconnect this account.",
+            false,
+            false,
+            true,
           );
       } catch (e) {
         health = "error";
+        reauthorizationRequired =
+          e instanceof MetaError && e.reauthorizationRequired;
         healthMessage = redactProviderError(
           e instanceof Error ? e.message : "Connection check failed.",
           token,
@@ -367,6 +453,7 @@ export const execute = action({
         connectedAt: c.connectedAt,
         health,
         healthMessage,
+        reauthorizationRequired,
       });
     }
     if (a.name === "workspaces.claim") {

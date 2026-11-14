@@ -33,6 +33,9 @@ export type ContactDetail = {
     automationId: string;
     revisionId: string;
     created: string;
+    outcome?: string;
+    reason?: string;
+    triggerType?: string;
   }[];
 };
 export type ContactExport = { items: Contact[]; timezone: string };
@@ -44,6 +47,7 @@ export type QueryResults = {
   account: AccountCatalog;
   shell: ShellData;
   settings: WorkspaceSettings;
+  sequences: import("./triggers").Sequence[];
   channels: Channel[];
   activity: import("./types").Activity[];
   stats: Stats;
@@ -73,6 +77,7 @@ export const queryNames = [
   "identity",
   "shell",
   "settings",
+  "sequences",
   "channels",
   "activity",
   "stats",
@@ -87,6 +92,7 @@ export const queryNames = [
   "templates",
 ] as const satisfies readonly QueryName[];
 export const mutationNames = [
+  "sequences",
   "workspaces",
   "automations",
   "folders",
@@ -104,6 +110,7 @@ export type WorkspaceActionResult = Partial<Workspace> & {
   status?: number;
 };
 export type MutationResults = {
+  sequences: import("./triggers").Sequence | { ok: boolean };
   workspaces: WorkspaceActionResult;
   automations: Automation | { ok: boolean };
   folders: Folder | { ok: boolean };
@@ -126,6 +133,8 @@ export type ActionResults = {
     warnings: string[];
     platform: import("./types").Platform;
     reconnectId?: string;
+    reconnected?: boolean;
+    connected?: boolean;
   };
   "oauth.exchange": { key: string };
   "oauth.pages": {

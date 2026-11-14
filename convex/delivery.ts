@@ -10,17 +10,80 @@ import { evaluateCommentFlow } from "../lib/flow";
 import type { CommentEvent } from "../lib/automation";
 import { liveAutomation } from "./automations";
 import { deliverySendMode } from "../lib/capabilities";
+import { branchTarget } from "../lib/message-content";
+import { withinSendHours, validTimezone } from "../lib/step-scheduling";
 
 const MAX_IN_FLIGHT = 4;
 const LEASE_MS = 120000;
 const CHANNEL_INTERVAL_MS = 1000;
+export const resumeStep = internalMutation({
+  args: {
+    sessionId: v.string(),
+    workspace: v.string(),
+    nodeId: v.string(),
+    token: v.string(),
+    eventKey: v.string(),
+  },
+  handler: async (ctx, a) => {
+    const s = new Store(ctx),
+      session = await s.get("message_sessions", a.sessionId, a.workspace);
+    if (
+      !session ||
+      session.expires < Date.now() ||
+      session.data.currentNodeId !== a.nodeId ||
+      session.data.waiting?.token !== a.token ||
+      session.data.waiting.due > Date.now()
+    )
+      return;
+    const current = await s.get(
+      "automations",
+      session.data.flow.id,
+      a.workspace,
+    );
+    const channel = await s.get("channels", session.channelId, a.workspace);
+    if (
+      !current ||
+      current.data.status !== "active" ||
+      current.data.deletedAt ||
+      current.data.triggerEnabled === false ||
+      !channel ||
+      channel.data.enabled === false
+    )
+      return;
+    const target = branchTarget(session.data.flow, a.nodeId, "next");
+    const hours = session.data.waiting.sendHours;
+    if (hours) {
+      const due = withinSendHours(
+        Date.now(),
+        hours,
+        validTimezone(session.data.waiting.timezone) || "UTC",
+      );
+      if (due > Date.now()) {
+        await s.patch(session, {
+          data: { ...session.data, waiting: { ...session.data.waiting, due } },
+        });
+        await ctx.scheduler.runAt(due, internal.delivery.resumeStep, a);
+        return;
+      }
+    }
+    await s.patch(session, { data: { ...session.data, waiting: null } });
+    if (target)
+      await enqueueNode(
+        s,
+        ctx,
+        { ...session, data: { ...session.data, waiting: null } },
+        target,
+        a.eventKey,
+      );
+  },
+});
 export const ingest = internalMutation({
   args: { events: v.array(v.any()) },
   handler: async (ctx, a) => {
     const s = new Store(ctx);
     for (const e of a.events as CommentEvent[]) {
       if (
-        Date.now() - e.timestamp > 7 * 86400000 ||
+        Date.now() - e.timestamp > (e.isLive ? 60000 : 7 * 86400000) ||
         e.timestamp > Date.now() + 300000
       )
         continue;
@@ -46,6 +109,8 @@ export const ingest = internalMutation({
           a.channelId === c.id && evaluateCommentFlow(a, e).reason === null,
       );
       if (!flow) continue;
+      s.eventOrigin = eventKey;
+      s.eventChain = [];
       let contactId: string | null = null;
       let variables = {
         ...nameVariables(e.fullName),
@@ -117,6 +182,7 @@ export const ingest = internalMutation({
           text,
           nodeId,
           eventTime: e.timestamp,
+          ...(e.isLive ? { liveComment: true } : {}),
         };
         if (action === "dm") {
           const session = {
@@ -128,6 +194,7 @@ export const ingest = internalMutation({
             expires: Date.now() + 7 * 86400000,
             data: {
               flow,
+              eventChain: [flow.id],
               base: data,
               variables,
               contactId,
@@ -348,6 +415,15 @@ export const prepare = internalMutation({
       return null;
     }
     const sendMode = deliverySendMode(r.data);
+    if (r.data.liveComment && Date.now() - r.data.eventTime >= 60000) {
+      await settle(
+        s,
+        r,
+        "failed",
+        "The live comment is too old. Live replies are sent only during the broadcast.",
+      );
+      return null;
+    }
     let windowStart = r.data.eventTime;
     if (r.data.action === "dm" && sendMode === "within_window") {
       const session = r.data.sessionId
@@ -451,7 +527,7 @@ export const prepare = internalMutation({
     // never permission to dispatch again.
     if (attempt.dispatched) return null;
     await s.patch(attempt, { dispatched: true });
-    return { data: r.data, token: c.token };
+    return { data: r.data, token: c.token, connectedAt: c.data.connectedAt };
   },
 });
 export const finish = internalMutation({
@@ -467,6 +543,8 @@ export const finish = internalMutation({
     error: v.string(),
     providerId: v.optional(v.string()),
     recipientId: v.optional(v.string()),
+    reauthorizationRequired: v.optional(v.boolean()),
+    connectedAt: v.optional(v.string()),
   },
   handler: async (ctx, a) => {
     const s = new Store(ctx),
@@ -477,6 +555,13 @@ export const finish = internalMutation({
     const outcome =
       a.outcome === "pending" && r.attempts >= 5 ? "failed" : a.outcome;
     await settle(s, r, outcome, a.error, a.providerId || null);
+    if (a.reauthorizationRequired && a.connectedAt) {
+      const channel = await s.get("channels", r.channelId, r.workspace);
+      if (channel && channel.data.connectedAt === a.connectedAt)
+        await s.patch(channel, {
+          data: { ...channel.data, reauthorizationRequired: true },
+        });
+    }
     if (outcome === "sent") {
       await deliveredNode(s, ctx, r, a.recipientId);
       const following = (
@@ -517,9 +602,19 @@ export const freezeDynamic = internalMutation({
       row = await s.get("jobs", a.id);
     if (!row || row.status !== "processing" || row.attempts !== a.attempt)
       throw new Error("Delivery is no longer processing.");
-    const { dynamicUrl, ...data } = row.data;
+    const { dynamicUrl, aiPrompt, aiInput, ...data } = row.data;
     void dynamicUrl;
-    await s.patch(row, { data: { ...data, message: a.message } });
+    void aiPrompt;
+    void aiInput;
+    await s.patch(row, {
+      data: {
+        ...data,
+        message: a.message,
+        ...(typeof a.message?.text === "string"
+          ? { text: a.message.text }
+          : {}),
+      },
+    });
   },
 });
 

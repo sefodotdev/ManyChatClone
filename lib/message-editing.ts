@@ -1,5 +1,6 @@
 import type { Automation } from "./types";
 import { commentFlow } from "./flow";
+import { newStep, type StepType } from "./automation-steps";
 import {
   messageNodes,
   type ContentBlock,
@@ -97,6 +98,7 @@ export function removeMessage(
   const graph = commentFlow(a);
   return {
     messageNodes: messageNodes(a).filter((n) => n.id !== id),
+    steps: a.steps?.filter((n) => n.id !== id),
     graph: {
       version: 1,
       positions: Object.fromEntries(
@@ -104,6 +106,38 @@ export function removeMessage(
       ),
       edges: graph.edges.filter((e) => e.source !== id && e.target !== id),
     },
+  };
+}
+
+export function addStep(
+  a: Partial<Automation>,
+  type: StepType,
+  source?: string,
+  handle?: string,
+  position?: { x: number; y: number },
+) {
+  if ((a.steps?.length || 0) >= 50) return null;
+  const node = newStep(type);
+  const updated = { ...a, steps: [...(a.steps || []), node] };
+  const graph =
+    source && handle
+      ? connectMessage(updated, source, handle, node.id).graph!
+      : {
+          version: 1 as const,
+          edges: commentFlow(updated).edges,
+          positions: Object.fromEntries(
+            commentFlow(updated).nodes.map((n) => [n.id, { x: n.x, y: n.y }]),
+          ),
+        };
+  if (position)
+    graph.positions[node.id] = {
+      x: Math.max(-5000, Math.min(10000, position.x)),
+      y: Math.max(-5000, Math.min(10000, position.y)),
+    };
+  return {
+    patch: { steps: updated.steps, graph } as Partial<Automation>,
+    step: 100 + updated.steps.length - 1,
+    id: node.id,
   };
 }
 
@@ -220,7 +254,7 @@ export function duplicateContentBlock(
   const index = node?.blocks.findIndex((block) => block.id === blockId) ?? -1;
   if (
     !node ||
-    nodeId === "private-reply" ||
+    (nodeId === "private-reply" && node?.sendMode !== "within_window") ||
     index < 0 ||
     node.blocks.length >= 20
   )

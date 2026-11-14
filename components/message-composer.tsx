@@ -16,6 +16,7 @@ import {
 } from "@/lib/message-content";
 import {
   addMessage,
+  addStep,
   connectMessage,
   duplicateContentBlock,
   reorderMessageButtons,
@@ -26,6 +27,7 @@ import { Icon, type IconName } from "./icons";
 import MessageButtons from "./message-buttons";
 import MessageActionDialog from "./message-action-dialog";
 import DelayBlockEditor from "./delay-block-editor";
+import { stepChoices } from "@/lib/automation-steps";
 const uid = () => crypto.randomUUID();
 const contentTypes = [
   ["text", "Text", "Text and buttons"],
@@ -160,7 +162,7 @@ export default function MessageComposer({
     );
   }
   function moveBlock(blockId: string, position: number) {
-    if (!root && !disabled && canMove(blockId, position))
+    if (!privateReply && !disabled && canMove(blockId, position))
       change({
         ...node,
         blocks: reorderMessageButtons(node.blocks, blockId, position),
@@ -193,23 +195,42 @@ export default function MessageComposer({
   }
   function actionOptions(handle: string) {
     const selected = branchTarget(a, node.id, handle) || "";
+    const targets = [...nodes, ...(a.steps || [])];
+    const selectedIndex = nodes.findIndex((n) => n.id === selected);
+    const validTargets = targets.filter((target) => {
+      if (target.id === "private-reply" || target.id === node.id) return false;
+      const visited = new Set<string>();
+      const reaches = (id: string): boolean => {
+        if (id === node.id) return true;
+        if (visited.has(id)) return false;
+        visited.add(id);
+        return (a.graph?.edges || [])
+          .filter((e) => e.source === id)
+          .some((e) => reaches(e.target));
+      };
+      return !reaches(target.id);
+    });
     return (
       <div className="message-action-options">
         {selected && (
           <div className="connected-action">
             <span>
               Connected to{" "}
-              <strong>{nodes.find((n) => n.id === selected)?.name}</strong>
+              <strong>{targets.find((n) => n.id === selected)?.name}</strong>
             </span>
             <button
               type="button"
               className="text-button"
               onClick={() => {
                 setNextStep(null);
-                onSelect(nodes.findIndex((n) => n.id === selected) + 2);
+                onSelect(
+                  selectedIndex >= 0
+                    ? selectedIndex + 2
+                    : 100 + (a.steps || []).findIndex((s) => s.id === selected),
+                );
               }}
             >
-              Edit message
+              {selectedIndex >= 0 ? "Edit message" : "Edit step"}
             </button>
             <button
               type="button"
@@ -236,17 +257,28 @@ export default function MessageComposer({
             <small>Create a new message</small>
           </span>
         </button>
-        <button
-          type="button"
-          className="message-action-option"
-          disabled={disabled || nodes.length >= 50}
-          onClick={() => choose(node.id, handle, "new", "delay")}
-        >
-          <Icon name="clock" size={26} />
-          <span>
-            Smart Delay<small>Pause before the next message</small>
-          </span>
-        </button>
+        {stepChoices.map((choice) => (
+          <button
+            key={choice.type}
+            type="button"
+            className="message-action-option"
+            disabled={disabled || (a.steps?.length || 0) >= 50}
+            onClick={() => {
+              const added = addStep(a, choice.type, node.id, handle);
+              if (added) {
+                setNextStep(null);
+                onChange(added.patch);
+                onSelect(added.step);
+              }
+            }}
+          >
+            <Icon
+              name={choice.type === "smart_delay" ? "clock" : "plus"}
+              size={26}
+            />
+            <span>{choice.label}</span>
+          </button>
+        ))}
         <button
           type="button"
           className="message-action-option"
@@ -264,22 +296,20 @@ export default function MessageComposer({
             Select Existing Step
           </summary>
           <div>
-            {nodes
-              .filter((n) => n.id !== node.id && n.id !== "private-reply")
-              .map((n) => (
-                <button
-                  key={n.id}
-                  type="button"
-                  className="message-action-option"
-                  disabled={disabled}
-                  onClick={() => choose(node.id, handle, n.id)}
-                >
-                  <Icon name="comment" size={20} />
-                  <span>{n.name}</span>
-                  {selected === n.id && <Icon name="check" size={18} />}
-                </button>
-              ))}
-            {nodes.length < 2 && (
+            {validTargets.map((n) => (
+              <button
+                key={n.id}
+                type="button"
+                className="message-action-option"
+                disabled={disabled}
+                onClick={() => choose(node.id, handle, n.id)}
+              >
+                <Icon name="comment" size={20} />
+                <span>{n.name}</span>
+                {selected === n.id && <Icon name="check" size={18} />}
+              </button>
+            ))}
+            {!validTargets.length && (
               <p className="field-hint">
                 Create a message to connect an existing step.
               </p>
@@ -302,7 +332,8 @@ export default function MessageComposer({
             setNextStep({ handle, label, anchor: event.currentTarget })
           }
         >
-          {nodes.find((n) => n.id === selected)?.name || "Choose next step"}
+          {[...nodes, ...(a.steps || [])].find((n) => n.id === selected)
+            ?.name || "Choose next step"}
           <Icon name="right" size={16} />
         </button>
       </div>
@@ -356,32 +387,32 @@ export default function MessageComposer({
           }
           aria-describedby={`send-mode-hint-${node.id}`}
         >
-          <SelectItem value="private_reply" disabled={!root}>
+          <SelectItem value="private_reply" disabled={!root || !privateReply}>
             Send as a Private Reply
           </SelectItem>
-          <SelectItem value="within_window" disabled={root}>
+          <SelectItem value="within_window" disabled={root && privateReply}>
             Send within 24-hour window
           </SelectItem>
         </Select>
         <p className="field-hint" id={`send-mode-hint-${node.id}`}>
-          {root
+          {privateReply
             ? "Required for a comment trigger: one private message within 7 days of the comment. Sending it does not open the 24-hour window."
             : "Delivered only within 24 hours of the contact’s latest verified reply, postback button click, or quick reply. A comment or website-button click does not open this window."}
         </p>
-        {root && (
+        {privateReply && (
           <p className="field-hint">
             One initial message is sent as a private reply. Further steps wait
             for a button click or a response.
           </p>
         )}
-        {a.platform === "instagram" && root && (
+        {a.platform === "instagram" && privateReply && (
           <p className="info-note">
             Sent as a private reply to the comment. You can include buttons or
             quick replies. Opening a website button does not allow follow-up
             messages; the contact must reply or tap a conversation button.
           </p>
         )}
-        {root && node.blocks.length > 0 && (
+        {privateReply && node.blocks.length > 0 && (
           <label className="field-label">
             Initial message format
             <Select
@@ -511,11 +542,11 @@ export default function MessageComposer({
             <button
               type="button"
               className="icon-button block-move-handle"
-              draggable={!disabled && !root && node.blocks.length > 1}
+              draggable={!disabled && !privateReply && node.blocks.length > 1}
               aria-label={`Move ${block.type} block ${index + 1}`}
               aria-expanded={moving === block.id}
               title="Drag to move, or click for move options"
-              disabled={disabled || root || node.blocks.length < 2}
+              disabled={disabled || privateReply || node.blocks.length < 2}
               onDragStart={(event) => {
                 event.dataTransfer.setData(
                   "application/x-message-block",
@@ -542,13 +573,13 @@ export default function MessageComposer({
               className="icon-button"
               aria-label={`Duplicate ${block.type} block ${index + 1}`}
               title={
-                root
+                privateReply
                   ? "The initial private reply contains one message"
                   : "Duplicate block"
               }
               disabled={
                 disabled ||
-                root ||
+                privateReply ||
                 node.blocks.length >= 20 ||
                 block.type === "collection" ||
                 block.type === "messenger_list"
@@ -597,7 +628,7 @@ export default function MessageComposer({
                 bubble
                 disabled={disabled}
                 id={`text-${block.id}`}
-                label={root ? "Private reply text" : "Message text"}
+                label={privateReply ? "Private reply text" : "Message text"}
                 value={block.text}
                 maxLength={block.buttons.length ? 640 : 1000}
                 onChange={(text) => blockChange(index, { ...block, text })}
@@ -851,7 +882,7 @@ export default function MessageComposer({
       {!privateReply && (
         <div className="content-palette">
           <p>Add one of the content blocks:</p>
-          {node.quickReplies.length > 0 && !root && (
+          {node.quickReplies.length > 0 && !privateReply && (
             <p className="field-hint">
               New content is added before the final text so its quick replies
               stay attached.
@@ -861,7 +892,8 @@ export default function MessageComposer({
             {contentTypes
               .filter(
                 ([type]) =>
-                  (!root || supportsInitialPrivateReply(a.platform, type)) &&
+                  (!privateReply ||
+                    supportsInitialPrivateReply(a.platform, type)) &&
                   (a.platform !== "instagram" ||
                     !["file", "messenger_list"].includes(type)),
               )
@@ -871,7 +903,7 @@ export default function MessageComposer({
                   type="button"
                   disabled={
                     disabled ||
-                    (root && node.blocks.length > 0) ||
+                    (privateReply && node.blocks.length > 0) ||
                     node.blocks.length >= (type === "delay" ? 19 : 20) ||
                     (node.quickReplies.length > 0 &&
                       ["collection", "messenger_list"].includes(type)) ||
@@ -892,7 +924,7 @@ export default function MessageComposer({
                       ))
                   }
                   title={
-                    root && node.blocks.length > 0
+                    privateReply && node.blocks.length > 0
                       ? "Use a follow-up message for additional content"
                       : undefined
                   }

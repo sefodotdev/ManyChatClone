@@ -2,6 +2,8 @@
 
 # Meta development configuration
 
+> **14 November update:** the app is now owned by the user-selected **Opulent Agency** portfolio (Unverified). Instagram uses a separate, Instagram-compatible Unified Login configuration, ID `1403982076132958`, and the stable Vercel callback. This removes the linked-Page discovery dependency. The older direct Instagram Login setup is unavailable for this newer app. See [separate connection behavior and activation requirements](instagram-connection-options.md). Historical settings below predate that change.
+
 Configured for the ManyChatClone Meta business app on 2026-11-07. Public-origin settings repaired on 2026-11-08 after a localhost configuration change and expired Quick Tunnels. Updated to a requested LocalTunnel hostname on 2026-11-09; see the current launcher and limitations below.
 
 - App ID: `1864210051661859`
@@ -30,11 +32,15 @@ Selecting assets in Meta's consent dialog and obtaining usable Page credentials 
 
 The discovery repair inspects the same user's token with `/debug_token`, deduplicates the paginated Page list, and attempts direct Page reads for missing IDs explicitly granted under Page permissions. Each recovered Page still requires a Page token returned by Meta; selecting an asset does not bypass provider authorization. Instagram permission target IDs are never treated as Page IDs. Partial results include warnings, and only warnings and public account identities reach the browser. Tokens remain in the encrypted, expiring workspace-bound pending record.
 
-**Required operator configuration:** add `business_management` to the existing **Facebook Login for Business → Configurations → Comment to DM** configuration, preserving its user-token type and existing permissions/assets. The fallback OAuth scope now requests it, but a `config_id` login uses the permissions saved in Meta, so changing code alone does not update that configuration. Appropriate access/review and the user's business role are still required. Reconnect after the configuration and backend/frontend deployment changes; an existing pending selection is a snapshot and will not expand automatically. This repair has local regression coverage, but the full 24/20 account result requires a fresh real authorization to verify.
+**14 November signup repair:** the new identity had only two Facebook Pages and one Instagram account; its stored grant lacked `business_management`. The OAuth route previously dropped both `scope` and `auth_type=rerequest` whenever `META_LOGIN_CONFIG_ID` was set. It now sends the current required scopes and rerequest parameter alongside the existing user-token configuration, retaining authorization-code exchange. Meta explicitly supports including `scope` with a user-token configuration, although it recommends maintaining permissions in the saved configuration. This behavior must not be reused for a system-user configuration, for which `scope` is unsupported.
+
+Discovery now also reconciles the same user's accessible business portfolios through paginated `owned_pages` and `client_pages` reads when business access is granted. Explicit granular Page targets remain enforced, duplicates are removed, and each candidate still needs a usable Page token. Partial business failures retain available accounts with a warning; provider pagination URLs are never followed. Business reads are bounded to 20 portfolios and 60 requests. No other Clerk identity's cached accounts are copied.
+
+Keep `business_management` in the existing **Facebook Login for Business → Configurations → Comment to DM** configuration, preserving its user-token type and existing permissions/assets. Appropriate access/review and the user's business role are still required. Use **Refresh Meta access** after deployment and approve the business permissions and intended assets; existing credentials cannot gain a new scope without consent. Regression fixtures recover 24 Pages and 20 linked Instagram accounts from an initial two-Page list. The complete real account set still requires a fresh user authorization to verify.
 
 The Facebook picker intentionally shows Facebook Pages. Use the Instagram channel to select professional Instagram accounts linked to accessible Pages; this method does not support standalone Instagram login.
 
-References: [Meta User Accounts change](https://developers.facebook.com/docs/graph-api/changelog/non-versioned-changes/nvc-2023), [token inspection](https://developers.facebook.com/docs/graph-api/reference/debug_token), [Page fields](https://developers.facebook.com/docs/graph-api/reference/page).
+References: [Facebook Login for Business user-token configurations](https://developers.facebook.com/documentation/facebook-login/facebook-login-for-business), [Meta User Accounts change](https://developers.facebook.com/docs/graph-api/changelog/non-versioned-changes/nvc-2023), [token inspection](https://developers.facebook.com/docs/graph-api/reference/debug_token), [Page fields](https://developers.facebook.com/docs/graph-api/reference/page).
 
 ## Previous Quick Tunnel (historical)
 

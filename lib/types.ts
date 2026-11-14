@@ -11,6 +11,8 @@ export type Automation = {
   excludedKeywords?: string[];
   firstLevelOnly?: boolean;
   triggerEnabled?: boolean;
+  commentTriggerConfigured?: boolean;
+  entryTriggers?: import("./triggers").EntryTrigger[];
   replyVariants?: string[];
   firstNameFallback?: string;
   publicReply: string;
@@ -22,6 +24,7 @@ export type Automation = {
   publishedAt?: string;
   graph?: CommentGraph;
   messageNodes?: import("./message-content").MessageNode[];
+  steps?: import("./automation-steps").AutomationStep[];
   folderId?: string;
   deletedAt?: string;
   createdAt: string;
@@ -39,6 +42,16 @@ export type Channel = {
   healthMessage?: string;
   checkedAt?: string;
   subscription?: { fields: string[]; checkedAt: string };
+  connection?: {
+    revision: number;
+    permissions: string[];
+    method?: "facebook" | "instagram_unified";
+    configId?: string;
+    clientBusinessId?: string;
+    expiresAt?: number;
+  };
+  reauthorizationRequired?: boolean;
+  reconnect?: import("./meta-connection").ReconnectNotice | null;
   connectedAt: string;
   pictureUrl?: string;
 };
@@ -80,6 +93,7 @@ export type Candidate = {
   pictureUrl?: string;
   instagram?: { id: string; username?: string; profile_picture_url?: string };
   token: string;
+  permissions?: string[];
 };
 export type Setup = {
   authProvider?: "clerk" | "legacy";
@@ -118,6 +132,9 @@ export type Contact = {
   createdAt: string;
   updatedAt: string;
   fields?: import("./message-variables").VariableValues;
+  customFields?: Record<string, string>;
+  sequences?: { id: string; name: string; status: string }[];
+  lastInteraction?: number;
   tags: { id: string; name: string }[];
 };
 export type Folder = { id: string; name: string; parentId?: string };

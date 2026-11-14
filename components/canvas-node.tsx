@@ -30,24 +30,53 @@ export function CanvasNodeFrame({
   title,
   children,
   footer,
+  category,
+  controlType,
 }: {
   platform: Platform;
   title: string;
   children: ReactNode;
   footer?: ReactNode;
+  category?: string;
+  controlType?: string;
 }) {
   return (
     <div className="node-card">
       <div className="node-type">
-        <span className={`node-channel-icon ${platform}`}>
+        <span
+          className={`node-channel-icon ${controlType === "randomizer" || controlType === "smart_delay" ? "node-control-icon" : platform}`}
+        >
           <Icon
-            name={platform === "facebook" ? "messenger" : "instagram"}
-            weight={platform === "facebook" ? "fill" : "regular"}
+            name={
+              controlType === "randomizer"
+                ? "randomizer"
+                : controlType === "smart_delay"
+                  ? "clock"
+                  : controlType === "trigger"
+                    ? "automation"
+                    : category
+                      ? "flow"
+                      : platform === "facebook"
+                        ? "messenger"
+                        : "instagram"
+            }
+            weight={
+              !category && controlType !== "trigger" && platform === "facebook"
+                ? "fill"
+                : "regular"
+            }
             size={22}
           />
         </span>
         <span className="node-heading">
-          <small>{platform === "facebook" ? "Facebook" : "Instagram"}</small>
+          {controlType !== "trigger" &&
+            controlType !== "randomizer" &&
+            controlType !== "smart_delay" && (
+              <small>
+                {category ||
+                  (platform === "facebook" ? "Facebook" : "Instagram")}
+              </small>
+            )}
           <strong>{title}</strong>
         </span>
       </div>

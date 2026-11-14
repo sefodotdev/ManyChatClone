@@ -3,6 +3,9 @@ import { automationSchema } from "../lib/automation";
 import { messageSendMode } from "../lib/message-content";
 import type { Automation, Channel } from "../lib/types";
 import { Store, fail, uuid } from "./store";
+import { entryTriggers, triggersOverlap, triggerIssue } from "../lib/triggers";
+import { internal } from "./_generated/api";
+import type { MutationCtx } from "./_generated/server";
 export function liveAutomation(a: Automation): Automation {
   return {
     ...(a.published || a),
@@ -133,6 +136,85 @@ export async function save(s: Store, ws: string, input: any) {
     }
     if (intent === "publish" || intent === "resume") {
       const live = intent === "resume" ? liveAutomation(result) : result;
+      const entryIssue = triggerIssue(
+        live,
+        intent === "publish" ? Date.now() : undefined,
+      );
+      if (entryIssue) return reject(entryIssue, 409);
+      for (const trigger of entryTriggers(live)) {
+        if (
+          ["tag-applied", "tag-removed"].includes(trigger.type) &&
+          !(await s.get("tags", trigger.resourceId, ws))
+        )
+          return reject(
+            "Choose an existing workspace tag for this trigger.",
+            409,
+          );
+        if (
+          ["sequence-subscribed", "sequence-unsubscribed"].includes(
+            trigger.type,
+          ) &&
+          !(await s.get("sequences", trigger.resourceId, ws))
+        )
+          return reject(
+            "Choose an existing workspace sequence for this trigger.",
+            409,
+          );
+      }
+      for (const step of live.steps || []) {
+        if (
+          step.type === "ai" &&
+          (!process.env.OPENAI_API_KEY || !process.env.AI_STEP_MODEL)
+        )
+          return reject(
+            "AI Step requires OPENAI_API_KEY and AI_STEP_MODEL on the backend before publishing.",
+            409,
+          );
+        if (step.type === "actions")
+          for (const action of step.actions) {
+            if (
+              action.type !== "set_field" &&
+              !(await s.get("tags", action.tagId, ws))
+            )
+              return reject(
+                "Choose an existing workspace tag for every action.",
+                409,
+              );
+          }
+        if (step.type === "start_automation") {
+          const target = all.find((a) => a.id === step.automationId);
+          if (
+            !target ||
+            target.deletedAt ||
+            target.status !== "active" ||
+            target.triggerEnabled === false ||
+            liveAutomation(target).channelId !== live.channelId ||
+            target.platform !== live.platform
+          )
+            return reject(
+              "Start Automation requires another live automation on this workspace's account.",
+              409,
+            );
+          const visited = new Set<string>();
+          const reaches = (id: string): boolean => {
+            if (id === live.id) return true;
+            if (visited.has(id)) return false;
+            visited.add(id);
+            return (
+              all.find((a) => a.id === id)?.published?.steps ||
+              all.find((a) => a.id === id)?.steps ||
+              []
+            ).some(
+              (s) => s.type === "start_automation" && reaches(s.automationId),
+            );
+          };
+          if (reaches(target.id))
+            return reject(
+              "Remove the cycle between automations before publishing.",
+              409,
+            );
+        }
+      }
       for (const node of live.messageNodes || [])
         for (const block of node.blocks) {
           if (
@@ -188,7 +270,7 @@ export async function save(s: Store, ws: string, input: any) {
           x.status === "active" &&
           x.triggerEnabled !== false &&
           p.channelId === live.channelId &&
-          (!p.postId || !live.postId || p.postId === live.postId)
+          triggersOverlap(p, live)
         );
       });
       if (conflict && result.triggerEnabled !== false)
@@ -237,7 +319,7 @@ export async function save(s: Store, ws: string, input: any) {
             x.status === "active" &&
             x.triggerEnabled !== false &&
             p.channelId === live.channelId &&
-            (!p.postId || !live.postId || p.postId === live.postId)
+            triggersOverlap(p, live)
           );
         })
       )
@@ -247,6 +329,22 @@ export async function save(s: Store, ws: string, input: any) {
         );
     }
     await s.put("automations", { id: result.id, workspace: ws, data: result });
+    if (
+      ["publish", "resume"].includes(intent) &&
+      entryTriggers(liveAutomation(result)).some(
+        (t) => t.enabled && t.type === "date-time",
+      )
+    )
+      await (s.ctx as MutationCtx).scheduler.runAfter(
+        0,
+        internal.triggers.dateSweep,
+        {
+          workspace: ws,
+          automationId: result.id,
+          revisionId: result.publishedRevisionId!,
+          cursor: null,
+        },
+      );
     if (intent === "pause" || (intent === "trigger" && !result.triggerEnabled))
       await cancelFlow(
         s,

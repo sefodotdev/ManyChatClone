@@ -6,6 +6,11 @@ import schema from "../convex/schema";
 import { api, internal } from "../convex/_generated/api";
 import { encrypt } from "../lib/security";
 import { Store } from "../convex/store";
+import type { AutomationStep } from "../lib/automation-steps";
+import {
+  META_CONNECTION_REVISION,
+  requiredMetaPermissions,
+} from "../lib/meta-connection";
 
 // Raw dispatch remains untrusted here; runtime assertions cover each response.
 // Application callers use the concrete contracts in lib/backend.ts.
@@ -247,6 +252,28 @@ describe("workspace authorization and data parity", () => {
     expect(detail.metrics.uniqueContacts).toBe(1);
     expect((await get("contacts")).items[0].subscription).toBe("unknown");
   });
+  it("saves removal of a draft trigger without changing live delivery and rejects publishing the empty trigger", async () => {
+    const { published } = await seed();
+    const empty = await save({
+      ...published,
+      commentTriggerConfigured: false,
+      intent: "save",
+    });
+    expect(empty.commentTriggerConfigured).toBe(false);
+    expect(empty.published.commentTriggerConfigured).not.toBe(false);
+    await expect(save({ ...empty, intent: "publish" })).rejects.toThrow(
+      "Add a trigger before publishing.",
+    );
+    const resumed = await save({ ...empty, intent: "resume" });
+    expect(resumed.published.commentTriggerConfigured).not.toBe(false);
+    const restored = await save({
+      ...empty,
+      commentTriggerConfigured: true,
+      intent: "publish",
+    });
+    expect(restored.published.commentTriggerConfigured).toBe(true);
+  });
+
   it("persists an empty live automation draft without publishing it or changing its delivered revision", async () => {
     const { published } = await seed();
     const empty = await save({
@@ -648,6 +675,42 @@ describe("safe scheduled delivery", () => {
     expect(detail.delivery.status).toBe("sent");
     expect(detail.attempts[0].providerId).toBe("provider-123");
   });
+  it.each([false, true])(
+    "records revoked grant errors without flagging a newer reconnect (%s)",
+    async (reconnected) => {
+      await seed();
+      vi.stubEnv("DELIVERY_MODE", "live");
+      vi.stubEnv("APP_ENVIRONMENT", "production");
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => {
+          if (reconnected)
+            await t.run(async (ctx) => {
+              const s = new Store(ctx),
+                channel = (await ctx.db.query("channels").collect())[0];
+              await s.patch(channel, {
+                data: { ...channel.data, connectedAt: "newer-connection" },
+              });
+            });
+          return Response.json(
+            { error: { code: 190, message: "Expired token" } },
+            { status: 400 },
+          );
+        }),
+      );
+      const job = await oneClaim();
+      await t.action(internal.send.deliver, {
+        id: job.id,
+        attempt: job.attempts,
+      });
+      const [channel] = await get("channels");
+      expect(channel.reauthorizationRequired === true).toBe(!reconnected);
+      expect((await jobs()).find((j) => j.id === job.id)?.status).toBe(
+        "failed",
+      );
+      expect(fetch).toHaveBeenCalledTimes(1);
+    },
+  );
   it("holds transport errors, unreadable responses and server errors for review", async () => {
     await seed();
     vi.stubEnv("DELIVERY_MODE", "live");
@@ -815,7 +878,11 @@ describe("account channels and one-channel workspaces", () => {
     pictureUrl: "https://images.example.test/profile.jpg",
     token: encrypt("private-page-token"),
   });
-  const authorize = async (items = [asset()]) =>
+  const authorize = async (
+    items: (ReturnType<typeof asset> & {
+      connection?: { revision: number; permissions: string[] };
+    })[] = [asset()],
+  ) =>
     alice().mutation(internal.account.change, {
       kind: "saveAssets",
       body: { items },
@@ -853,7 +920,7 @@ describe("account channels and one-channel workspaces", () => {
     await expect(t.query(api.account.catalog, {})).rejects.toThrow(/Sign in/);
     expect(fetch).not.toHaveBeenCalled();
   });
-  it("exchanges account OAuth into photographed platform candidates without creating a workspace", async () => {
+  it("exchanges account OAuth into photographed platform candidates and automatically connects the fresh Instagram account", async () => {
     vi.stubEnv("META_APP_ID", "fixture-app");
     vi.stubGlobal(
       "fetch",
@@ -866,9 +933,13 @@ describe("account channels and one-channel workspaces", () => {
             data: {
               app_id: "fixture-app",
               is_valid: true,
-              scopes: ["business_management", "pages_show_list"],
+              scopes: requiredMetaPermissions("instagram"),
             },
           });
+        if (url.pathname.endsWith("/me/businesses"))
+          return Response.json({ data: [] });
+        if (url.pathname.endsWith("/111/subscribed_apps"))
+          return Response.json({ success: true });
         expect(url.pathname).toMatch(/me\/accounts$/);
         return Response.json({
           data: [
@@ -898,16 +969,20 @@ describe("account channels and one-channel workspaces", () => {
       name: "account.oauth.exchange",
       body: { state, code: "one-time-code" },
     });
-    expect(result).toEqual({ count: 2, platform: "instagram", warnings: [] });
+    expect(result).toEqual({
+      count: 1,
+      platform: "instagram",
+      warnings: [],
+      connected: true,
+    });
     const catalog = await alice().query(api.account.catalog, {});
     expect(catalog.items.map((item: any) => item.pictureUrl)).toEqual([
-      "https://images.example.test/facebook.jpg",
       "https://images.example.test/instagram.jpg",
     ]);
     expect(JSON.stringify(catalog)).not.toMatch(/private-user|private-page/);
     expect(
       await t.run((ctx) => ctx.db.query("workspaces").collect()),
-    ).toHaveLength(0);
+    ).toHaveLength(1);
     expect(await jobs()).toHaveLength(0);
   });
   it("creates a separate workspace for each platform and keeps automations isolated", async () => {
@@ -937,6 +1012,7 @@ describe("account channels and one-channel workspaces", () => {
       "messages",
       "messaging_postbacks",
       "messaging_optins",
+      "messaging_referrals",
     ]);
     await alice().mutation(rawUpdate, {
       name: "workspaces",
@@ -947,6 +1023,158 @@ describe("account channels and one-channel workspaces", () => {
     expect((await get("channels"))[0].id).toBe("facebook:111");
     expect(await jobs()).toHaveLength(0);
   });
+  function reconnectProvider({
+    omitTarget = false,
+    missingPermission = false,
+    subscribed = true,
+  } = {}) {
+    vi.stubEnv("META_APP_ID", "fixture-app");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/oauth/access_token"))
+          return Response.json({ access_token: "fresh-user-token" });
+        if (url.pathname.endsWith("/debug_token"))
+          return Response.json({
+            data: {
+              app_id: "fixture-app",
+              is_valid: true,
+              scopes: [
+                ...new Set([
+                  ...requiredMetaPermissions("facebook"),
+                  ...requiredMetaPermissions("instagram"),
+                ]),
+              ].filter(
+                (scope) =>
+                  !missingPermission || scope !== "business_management",
+              ),
+            },
+          });
+        if (url.pathname.endsWith("/me/businesses"))
+          return Response.json({ data: [] });
+        if (url.pathname.endsWith("/me/accounts"))
+          return Response.json({
+            data: [
+              ...(!omitTarget
+                ? [
+                    {
+                      id: "111",
+                      name: "Studio Page",
+                      access_token: "fresh-page-token",
+                      instagram_business_account: {
+                        id: "222",
+                        username: "studio_ig",
+                      },
+                    },
+                  ]
+                : []),
+              {
+                id: "333",
+                name: "Other Page",
+                access_token: "other-page-token",
+              },
+            ],
+          });
+        expect(url.pathname).toMatch(/\/111\/subscribed_apps$/);
+        expect(init?.method).toBe("POST");
+        expect(new Headers(init?.headers).get("Authorization")).toBe(
+          "Bearer fresh-page-token",
+        );
+        expect(JSON.parse(String(init?.body)).subscribed_fields).toContain(
+          "messaging_referrals",
+        );
+        return Response.json({ success: subscribed });
+      }),
+    );
+  }
+  const reconnect = async (platform: "facebook" | "instagram" = "facebook") => {
+    const reconnectId =
+      platform === "facebook" ? "facebook:111" : "instagram:222";
+    const { state } = await alice().action(api.integrations.execute, {
+      name: "account.oauth.start",
+      body: { platform, reconnectId },
+    });
+    return alice().action(api.integrations.execute, {
+      name: "account.oauth.exchange",
+      // The OAuth state, not a return-request identifier, chooses the workspace.
+      body: { state, code: "one-time-code", reconnectId: "facebook:333" },
+    });
+  };
+  it.each(["facebook", "instagram"] as const)(
+    "persists %s reconnect in the OAuth callback and retains it after switching away and back",
+    async (platform) => {
+      await authorize([asset(), asset("instagram", "222")]);
+      provider();
+      const facebook = await connectAccount();
+      const instagram = await connectAccount("alice:instagram:222");
+      const selected = platform === "facebook" ? facebook : instagram;
+      const other = platform === "facebook" ? instagram : facebook;
+      await alice().mutation(rawUpdate, {
+        name: "workspaces",
+        method: "POST",
+        body: { action: "switch", id: selected.workspace.id },
+      });
+      await alice().mutation(rawUpdate, {
+        name: "channels",
+        method: "POST",
+        body: { id: selected.channel.id, action: "disable" },
+      });
+      reconnectProvider();
+      const result = await reconnect(platform);
+      expect(result.reconnected).toBe(true);
+      expect(result.reconnectId).toBe(selected.channel.id);
+      expect(JSON.stringify(result)).not.toMatch(/token|assetId/);
+      expect((await get("channels"))[0].reconnect).toBeNull();
+      expect((await get("channels"))[0].enabled).toBe(false);
+      await alice().mutation(rawUpdate, {
+        name: "workspaces",
+        method: "POST",
+        body: { action: "switch", id: other.workspace.id },
+      });
+      expect((await get("channels"))[0].reconnect.reason).toBe("update");
+      await alice().mutation(rawUpdate, {
+        name: "workspaces",
+        method: "POST",
+        body: { action: "switch", id: selected.workspace.id },
+      });
+      expect((await get("channels"))[0].reconnect).toBeNull();
+      expect(
+        (await alice().query(api.account.catalog, {})).items.find(
+          (item: any) => item.id === selected.channel.id,
+        ).reconnect,
+      ).toBeUndefined();
+      expect(
+        await t.run((ctx) => ctx.db.query("workspaces").collect()),
+      ).toHaveLength(2);
+      expect(await jobs()).toHaveLength(0);
+    },
+  );
+  it.each([
+    [{ omitTarget: true }, /did not grant access.*this workspace/],
+    [{ missingPermission: true }, /did not grant all permissions/],
+    [{ subscribed: false }, /did not confirm the connection/],
+  ] as const)(
+    "keeps the stored notice when reconnect cannot complete (%j)",
+    async (options, message) => {
+      await authorize([asset(), asset("instagram", "222")]);
+      provider();
+      const initial = await connectAccount();
+      reconnectProvider(options);
+      await expect(reconnect()).rejects.toThrow(message);
+      const [stored] = await get("channels");
+      expect(stored.connectedAt).toBe(initial.channel.connectedAt);
+      expect(stored.connection).toBeUndefined();
+      expect(stored.reconnect.reason).toBe("update");
+      expect(await jobs()).toHaveLength(0);
+      if ("omitTarget" in options || "missingPermission" in options)
+        expect(
+          (fetch as any).mock.calls.some(([url]: [URL]) =>
+            String(url).includes("subscribed_apps"),
+          ),
+        ).toBe(false);
+    },
+  );
   it("installs Instagram through its linked Page before Facebook is connected", async () => {
     await authorize([asset(), asset("instagram", "222")]);
     provider();
@@ -1039,6 +1267,129 @@ describe("account channels and one-channel workspaces", () => {
     expect(
       await t.run((ctx) => ctx.db.query("workspaces").collect()),
     ).toHaveLength(1);
+  });
+  it("only clears the account reconnect notice after refreshed authorization and a confirmed subscription", async () => {
+    await authorize();
+    provider();
+    const first = await connectAccount();
+    expect(
+      (await alice().query(api.account.catalog, {})).items[0].reconnect.reason,
+    ).toBe("update");
+    await authorize([
+      {
+        ...asset(),
+        connection: {
+          revision: META_CONNECTION_REVISION,
+          permissions: requiredMetaPermissions("facebook"),
+        },
+      },
+    ]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ success: false })),
+    );
+    await expect(connectAccount()).rejects.toThrow(/did not confirm/);
+    expect(
+      (await alice().query(api.account.catalog, {})).items[0].reconnect.reason,
+    ).toBe("update");
+    provider();
+    const current = await connectAccount();
+    expect(current.workspace.id).toBe(first.workspace.id);
+    expect(current.channel.connection.revision).toBe(META_CONNECTION_REVISION);
+    expect(
+      (await alice().query(api.account.catalog, {})).items[0].reconnect,
+    ).toBeUndefined();
+    expect((await bob().query(api.account.catalog, {})).items).toEqual([]);
+  });
+  it("keeps denied permissions visible even when Meta accepts the Page subscription", async () => {
+    await authorize([
+      {
+        ...asset(),
+        connection: {
+          revision: META_CONNECTION_REVISION,
+          permissions: requiredMetaPermissions("facebook").filter(
+            (scope) => scope !== "pages_messaging",
+          ),
+        },
+      },
+    ]);
+    provider();
+    await connectAccount();
+    expect(
+      (await alice().query(api.account.catalog, {})).items[0].reconnect.reason,
+    ).toBe("permissions");
+  });
+  it("clears only the reconnected workspace even when OAuth refreshes assets for several Pages", async () => {
+    const other = asset("facebook", "333", "333");
+    await authorize([asset(), other]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ success: true })),
+    );
+    const first = await connectAccount();
+    const second = await connectAccount("alice:facebook:333");
+    const connection = {
+      revision: META_CONNECTION_REVISION,
+      permissions: requiredMetaPermissions("facebook"),
+    };
+    await authorize([
+      { ...asset(), connection },
+      { ...other, connection },
+    ]);
+    await connectAccount();
+    const catalog = await alice().query(api.account.catalog, {});
+    expect(
+      catalog.items.find((item: any) => item.id === "facebook:111").reconnect,
+    ).toBeUndefined();
+    expect(
+      catalog.items.find((item: any) => item.id === "facebook:333").reconnect
+        .reason,
+    ).toBe("update");
+    expect((await get("channels"))[0].reconnect).toBeNull();
+    await alice().mutation(rawUpdate, {
+      name: "workspaces",
+      method: "POST",
+      body: { action: "switch", id: second.workspace.id },
+    });
+    expect((await get("channels"))[0].id).toBe("facebook:333");
+    expect((await get("channels"))[0].reconnect.reason).toBe("update");
+    await alice().mutation(rawUpdate, {
+      name: "workspaces",
+      method: "POST",
+      body: { action: "switch", id: first.workspace.id },
+    });
+    expect((await get("channels"))[0].reconnect).toBeNull();
+  });
+  it("an identity-only check cannot acknowledge a connection update or clear lost messaging access", async () => {
+    await authorize();
+    provider();
+    const connected = await connectAccount();
+    await t.run(async (ctx) => {
+      const s = new Store(ctx),
+        row = (await s.get(
+          "channels",
+          "facebook:111",
+          connected.workspace.id,
+        ))!;
+      await s.patch(row, {
+        data: { ...row.data, reauthorizationRequired: true },
+      });
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ id: "111" })),
+    );
+    await alice().action(api.integrations.execute, {
+      name: "channels.check",
+      body: { id: "facebook:111" },
+    });
+    const [checked] = await get("channels");
+    expect(checked.health).toBe("healthy");
+    expect(checked.connection).toBeUndefined();
+    expect(checked.reauthorizationRequired).toBe(true);
+    expect(
+      (await alice().query(api.account.catalog, {})).items[0].reconnect.reason,
+    ).toBe("authorization");
   });
   it("rejects a different second channel through both legacy connection mutations", async () => {
     await authorize();
@@ -1746,9 +2097,11 @@ describe("interactive message delivery", () => {
     expect(thanks[0].data.message.attachment.payload.text).toBe(
       "Thank you jules@example.com",
     );
-    expect((await get("contacts")).items[0].fields.email).toBe(
-      "jules@example.com",
-    );
+    expect(
+      (await get("contacts")).items.find(
+        (person: any) => person.authorId === "999",
+      ).fields.email,
+    ).toBe("jules@example.com");
     expect((await get("contacts")).items[0].subscription).toBe("unknown");
     expect(
       (await jobs()).filter((j) => j.data.nodeId === "media"),
@@ -2081,5 +2434,959 @@ describe("interactive message delivery", () => {
         (job) => job.data.nodeId === "subscription-fallback",
       ),
     ).toHaveLength(0);
+  });
+});
+
+describe("automation control steps", () => {
+  const textNode = (id: string) => ({
+    id,
+    name: id,
+    sendMode: "within_window",
+    blocks: [
+      { id: `${id}-text`, type: "text", text: `${id}: {{email}}`, buttons: [] },
+    ],
+    quickReplies: [],
+  });
+  const edge = (source: string, sourceHandle: string, target: string) => ({
+    id: `${source}:${sourceHandle}`,
+    source,
+    sourceHandle,
+    target,
+  });
+  async function setup(
+    steps: AutomationStep[],
+    edges: ReturnType<typeof edge>[],
+    beforePublish?: (workspace: string) => Promise<void>,
+  ) {
+    const { w, draft } = await seed();
+    await beforePublish?.(w.id);
+    const flow = await save({
+      ...draft,
+      publicReply: "",
+      replyVariants: [],
+      messageNodes: [
+        {
+          id: "private-reply",
+          name: "Entry",
+          blocks: [
+            {
+              id: "entry-text",
+              type: "text",
+              text: "Reply to continue",
+              buttons: [],
+            },
+          ],
+          quickReplies: [],
+        },
+        textNode("yes-message"),
+        textNode("no-message"),
+      ],
+      steps,
+      graph: {
+        version: 1,
+        positions: {},
+        edges: [
+          { id: "trigger", source: "comment-trigger", target: "private-reply" },
+          edge("private-reply", "response", steps[0].id),
+          ...edges,
+        ],
+      },
+      intent: "publish",
+    });
+    await t.mutation(internal.delivery.ingest, { events: [event()] });
+    const first = (await jobs())[0];
+    await t.run(async (ctx) =>
+      new Store(ctx).patch((await new Store(ctx).get("jobs", first.id))!, {
+        status: "processing",
+        attempts: 1,
+      }),
+    );
+    await t.mutation(internal.delivery.finish, {
+      id: first.id,
+      attempt: 1,
+      outcome: "sent",
+      error: "",
+      providerId: "fixture",
+      recipientId: "recipient",
+    });
+    return { w, flow, first };
+  }
+  async function reply(text = "help", id = "reply") {
+    await t.mutation(internal.delivery.interact, {
+      events: [
+        {
+          id,
+          text,
+          senderId: "recipient",
+          accountId: "123",
+          platform: "instagram",
+          timestamp: Date.now(),
+        },
+      ],
+    });
+  }
+  const condition: AutomationStep = {
+    id: "condition",
+    name: "Condition",
+    type: "condition",
+    field: "email",
+    operator: "equals",
+    value: "test@example.com",
+  };
+  it("updates real contact fields before routing and delivers only the matching branch", async () => {
+    const actions: AutomationStep = {
+      id: "actions",
+      name: "Actions",
+      type: "actions",
+      actions: [
+        { type: "set_field", field: "email", value: "test@example.com" },
+      ],
+    };
+    const { w } = await setup(
+      [actions, condition],
+      [
+        edge("actions", "next", "condition"),
+        edge("condition", "yes", "yes-message"),
+        edge("condition", "no", "no-message"),
+      ],
+    );
+    await reply();
+    const queued = (await jobs()).filter((j) => j.status === "pending");
+    expect(queued.map((j) => j.data.nodeId)).toEqual(["yes-message"]);
+    expect(queued[0].data.message.text).toBe("yes-message: test@example.com");
+    expect(queued[0].data.sendMode).toBe("within_window");
+    const people = await t.run((ctx) => new Store(ctx).all("contacts", w.id));
+    expect(people[0].fields.email).toBe("test@example.com");
+  });
+  it.each([0, 0.99])(
+    "chooses exactly one weighted output at %s",
+    async (random) => {
+      const step: AutomationStep = {
+        id: "random",
+        name: "Randomizer",
+        type: "randomizer",
+        branches: [
+          { id: "a", name: "A", weight: 20 },
+          { id: "b", name: "B", weight: 80 },
+        ],
+      };
+      await setup(
+        [step],
+        [edge(step.id, "a", "yes-message"), edge(step.id, "b", "no-message")],
+      );
+      const spy = vi.spyOn(Math, "random").mockReturnValue(random);
+      try {
+        await reply();
+      } finally {
+        spy.mockRestore();
+      }
+      expect(
+        (await jobs())
+          .filter((j) => j.status === "pending")
+          .map((j) => j.data.nodeId),
+      ).toEqual([random === 0 ? "yes-message" : "no-message"]);
+    },
+  );
+  it("keeps a contact on its saved randomizer branch across separate conversations", async () => {
+    const step: AutomationStep = {
+      id: "random",
+      name: "Randomizer",
+      type: "randomizer",
+      randomEveryTime: false,
+      branches: [
+        { id: "a", name: "A", weight: 50 },
+        { id: "b", name: "B", weight: 50 },
+      ],
+    };
+    const { w, flow, first } = await setup(
+      [step],
+      [edge("random", "a", "yes-message"), edge("random", "b", "no-message")],
+    );
+    const spy = vi.spyOn(Math, "random").mockReturnValue(0);
+    try {
+      await reply();
+      vi.setSystemTime(Date.now() + 10);
+      await t.mutation(internal.delivery.ingest, {
+        events: [{ ...event(), id: "comment-2" }],
+      });
+      const next = (await jobs()).find(
+        (j) => j.data.nodeId === "private-reply" && j.id !== first.id,
+      )!;
+      await t.run(async (ctx) =>
+        new Store(ctx).patch((await new Store(ctx).get("jobs", next.id))!, {
+          status: "processing",
+          attempts: 1,
+        }),
+      );
+      await t.mutation(internal.delivery.finish, {
+        id: next.id,
+        attempt: 1,
+        outcome: "sent",
+        error: "",
+        providerId: "second",
+        recipientId: "recipient",
+      });
+      spy.mockReturnValue(0.99);
+      await reply("help again", "reply-2");
+      expect(
+        (await jobs()).filter((j) => j.data.nodeId === "yes-message"),
+      ).toHaveLength(2);
+      expect(
+        (await jobs()).filter((j) => j.data.nodeId === "no-message"),
+      ).toHaveLength(0);
+      const contact = (
+        await t.run((ctx) => new Store(ctx).all("contacts", w.id))
+      )[0];
+      expect(contact.randomizerChoices?.[`${flow.id}:random`]).toBe("a");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+  it("schedules a specific date in account timezone and stops a past-date path", async () => {
+    vi.setSystemTime(Date.parse("2026-11-13T00:00Z"));
+    const step: AutomationStep = {
+      id: "wait",
+      name: "Smart Delay",
+      type: "smart_delay",
+      mode: "date",
+      dateTime: "2026-11-14T09:00",
+      duration: 1,
+      unit: "minutes",
+    };
+    const { w, first } = await setup(
+      [step, condition],
+      [
+        edge("wait", "next", "condition"),
+        edge("condition", "yes", "yes-message"),
+        edge("condition", "no", "no-message"),
+      ],
+      async (workspace) => {
+        await t.run((ctx) =>
+          new Store(ctx).put("workspace_settings", {
+            id: workspace,
+            workspace,
+            data: { timezone: "Asia/Tokyo" },
+          }),
+        );
+      },
+    );
+    await reply();
+    let session = await t.run((ctx) =>
+      new Store(ctx).get("message_sessions", first.data.sessionId, w.id),
+    );
+    expect(session!.data.waiting.due).toBe(Date.parse("2026-11-14T00:00Z"));
+    // Re-entering the same published date after it has passed must not advance.
+    vi.setSystemTime(Date.parse("2026-11-15T00:00Z"));
+    await t.run(async (ctx) => {
+      const { enqueueNode } = await import("../convex/conversation");
+      await enqueueNode(new Store(ctx), ctx, session!, "wait", "past-date");
+    });
+    session = await t.run((ctx) =>
+      new Store(ctx).get("message_sessions", first.data.sessionId, w.id),
+    );
+    expect(session!.data.stepError).toMatch(/already passed/);
+    expect(
+      (await jobs()).filter((j) => j.data.nodeId !== "private-reply"),
+    ).toHaveLength(0);
+  });
+  it("moves delivery into allowed hours and rechecks a late scheduled callback", async () => {
+    vi.setSystemTime(Date.parse("2026-11-13T16:59:30Z"));
+    const step: AutomationStep = {
+      id: "wait",
+      name: "Smart Delay",
+      type: "smart_delay",
+      duration: 1,
+      unit: "minutes",
+      sendHours: { start: "09:00", end: "17:00" },
+    };
+    const { w, first } = await setup(
+      [step, condition],
+      [
+        edge("wait", "next", "condition"),
+        edge("condition", "yes", "yes-message"),
+        edge("condition", "no", "no-message"),
+      ],
+    );
+    await reply();
+    let session = await t.run((ctx) =>
+      new Store(ctx).get("message_sessions", first.data.sessionId, w.id),
+    );
+    expect(session!.data.waiting.due).toBe(Date.parse("2026-11-14T09:00Z"));
+    const args = {
+      sessionId: session!.id,
+      workspace: w.id,
+      nodeId: "wait",
+      token: session!.data.waiting.token,
+      eventKey: "resume",
+    };
+    vi.setSystemTime(Date.parse("2026-11-14T20:00Z"));
+    await t.mutation(internal.delivery.resumeStep, args);
+    expect(await jobs()).toHaveLength(1);
+    session = await t.run((ctx) =>
+      new Store(ctx).get("message_sessions", first.data.sessionId, w.id),
+    );
+    expect(session!.data.waiting.due).toBe(Date.parse("2026-11-15T09:00Z"));
+    vi.setSystemTime(Date.parse("2026-11-15T09:00Z"));
+    await t.mutation(internal.delivery.resumeStep, args);
+    expect(
+      (await jobs()).filter((j) => j.data.nodeId === "no-message"),
+    ).toHaveLength(1);
+  });
+  it("durably resumes a delay once, preserves new replies, and rejects early or foreign callbacks", async () => {
+    const delay: AutomationStep = {
+      id: "wait",
+      name: "Smart Delay",
+      type: "smart_delay",
+      duration: 1,
+      unit: "minutes",
+    };
+    const { w, first } = await setup(
+      [delay, condition],
+      [
+        edge("wait", "next", "condition"),
+        edge("condition", "yes", "yes-message"),
+        edge("condition", "no", "no-message"),
+      ],
+    );
+    await reply();
+    const session = await t.run((ctx) =>
+      new Store(ctx).get("message_sessions", first.data.sessionId, w.id),
+    );
+    const args = {
+      sessionId: session!.id,
+      workspace: w.id,
+      nodeId: "wait",
+      token: session!.data.waiting.token,
+      eventKey: "resume",
+    };
+    await t.mutation(internal.delivery.resumeStep, args);
+    expect(await jobs()).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 60001);
+    await reply("New answer", "reply-during-delay");
+    const refreshed = await t.run((ctx) =>
+      new Store(ctx).get("message_sessions", first.data.sessionId, w.id),
+    );
+    expect(refreshed!.data.variables.last_text_input).toBe("New answer");
+    await t.mutation(internal.delivery.interact, {
+      events: [
+        {
+          id: "consent-during-delay",
+          text: "",
+          senderId: "recipient",
+          accountId: "123",
+          platform: "instagram",
+          timestamp: Date.now(),
+          optinStatus: "subscribed",
+        },
+      ],
+    });
+    const consenting = await t.run((ctx) =>
+      new Store(ctx).get("message_sessions", first.data.sessionId, w.id),
+    );
+    expect(consenting!.data.variables.subscription_status).toBe("subscribed");
+    expect(consenting!.data.variables.last_text_input).toBe("New answer");
+    expect(
+      (await t.run((ctx) => new Store(ctx).all("contacts", w.id)))[0].fields
+        .subscription_status,
+    ).toBe("subscribed");
+    await t.mutation(internal.delivery.resumeStep, {
+      ...args,
+      workspace: "someone-else",
+    });
+    expect(await jobs()).toHaveLength(1);
+    await t.mutation(internal.delivery.resumeStep, args);
+    await t.mutation(internal.delivery.resumeStep, args);
+    expect(
+      (await jobs())
+        .filter((j) => j.status === "pending")
+        .map((j) => j.data.nodeId),
+    ).toEqual(["no-message"]);
+  });
+  it("does not resume a paused automation after a delay", async () => {
+    const delay: AutomationStep = {
+      id: "wait",
+      name: "Smart Delay",
+      type: "smart_delay",
+      duration: 1,
+      unit: "seconds",
+    };
+    const { w, first, flow } = await setup(
+      [delay, condition],
+      [
+        edge("wait", "next", "condition"),
+        edge("condition", "yes", "yes-message"),
+        edge("condition", "no", "no-message"),
+      ],
+    );
+    await reply();
+    const session = await t.run((ctx) =>
+      new Store(ctx).get("message_sessions", first.data.sessionId, w.id),
+    );
+    await save({ ...flow, intent: "pause" });
+    vi.setSystemTime(Date.now() + 1001);
+    await t.mutation(internal.delivery.resumeStep, {
+      sessionId: session!.id,
+      workspace: w.id,
+      nodeId: "wait",
+      token: session!.data.waiting.token,
+      eventKey: "resume",
+    });
+    expect(await jobs()).toHaveLength(1);
+  });
+  it("adds and removes workspace tags in sequence around a durable delay", async () => {
+    const add: AutomationStep = {
+      id: "tag",
+      name: "Add tag",
+      type: "actions",
+      actions: [{ type: "add_tag", tagId: "customer" }],
+    };
+    const wait: AutomationStep = {
+      id: "wait",
+      name: "Wait",
+      type: "smart_delay",
+      duration: 1,
+      unit: "seconds",
+    };
+    const remove: AutomationStep = {
+      id: "untag",
+      name: "Remove tag",
+      type: "actions",
+      actions: [{ type: "remove_tag", tagId: "customer" }],
+    };
+    const { w, first } = await setup(
+      [add, wait, remove, condition],
+      [
+        edge("tag", "next", "wait"),
+        edge("wait", "next", "untag"),
+        edge("untag", "next", "condition"),
+        edge("condition", "yes", "yes-message"),
+        edge("condition", "no", "no-message"),
+      ],
+      async (workspace) => {
+        await t.run(async (ctx) =>
+          new Store(ctx).put("tags", {
+            id: "customer",
+            workspace,
+            name: "Customer",
+          }),
+        );
+      },
+    );
+    await reply();
+    expect(
+      await t.run((ctx) => new Store(ctx).all("contact_tags", w.id)),
+    ).toHaveLength(1);
+    const session = await t.run((ctx) =>
+      new Store(ctx).get("message_sessions", first.data.sessionId, w.id),
+    );
+    vi.setSystemTime(Date.now() + 1001);
+    await t.mutation(internal.delivery.resumeStep, {
+      sessionId: session!.id,
+      workspace: w.id,
+      nodeId: "wait",
+      token: session!.data.waiting.token,
+      eventKey: "resume",
+    });
+    expect(
+      await t.run((ctx) => new Store(ctx).all("contact_tags", w.id)),
+    ).toHaveLength(0);
+  });
+  it("rejects foreign-workspace tags and automation targets at publication", async () => {
+    const { draft } = await seed();
+    const other = await create(bob(), "Other workspace");
+    await t.run(async (ctx) => {
+      const s = new Store(ctx);
+      await s.put("tags", {
+        id: "foreign-tag",
+        workspace: other.id,
+        name: "Private tag",
+      });
+      await s.put("automations", {
+        id: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+        workspace: other.id,
+        data: { ...draft, id: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa" },
+      });
+    });
+    await expect(
+      save({
+        ...draft,
+        steps: [
+          {
+            id: "bad",
+            name: "Actions",
+            type: "actions",
+            actions: [{ type: "add_tag", tagId: "foreign-tag" }],
+          },
+        ],
+        intent: "publish",
+      }),
+    ).rejects.toThrow(/existing workspace tag/);
+    await expect(
+      save({
+        ...draft,
+        steps: [
+          {
+            id: "bad",
+            name: "Start Automation",
+            type: "start_automation",
+            automationId: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+          },
+        ],
+        intent: "publish",
+      }),
+    ).rejects.toThrow(/workspace's account/);
+  });
+  it("requires AI backend configuration at publication while preserving its draft", async () => {
+    const { draft } = await seed();
+    const ai = {
+      id: "ai",
+      name: "AI Step",
+      type: "ai",
+      prompt: "Help the contact",
+      previewReply: "Sample",
+    };
+    const body = {
+      ...draft,
+      steps: [ai],
+      graph: {
+        version: 1,
+        positions: {},
+        edges: [
+          { id: "trigger", source: "comment-trigger", target: "private-reply" },
+          {
+            id: "public",
+            source: "comment-trigger",
+            target: "public-response",
+          },
+          edge("private-reply", "response", "ai"),
+          edge("ai", "next", "end"),
+        ],
+      },
+      messageNodes: [
+        {
+          id: "private-reply",
+          name: "Entry",
+          blocks: [{ id: "entry", type: "text", text: "Entry", buttons: [] }],
+          quickReplies: [],
+        },
+        textNode("end"),
+      ],
+    };
+    const saved = await save(body);
+    expect(saved.steps[0].prompt).toBe("Help the contact");
+    await expect(save({ ...saved, intent: "publish" })).rejects.toThrow(
+      /OPENAI_API_KEY/,
+    );
+  });
+  it("freezes an AI reply before dispatch and reuses it on a safe Meta retry", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "fixture-ai-key");
+    vi.stubEnv("AI_STEP_MODEL", "configured-model");
+    const ai: AutomationStep = {
+      id: "ai",
+      name: "AI Step",
+      type: "ai",
+      prompt: "Help the contact",
+      previewReply: "Sample",
+    };
+    await setup(
+      [ai, condition],
+      [
+        edge("ai", "next", "condition"),
+        edge("condition", "yes", "yes-message"),
+        edge("condition", "no", "no-message"),
+      ],
+    );
+    await reply();
+    vi.stubEnv("DELIVERY_MODE", "live");
+    vi.stubEnv("APP_ENVIRONMENT", "development");
+    vi.stubEnv("ALLOW_DEVELOPMENT_DELIVERY", "true");
+    let aiCalls = 0,
+      metaCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, init) => {
+        if (String(url).startsWith("https://api.openai.com/")) {
+          aiCalls++;
+          return Response.json({
+            choices: [
+              {
+                message: { content: "Generated answer" },
+                finish_reason: "stop",
+              },
+            ],
+          });
+        }
+        metaCalls++;
+        expect(JSON.parse(String(init?.body)).message.text).toBe(
+          "Generated answer",
+        );
+        return metaCalls === 1
+          ? Response.json(
+              {
+                error: { code: 4, is_transient: true, message: "Rate limited" },
+              },
+              { status: 429 },
+            )
+          : Response.json({ message_id: "fixture-ai-message" });
+      }),
+    );
+    await t.mutation(internal.delivery.pump, {});
+    let job = (await jobs()).find((j) => j.data.nodeId === "ai")!;
+    await t.action(internal.send.deliver, {
+      id: job.id,
+      attempt: job.attempts,
+    });
+    job = (await jobs()).find((j) => j.id === job.id)!;
+    expect(job.status).toBe("pending");
+    expect(job.data.aiPrompt).toBeUndefined();
+    expect(job.data.message.text).toBe("Generated answer");
+    expect(job.data.text).toBe("Generated answer");
+    vi.setSystemTime(job.due + 1001);
+    await t.mutation(internal.delivery.pump, {});
+    job = (await jobs()).find((j) => j.id === job.id)!;
+    await t.action(internal.send.deliver, {
+      id: job.id,
+      attempt: job.attempts,
+    });
+    expect((await jobs()).find((j) => j.id === job.id)!.status).toBe("sent");
+    expect(aiCalls).toBe(1);
+    expect(metaCalls).toBe(2);
+  });
+  it("starts a same-account automation through a verified recipient without another private reply", async () => {
+    const { w, draft } = await seed();
+    await save({ ...draft, postId: "456", intent: "publish" });
+    const target = await save({
+      ...rule,
+      name: "Target",
+      postId: "789",
+      publicReply: "",
+      intent: "publish",
+    });
+    const step: AutomationStep = {
+      id: "start",
+      name: "Start Automation",
+      type: "start_automation",
+      automationId: target.id,
+    };
+    const flow = await save({
+      ...draft,
+      postId: "456",
+      publicReply: "",
+      replyVariants: [],
+      steps: [step],
+      graph: {
+        version: 1,
+        positions: {},
+        edges: [
+          { id: "trigger", source: "comment-trigger", target: "private-reply" },
+          edge("private-reply", "response", "start"),
+        ],
+      },
+      intent: "publish",
+    });
+    await t.mutation(internal.delivery.ingest, { events: [event()] });
+    const first = (await jobs())[0];
+    await t.run(async (ctx) =>
+      new Store(ctx).patch((await new Store(ctx).get("jobs", first.id))!, {
+        status: "processing",
+        attempts: 1,
+      }),
+    );
+    await t.mutation(internal.delivery.finish, {
+      id: first.id,
+      attempt: 1,
+      outcome: "sent",
+      error: "",
+      providerId: "fixture",
+      recipientId: "recipient",
+    });
+    await reply();
+    const queued = (await jobs()).find((j) => j.status === "pending")!;
+    expect(queued.automationId).toBe(target.id);
+    expect(queued.data.sendMode).toBe("within_window");
+    expect(queued.data.recipientId).toBe("recipient");
+    const runs = await t.run((ctx) => new Store(ctx).all("runs", w.id));
+    expect(new Set(runs.map((r) => r.automation_id))).toEqual(
+      new Set([flow.id, target.id]),
+    );
+    await expect(
+      save({
+        ...target,
+        steps: [{ ...step, automationId: flow.id }],
+        graph: {
+          version: 1,
+          positions: {},
+          edges: [
+            {
+              id: "trigger",
+              source: "comment-trigger",
+              target: "private-reply",
+            },
+            edge("private-reply", "response", "start"),
+          ],
+        },
+        intent: "publish",
+      }),
+    ).rejects.toThrow(/cycle/);
+  });
+});
+
+describe("Instagram Unified Login", () => {
+  const scopes = requiredMetaPermissions("instagram", "instagram_unified");
+  function instagramProvider({
+    ids = ["222"],
+    business = "500",
+    permissions = scopes,
+    valid = true,
+    appId = "fixture-app",
+    subscribed = true,
+    profileFails = false,
+  } = {}) {
+    vi.stubEnv("META_APP_ID", "fixture-app");
+    vi.stubEnv("META_INSTAGRAM_LOGIN_CONFIG_ID", "unified-config");
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+        const url = new URL(String(input));
+        expect(url.origin).toBe("https://graph.facebook.com");
+        calls.push(url.pathname);
+        if (url.pathname.endsWith("/oauth/access_token")) {
+          expect(url.searchParams.has("fb_exchange_token")).toBe(false);
+          expect(url.searchParams.get("code")).toBe("fresh-code");
+          return Response.json({ access_token: "private-system-token" });
+        }
+        if (url.pathname.endsWith("/debug_token"))
+          return Response.json({
+            data: {
+              app_id: appId,
+              is_valid: valid,
+              type: "SYSTEM_USER",
+              scopes: permissions,
+              expires_at: 0,
+            },
+          });
+        expect(new Headers(init?.headers).get("Authorization")).toBe(
+          "Bearer private-system-token",
+        );
+        if (url.pathname.endsWith("/me"))
+          return Response.json({ id: "900", client_business_id: business });
+        if (url.pathname.endsWith("/me/assigned_instagram_accounts")) {
+          if (url.searchParams.has("after")) {
+            expect(url.searchParams.get("after")).toBe("safe cursor");
+            return Response.json({
+              data: ids.slice(1).map((id) => ({ id, username: `brand${id}` })),
+            });
+          }
+          return Response.json({
+            data: ids.slice(0, 1).map((id) => ({ id, username: `brand${id}` })),
+            ...(ids.length > 1
+              ? {
+                  paging: {
+                    next: "https://evil.test/must-not-follow",
+                    cursors: { after: "safe cursor" },
+                  },
+                }
+              : {}),
+          });
+        }
+        if (url.pathname.endsWith("/subscribed_apps")) {
+          expect(init?.method).toBe("POST");
+          expect(url.pathname).toMatch(/\/(222|333)\/subscribed_apps$/);
+          const fields = JSON.parse(String(init?.body)).subscribed_fields;
+          expect(fields).toContain("comments");
+          expect(fields).toContain("messages");
+          expect(fields).not.toContain("feed");
+          return Response.json({ success: subscribed });
+        }
+        if (ids.some((id) => url.pathname.endsWith(`/${id}`))) {
+          if (profileFails)
+            return Response.json({ error: { code: 200 } }, { status: 403 });
+          const id = url.pathname.split("/").at(-1);
+          return Response.json({
+            id,
+            username: `brand${id}`,
+            name: `Brand ${id}`,
+            profile_picture_url: `https://images.example.test/${id}.jpg`,
+          });
+        }
+        throw new Error(`Unexpected Unified Login request: ${url.pathname}`);
+      }),
+    );
+    return calls;
+  }
+  const startInstagram = async (reconnectId?: string) =>
+    alice().action(api.integrations.execute, {
+      name: "account.oauth.start",
+      body: {
+        platform: "instagram",
+        method: "instagram_unified",
+        ...(reconnectId ? { reconnectId } : {}),
+      },
+    });
+  const exchangeInstagram = async (state: string) =>
+    alice().action(api.integrations.execute, {
+      name: "account.oauth.exchange",
+      body: {
+        state,
+        code: "fresh-code",
+        method: "facebook",
+        configId: "untrusted-config",
+      },
+    });
+  it("automatically connects one fresh Instagram account without Pages and isolates its workspace", async () => {
+    const calls = instagramProvider();
+    const { state } = await startInstagram();
+    const result = await exchangeInstagram(state);
+    expect(result).toEqual({
+      count: 1,
+      platform: "instagram",
+      warnings: [],
+      connected: true,
+    });
+    const catalog = await alice().query(api.account.catalog, {});
+    expect(catalog.items.map((i: any) => i.id)).toEqual(["instagram:222"]);
+    expect(catalog.items[0].connected).toBe(true);
+    expect((await bob().query(api.account.catalog, {})).items).toEqual([]);
+    expect(JSON.stringify(catalog)).not.toMatch(
+      /token|private-system|clientBusinessId/,
+    );
+    const rows = await t.run((ctx) => ctx.db.query("account_assets").collect());
+    expect(rows.every((r) => r.token !== "private-system-token")).toBe(true);
+    expect(rows[0].data.connection).toMatchObject({
+      method: "instagram_unified",
+      clientBusinessId: "500",
+      configId: "unified-config",
+    });
+    expect(
+      await t.run((ctx) => ctx.db.query("workspaces").collect()),
+    ).toHaveLength(1);
+    expect(await jobs()).toHaveLength(0);
+    expect(calls.filter((p) => p.endsWith("/oauth/access_token"))).toHaveLength(
+      1,
+    );
+    expect(calls.some((p) => /me\/(accounts|businesses)$/.test(p))).toBe(false);
+    await expect(exchangeInstagram(state)).rejects.toThrow(/expired/);
+  });
+  it("never chooses an arbitrary Instagram account from a multi-account grant", async () => {
+    const calls = instagramProvider({ ids: ["222", "333"] });
+    await expect(
+      exchangeInstagram((await startInstagram()).state),
+    ).rejects.toThrow(/select only the Instagram account/);
+    expect((await alice().query(api.account.catalog, {})).items).toEqual([]);
+    expect(
+      await t.run((ctx) => ctx.db.query("workspaces").collect()),
+    ).toHaveLength(0);
+    expect(calls.some((p) => p.endsWith("/subscribed_apps"))).toBe(false);
+  });
+  it("retains granted accounts when optional profile fields fail and accumulates different portfolios", async () => {
+    instagramProvider({ ids: ["222"], profileFails: true });
+    await exchangeInstagram((await startInstagram()).state);
+    instagramProvider({ ids: ["333"], business: "501" });
+    await exchangeInstagram((await startInstagram()).state);
+    const catalog = await alice().query(api.account.catalog, {});
+    expect(catalog.items.map((i: any) => i.id)).toEqual([
+      "instagram:222",
+      "instagram:333",
+    ]);
+    expect(catalog.items[0].username).toBe("brand222");
+  });
+  it.each([
+    { permissions: ["instagram_basic"] },
+    { valid: false },
+    { appId: "another-app" },
+    { business: "" },
+    { ids: [] as string[] },
+  ])(
+    "does not save accounts for an invalid or incomplete grant: %j",
+    async (options) => {
+      instagramProvider(options);
+      await expect(
+        exchangeInstagram((await startInstagram()).state),
+      ).rejects.toThrow();
+      expect((await alice().query(api.account.catalog, {})).items).toEqual([]);
+      expect(await jobs()).toHaveLength(0);
+    },
+  );
+  it("scopes cancellation and state consumption to the authorizing identity", async () => {
+    instagramProvider();
+    const { state } = await startInstagram();
+    await expect(
+      bob().action(api.integrations.execute, {
+        name: "account.oauth.exchange",
+        body: { state, code: "fresh-code" },
+      }),
+    ).rejects.toThrow(/expired/);
+    await expect(
+      alice().action(api.integrations.execute, {
+        name: "account.oauth.exchange",
+        body: { state, cancelled: true },
+      }),
+    ).rejects.toThrow(/cancelled/);
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(exchangeInstagram(state)).rejects.toThrow(/expired/);
+  });
+  it("upgrades an existing Instagram workspace only after the account subscription is confirmed", async () => {
+    await alice().mutation(internal.account.change, {
+      kind: "saveAssets",
+      body: {
+        items: [
+          {
+            platform: "instagram",
+            accountId: "222",
+            pageId: "111",
+            name: "Existing Instagram",
+            username: "existing",
+            token: encrypt("old-page-token"),
+          },
+        ],
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ success: true })),
+    );
+    const existing = await alice().action(api.integrations.execute, {
+      name: "account.connect",
+      body: { assetId: "alice:instagram:222" },
+    });
+    const draft = await save({
+      ...rule,
+      channelId: "instagram:222",
+      name: "Keep my draft",
+    });
+    instagramProvider({ subscribed: false });
+    await expect(
+      exchangeInstagram((await startInstagram("instagram:222")).state),
+    ).rejects.toThrow(/did not confirm/);
+    expect((await get("channels"))[0].reconnect.reason).toBe("update");
+    instagramProvider();
+    await expect(
+      bob().action(api.integrations.execute, {
+        name: "account.oauth.start",
+        body: {
+          platform: "instagram",
+          method: "instagram_unified",
+          reconnectId: "instagram:222",
+        },
+      }),
+    ).rejects.toThrow(/another account/);
+    const result = await exchangeInstagram(
+      (await startInstagram("instagram:222")).state,
+    );
+    expect(result.reconnected).toBe(true);
+    const c = (await get("channels"))[0];
+    expect(c.reconnect).toBeNull();
+    expect(c.pageId).toBe("instagram:222");
+    expect(c.connection.method).toBe("instagram_unified");
+    expect(
+      (await alice().query(api.account.catalog, {})).items.find(
+        (i: any) => i.id === c.id,
+      ).workspace.id,
+    ).toBe(existing.workspace.id);
+    expect(
+      (await get("automations")).find((a: any) => a.id === draft.id).name,
+    ).toBe("Keep my draft");
+    expect(await jobs()).toHaveLength(0);
   });
 });

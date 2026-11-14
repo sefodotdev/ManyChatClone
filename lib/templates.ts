@@ -73,5 +73,5 @@ export function recipeDraft(
         publicReply: template.publicReply,
         replyVariants: template.publicReply ? [template.publicReply] : [],
       }
-    : { ...commentDraft };
+    : { ...commentDraft, commentTriggerConfigured: false };
 }

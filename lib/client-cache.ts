@@ -29,6 +29,8 @@ export function affectedResources(url: string): string[] {
     case "/api/tags":
     case "/api/contacts":
       return ["tags", "contacts", "operations"];
+    case "/api/sequences":
+      return ["sequences", "contacts", "automations"];
     case "/api/templates":
       return ["templates", "automations", "operations", "readiness"];
     case "/api/channels":

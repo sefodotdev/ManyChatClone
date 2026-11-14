@@ -7,6 +7,7 @@ import { loadDynamicContent } from "../lib/dynamic-content";
 import { contentMessage } from "../lib/message-content";
 import { decrypt } from "../lib/security";
 import { deliveryRequest } from "../lib/capabilities";
+import { generateStepReply } from "../lib/ai-step";
 
 export const deliver = internalAction({
   args: { id: v.string(), attempt: v.number() },
@@ -15,12 +16,27 @@ export const deliver = internalAction({
     if (!prepared) return;
     let token = "",
       dispatched = false;
+    let reauthorizationRequired = false;
     let outcome: "sent" | "failed" | "review" | "pending" = "failed",
       error = "",
       providerId: string | undefined,
       recipientId: string | undefined;
     try {
       token = decrypt(prepared.token);
+      if (prepared.data.aiPrompt) {
+        const text = await generateStepReply(
+          prepared.data.aiPrompt,
+          prepared.data.aiInput,
+          { key: process.env.OPENAI_API_KEY, model: process.env.AI_STEP_MODEL },
+        );
+        const message = { text };
+        await ctx.runMutation(internal.delivery.freezeDynamic, {
+          id: a.id,
+          attempt: a.attempt,
+          message,
+        });
+        prepared.data.message = message;
+      }
       if (prepared.data.dynamicUrl) {
         const block = await loadDynamicContent(
           prepared.data.dynamicUrl,
@@ -64,8 +80,14 @@ export const deliver = internalAction({
           recipientId = result.recipient.id;
       }
     } catch (e) {
+      reauthorizationRequired =
+        e instanceof MetaError && e.reauthorizationRequired;
       outcome =
-        e instanceof MetaError && !e.uncertain && e.retryable && a.attempt < 5
+        e instanceof MetaError &&
+        !e.uncertain &&
+        e.retryable &&
+        a.attempt < 5 &&
+        !prepared.data.liveComment
           ? "pending"
           : (e instanceof MetaError ? e.uncertain : dispatched)
             ? "review"
@@ -83,6 +105,9 @@ export const deliver = internalAction({
       error,
       ...(providerId ? { providerId } : {}),
       ...(recipientId ? { recipientId } : {}),
+      ...(reauthorizationRequired
+        ? { reauthorizationRequired: true, connectedAt: prepared.connectedAt }
+        : {}),
     });
   },
 });

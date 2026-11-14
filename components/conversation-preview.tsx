@@ -7,7 +7,12 @@ import {
   messageNodes,
   nodeButtons,
   type MessageButton,
+  type MessageNode,
+  messageSendMode,
 } from "@/lib/message-content";
+import { chooseBranch, conditionMatches } from "@/lib/automation-steps";
+import { scheduledDelay } from "@/lib/step-scheduling";
+import { useCachedQuery } from "./data-cache";
 import {
   nameVariables,
   renderVariables,
@@ -16,7 +21,39 @@ import {
 import ChannelAvatar from "./channel-avatar";
 import { Icon } from "./icons";
 
-type Turn = { id: string; values: VariableValues; reply?: string };
+type Turn = {
+  id: string;
+  values: VariableValues;
+  reply?: string;
+  flow?: Partial<Automation>;
+};
+function previewMessages(a: Partial<Automation>): MessageNode[] {
+  return [
+    ...messageNodes(a),
+    ...(a.steps || []).flatMap((step): MessageNode[] =>
+      step.type === "ai"
+        ? [
+            {
+              id: step.id,
+              name: step.name,
+              sendMode: "within_window",
+              quickReplies: [],
+              blocks: [
+                {
+                  id: "ai-reply",
+                  type: "text",
+                  text:
+                    step.previewReply ||
+                    "Add a sample AI reply in this step’s settings to preview its message.",
+                  buttons: [],
+                },
+              ],
+            },
+          ]
+        : [],
+    ),
+  ];
+}
 // Keep preview pacing local; configured automation delays remain separate.
 const messagePauseMs = 650;
 
@@ -54,13 +91,19 @@ export default function ConversationPreview({
   firstName,
   comment,
   channel,
+  timezone = "UTC",
 }: {
   a: Partial<Automation>;
   firstName: string;
   comment: string;
   channel?: Channel;
+  timezone?: string;
 }) {
-  const nodes = useMemo(() => messageNodes(a), [a]);
+  const { data: automations } = useCachedQuery<Automation[]>(
+    a.steps?.some((s) => s.type === "start_automation")
+      ? "/api/automations"
+      : null,
+  );
   const initialValues: VariableValues = {
     ...nameVariables(firstName),
     contact_id: "preview-contact",
@@ -77,6 +120,18 @@ export default function ConversationPreview({
   const [finished, setFinished] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const current = path.at(-1)!;
+  const currentFlow = current.flow || a;
+  const nodes = useMemo(() => previewMessages(currentFlow), [currentFlow]);
+  const control = currentFlow.steps?.find(
+    (s) => s.id === current.id && s.type !== "ai",
+  );
+  const [skippedStep, setSkippedStep] = useState("");
+  const controlDeadline = useRef<{
+    turn: Turn;
+    duration: number;
+    due: number;
+  } | null>(null);
+  const randomizerChoices = useRef<Record<string, string>>({});
   const node = nodes.find((n) => n.id === current.id);
   const waiting = node?.blocks[visibleCount];
   const delay = waiting?.type === "delay" ? waiting : undefined;
@@ -90,11 +145,15 @@ export default function ConversationPreview({
   const automaticTarget =
     delivered &&
     !finished &&
-    node.id !== "private-reply" &&
+    messageSendMode(node) !== "private_reply" &&
     !collection &&
     !subscription &&
     !nodeButtons(node).some((b) => b.action === "node")
-      ? branchTarget(a, node.id, "next")
+      ? branchTarget(
+          currentFlow,
+          node.id,
+          node.id === "private-reply" ? "response" : "next",
+        )
       : undefined;
   const platform = a.platform || "instagram";
   const accountName = channel?.name || "Workspace account";
@@ -102,8 +161,15 @@ export default function ConversationPreview({
     renderVariables(text, values, a.firstNameFallback);
 
   const advance = useCallback(
-    (target: string, reply?: string, values = current.values) => {
-      const next = nodes.find((n) => n.id === target);
+    (
+      target: string,
+      reply?: string,
+      values = current.values,
+      flow = currentFlow,
+    ) => {
+      const next =
+        previewMessages(flow).find((n) => n.id === target) ||
+        flow.steps?.find((s) => s.id === target);
       if (!next) {
         setNotice(
           "This output points to a missing message. Choose a next step in the editor.",
@@ -119,17 +185,18 @@ export default function ConversationPreview({
       }
       setPath((previous) => [
         ...previous.slice(0, -1),
-        { ...previous.at(-1)!, reply },
-        { id: target, values },
+        { ...previous.at(-1)!, reply, flow: currentFlow },
+        { id: target, values, flow },
       ]);
       setVisibleCount(0);
       setNotice("");
       setAnswer("");
+      setSkippedStep("");
     },
-    [nodes, path.length, current.values],
+    [currentFlow, path.length, current.values],
   );
   function follow(handle: string, reply: string, values = current.values) {
-    const target = branchTarget(a, current.id, handle);
+    const target = branchTarget(currentFlow, current.id, handle);
     if (target) advance(target, reply, values);
     else {
       setPath((previous) => [
@@ -149,6 +216,7 @@ export default function ConversationPreview({
     setAnswer("");
     setNotice("");
     setFinished(false);
+    setSkippedStep("");
   }
   useEffect(() => {
     if (!waiting || finished) return;
@@ -163,6 +231,128 @@ export default function ConversationPreview({
     const timer = window.setTimeout(() => advance(automaticTarget), 450);
     return () => window.clearTimeout(timer);
   }, [automaticTarget, current, advance]);
+  useEffect(() => {
+    if (!control || finished) return;
+    let duration = 450;
+    if (control.type === "smart_delay" && skippedStep !== current.id) {
+      try {
+        const due = scheduledDelay(
+          control,
+          Date.now(),
+          current.values,
+          timezone,
+        );
+        if (due === null) {
+          setNotice(
+            "Automation stops here because the selected date has already passed.",
+          );
+          setFinished(true);
+          return;
+        }
+        duration = Math.max(0, due - Date.now());
+      } catch (error) {
+        setNotice((error as Error).message);
+        setFinished(true);
+        return;
+      }
+    }
+    if (
+      controlDeadline.current?.turn !== current ||
+      controlDeadline.current.duration !== duration
+    )
+      controlDeadline.current = {
+        turn: current,
+        duration,
+        due: Date.now() + duration,
+      };
+    const due = controlDeadline.current.due;
+    const execute = () => {
+      let values = { ...current.values },
+        handle = "next";
+      if (control.type === "condition")
+        handle = conditionMatches(control, values) ? "yes" : "no";
+      if (control.type === "randomizer") {
+        const key = `${currentFlow.id || "draft"}:${control.id}`;
+        const previous =
+          control.randomEveryTime === false
+            ? randomizerChoices.current[key]
+            : undefined;
+        handle =
+          previous && control.branches.some((b) => b.id === previous)
+            ? previous
+            : chooseBranch(control, Math.random());
+        if (control.randomEveryTime === false)
+          randomizerChoices.current[key] = handle;
+      }
+      if (control.type === "actions")
+        for (const action of control.actions)
+          if (action.type === "set_field") {
+            values[action.field] = renderVariables(
+              action.value,
+              values,
+              currentFlow.firstNameFallback,
+            );
+            if (action.field === "full_name")
+              values = { ...values, ...nameVariables(values.full_name) };
+          }
+      if (control.type === "start_automation") {
+        const target = automations?.find(
+          (flow) =>
+            flow.id === control.automationId &&
+            !flow.deletedAt &&
+            flow.status === "active" &&
+            flow.triggerEnabled !== false &&
+            (flow.published || flow).channelId === currentFlow.channelId,
+        );
+        if (target) {
+          const flow = target.published || target;
+          advance("private-reply", undefined, values, {
+            ...flow,
+            messageNodes: messageNodes(flow).map((n) =>
+              n.id === "private-reply"
+                ? { ...n, sendMode: "within_window" }
+                : n,
+            ),
+          });
+          return;
+        }
+        setNotice(
+          "Choose an available live automation in this step’s settings.",
+        );
+        setFinished(true);
+        return;
+      }
+      const target = branchTarget(currentFlow, control.id, handle);
+      if (target) advance(target, undefined, values);
+      else {
+        setNotice(
+          "No next step is connected to this output. Connect one in the editor to continue.",
+        );
+        setFinished(true);
+      }
+    };
+    let timer: number;
+    const schedule = () => {
+      const remaining = Math.max(0, due - Date.now());
+      // Browsers clamp timers beyond ~24.8 days to 1 ms. Schedule long waits
+      // in chunks and retain the deadline across unrelated cache updates.
+      timer = window.setTimeout(
+        remaining > 2147483647 ? schedule : execute,
+        Math.min(remaining, 2147483647),
+      );
+    };
+    schedule();
+    return () => window.clearTimeout(timer);
+  }, [
+    control,
+    current,
+    currentFlow,
+    finished,
+    advance,
+    automations,
+    skippedStep,
+    timezone,
+  ]);
   useEffect(() => {
     const element = scroll.current;
     if (element)
@@ -233,8 +423,39 @@ export default function ConversationPreview({
           aria-relevant="additions text"
         >
           {path.map((turn, index) => {
-            const message = nodes.find((n) => n.id === turn.id);
-            if (!message) return null;
+            const flow = turn.flow || a;
+            const message = previewMessages(flow).find((n) => n.id === turn.id);
+            if (!message) {
+              const step = flow.steps?.find((s) => s.id === turn.id);
+              if (step?.type !== "smart_delay")
+                return turn.reply ? (
+                  <div
+                    className="preview-outgoing-row"
+                    key={`${turn.id}-${index}`}
+                  >
+                    <div className="preview-outgoing-bubble">{turn.reply}</div>
+                  </div>
+                ) : null;
+              const active = index === path.length - 1;
+              return (
+                <p className="preview-delay" key={`${turn.id}-${index}`}>
+                  <Icon name="clock" size={12} />
+                  {active ? "Waiting" : "Waited"}{" "}
+                  {step.mode === "date"
+                    ? `until ${step.dateTime?.replace("T", " ") || "a date is set"}`
+                    : `${step.durationExpression || step.duration} ${step.unit}`}
+                  {active && !finished && (
+                    <button
+                      type="button"
+                      className="preview-message-button"
+                      onClick={() => setSkippedStep(current.id)}
+                    >
+                      Skip
+                    </button>
+                  )}
+                </p>
+              );
+            }
             const active = index === path.length - 1;
             const enabled = active && delivered && !finished;
             const blocks = active

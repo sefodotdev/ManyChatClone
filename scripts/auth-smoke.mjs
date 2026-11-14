@@ -246,7 +246,7 @@ try {
     page.getByText("No connected accounts yet", { exact: true }),
   ).toBeVisible();
   await expect(page.locator(".app-header .app-page-title")).toHaveText(
-    "Manage Accounts",
+    "Accounts",
   );
   assert.deepEqual(
     await page.locator(".app-header").evaluate(headerStyle),
@@ -283,14 +283,14 @@ try {
   // The direct fixture insertion bypasses that handoff, so reproduce its cache reset.
   await page.reload();
   await page
-    .locator(".account-page-heading")
+    .locator(".account-content .page-heading")
     .getByRole("link", { name: "New Account", exact: true })
     .click();
   await expect(
     page.getByRole("heading", { name: /Where would you/ }),
   ).toBeVisible();
   await expect(page.locator(".app-header .app-page-title")).toHaveText(
-    "New Account",
+    "Accounts",
   );
   assert.deepEqual(
     await page.locator(".app-header").evaluate(headerStyle),
@@ -301,28 +301,40 @@ try {
     .getByRole("link", { name: /Instagram Connect a professional/ })
     .click();
   await expect(
-    page.getByRole("button", {
-      name: "Connect Authorized fixture on Instagram",
-      exact: true,
-    }),
+    page.getByRole("heading", { name: "Connect Instagram", exact: true }),
   ).toBeVisible();
+  await expect(page.getByRole("table")).toHaveCount(0);
   await expect(
-    page.getByRole("img", { name: "Instagram", exact: true }),
+    page.getByRole("textbox", { name: "Search accounts" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText("Authorized fixture", { exact: true }),
+  ).toHaveCount(0);
+  await page.locator(".instagram-connect-options summary").click();
+  await expect(
+    page.getByText("Meta Business Suite", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: /on Facebook/ })).toHaveCount(
-    0,
-  );
-  await page.setViewportSize({ width: 390, height: 844 });
-  assert.ok(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    ),
-  );
-  if (process.env.AUTH_ARTIFACT_DIR)
-    await page.screenshot({
-      path: join(process.env.AUTH_ARTIFACT_DIR, "new-account-mobile.png"),
-      fullPage: true,
-    });
+  for (const width of [1880, 1280, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: width > 760 ? 1017 : 844 });
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    );
+    const panel = await page.locator(".instagram-connect-main").boundingBox();
+    const intro = await page.locator(".instagram-connect-intro").boundingBox();
+    assert.ok(
+      width > 760 ? panel.x >= intro.width - 1 : panel.y >= intro.height - 1,
+    );
+    if (process.env.AUTH_ARTIFACT_DIR)
+      await page.screenshot({
+        path: join(
+          process.env.AUTH_ARTIFACT_DIR,
+          `instagram-connect-${width}.png`,
+        ),
+        fullPage: true,
+      });
+  }
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${origin}/account`);
   await expect(
@@ -538,13 +550,16 @@ try {
     .getByRole("button", { name: "Continue with Google", exact: true })
     .click();
   await expect.poll(() => googleRedirect, { timeout: 25000 }).toBe(true);
-  await page.goto(`${origin}/sign-in`);
+  // The aborted Google navigation can still commit its browser error page.
+  // Use a fresh tab for the independent Facebook redirect check.
+  const facebookPage = await context.newPage();
+  await facebookPage.goto(`${origin}/sign-in`);
   let facebookRedirect = false;
-  await page.route(/^https:\/\/(?:www\.)?facebook\.com\//, (route) => {
+  await facebookPage.route(/^https:\/\/(?:www\.)?facebook\.com\//, (route) => {
     facebookRedirect = true;
     return route.abort();
   });
-  await page
+  await facebookPage
     .getByRole("button", { name: "Sign in with Facebook", exact: true })
     .click();
   await expect.poll(() => facebookRedirect, { timeout: 25000 }).toBe(true);

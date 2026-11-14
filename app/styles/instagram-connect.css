@@ -1,0 +1,242 @@
+.instagram-connect {
+  display: grid;
+  grid-template-columns: minmax(0, 44%) minmax(0, 1fr);
+  min-height: 100svh;
+  background: #fff;
+  color: var(--ink);
+}
+.instagram-connect-intro {
+  background: #f5f5f5;
+  padding: 56px clamp(32px, 8.8vw, 168px) 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.instagram-connect-brand {
+  flex: 0 0 auto;
+  padding: 0;
+  height: auto;
+}
+.instagram-connect-brand strong {
+  font-size: 22px;
+  letter-spacing: -0.04em;
+}
+.instagram-connect-brand .app-brand-symbol {
+  width: 30px;
+  height: 30px;
+}
+.instagram-connect-identity {
+  width: 100%;
+  margin-block: auto;
+  padding-block: 72px;
+}
+.instagram-connect-art {
+  position: relative;
+  width: 168px;
+  height: 168px;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  margin-bottom: 40px;
+}
+.instagram-connect-art-accent {
+  position: absolute;
+  inset: 18px 10px 12px 38px;
+  border-radius: 28px;
+  background: #e900e4;
+  transform: rotate(22deg);
+  z-index: -1;
+}
+.instagram-connect-art-camera {
+  width: 144px;
+  height: 144px;
+  display: grid;
+  place-items: center;
+  border-radius: 36px;
+  background: #98dbe0;
+  color: #4940cd;
+  transform: rotate(-12deg);
+}
+.instagram-connect-art-camera svg {
+  transform: rotate(12deg);
+}
+.instagram-connect h1 {
+  font-size: clamp(36px, 3.2vw, 56px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.12;
+  margin: 0 0 32px;
+  text-wrap: balance;
+}
+.instagram-connect-identity > p {
+  font-size: 18px;
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 0;
+}
+.instagram-connect-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 16px;
+  color: #006eea;
+  text-decoration: none;
+}
+.instagram-connect-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 72px 48px;
+}
+.instagram-connect-actions {
+  width: 100%;
+  max-width: 476px;
+}
+.instagram-connect h2 {
+  margin: 0 0 12px;
+  font-size: 21px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.instagram-connect-actions > p {
+  margin: 0 0 20px;
+  font-size: 18px;
+  line-height: 1.5;
+}
+.instagram-connect .button {
+  min-height: 46px;
+  width: 100%;
+  justify-content: center;
+  font-size: 17px;
+  border-radius: 7px;
+}
+.instagram-connect-primary {
+  margin-bottom: 20px;
+}
+.instagram-connect-security {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 24px 20px;
+  background: #f5f5f5;
+  border-radius: 8px;
+  margin-bottom: 16px;
+}
+.instagram-connect-security > svg {
+  flex: 0 0 auto;
+  color: #2868bc;
+}
+.instagram-connect-security strong {
+  font-size: 16px;
+  font-weight: 500;
+}
+.instagram-connect-security p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.instagram-connect-options summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+  color: #006eea;
+  font-size: 15px;
+  min-height: 44px;
+  padding: 0 12px;
+}
+.instagram-connect-options summary::-webkit-details-marker {
+  display: none;
+}
+.instagram-connect-options[open] summary svg {
+  transform: rotate(180deg);
+}
+.instagram-connect-options-body {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+.instagram-connect-options-body > p {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0 0 8px;
+  color: var(--muted);
+}
+.instagram-connect-context {
+  color: var(--muted);
+  font-size: 14px !important;
+}
+.instagram-connect-feedback {
+  color: #a82020;
+  font-size: 15px !important;
+}
+.instagram-connect :is(a, button, summary):focus-visible {
+  outline: 3px solid #006eea;
+  outline-offset: 4px;
+}
+@media (max-width: 1100px) {
+  .instagram-connect-intro {
+    padding-inline: 40px;
+  }
+  .instagram-connect-main {
+    padding-inline: 40px;
+  }
+}
+@media (max-width: 760px) {
+  .instagram-connect {
+    display: block;
+  }
+  .instagram-connect-intro {
+    padding: 28px 24px 24px;
+  }
+  .instagram-connect-brand strong {
+    font-size: 20px;
+  }
+  .instagram-connect-identity {
+    padding-block: 32px 24px;
+  }
+  .instagram-connect-art {
+    width: 104px;
+    height: 104px;
+    margin-bottom: 24px;
+  }
+  .instagram-connect-art-camera {
+    width: 88px;
+    height: 88px;
+    border-radius: 24px;
+  }
+  .instagram-connect-art-camera svg {
+    width: 68px;
+    height: 68px;
+  }
+  .instagram-connect-art-accent {
+    border-radius: 20px;
+    inset: 12px 0 8px 24px;
+  }
+  .instagram-connect h1 {
+    font-size: 36px;
+    margin-bottom: 16px;
+  }
+  .instagram-connect-identity > p {
+    font-size: 16px;
+  }
+  .instagram-connect-back {
+    font-size: 14px;
+  }
+  .instagram-connect-main {
+    padding: 36px 24px 48px;
+  }
+  .instagram-connect-actions > p {
+    font-size: 16px;
+  }
+  .instagram-connect h2 {
+    font-size: 20px;
+  }
+  .instagram-connect-security {
+    padding: 20px 16px;
+    gap: 12px;
+  }
+}

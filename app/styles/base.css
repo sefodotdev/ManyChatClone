@@ -437,6 +437,20 @@
   color: var(--muted);
   margin-top: 4px;
 }
+.account-connection-options {
+  margin: 0 0 24px;
+  font-size: 14px;
+}
+.account-connection-options summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 10px 0;
+}
+.account-connection-options p {
+  color: var(--muted);
+  margin: 4px 0 12px;
+  line-height: 1.6;
+}
 .account-footer {
   display: flex;
   align-items: center;

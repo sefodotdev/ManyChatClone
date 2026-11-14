@@ -9,6 +9,13 @@ import {
 import { templates, recipeDraft } from "../lib/templates";
 import { automationSchema } from "../lib/automation";
 import type { Automation } from "../lib/types";
+import {
+  sequenceSchema,
+  editableSystemFields,
+  customFieldKey,
+} from "../lib/triggers";
+import { nameVariables } from "../lib/message-variables";
+import { subscribeSequence } from "./sequence_runtime";
 
 export async function write(
   s: Store,
@@ -167,6 +174,76 @@ export async function write(
     return result;
   }
   if (name === "contacts") {
+    if (["set_field", "sequence"].includes(body.action)) {
+      const person =
+        typeof body.id === "string"
+          ? await s.get("contacts", body.id, ws)
+          : null;
+      if (!person) fail("Contact not found.", 404);
+      if (body.action === "sequence") {
+        if (
+          typeof body.sequenceId !== "string" ||
+          typeof body.remove !== "boolean"
+        )
+          fail("Choose a sequence and subscription action.");
+        await subscribeSequence(s, ws, person.id, body.sequenceId, body.remove);
+        await s.audit(
+          ws,
+          body.remove
+            ? "contact.sequence.unsubscribe"
+            : "contact.sequence.subscribe",
+          person.id,
+        );
+      } else {
+        if (
+          typeof body.field !== "string" ||
+          typeof body.value !== "string" ||
+          body.value.length > 1000
+        )
+          fail("Provide a field and a value of at most 1,000 characters.");
+        if (body.kind === "custom") {
+          if (!customFieldKey.test(body.field))
+            fail(
+              "Use a lowercase custom field key of 1–60 letters, numbers or underscores.",
+            );
+          const fields = { ...person.custom_fields, [body.field]: body.value };
+          if (Object.keys(fields).length > 100)
+            fail("A contact can have up to 100 custom fields.");
+          await s.patch(person, { custom_fields: fields, updated: now() });
+        } else {
+          if (
+            body.kind !== "system" ||
+            !editableSystemFields.includes(body.field)
+          )
+            fail("This system field cannot be changed manually.");
+          if (body.field === "timezone" && body.value) {
+            try {
+              new Intl.DateTimeFormat("en", { timeZone: body.value }).format();
+            } catch {
+              fail("Choose a valid IANA timezone.");
+            }
+          }
+          if (
+            body.field === "email" &&
+            body.value &&
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(body.value)
+          )
+            fail("Enter a valid email address.");
+          const fields = {
+            ...person.fields,
+            [body.field]: body.value,
+            ...(body.field === "full_name" ? nameVariables(body.value) : {}),
+          };
+          await s.patch(person, {
+            fields,
+            ...(body.field === "full_name" ? { name: body.value } : {}),
+            updated: now(),
+          });
+        }
+        await s.audit(ws, "contact.field", person.id);
+      }
+      return { ok: true };
+    }
     if (typeof body.id !== "string" || typeof body.tagId !== "string")
       fail("Provide contact and tag IDs.");
     if (!(await s.get("contacts", body.id, ws)))
@@ -185,6 +262,42 @@ export async function write(
       });
     await s.audit(ws, body.remove ? "contact.untag" : "contact.tag", body.id);
     return { ok: true };
+  }
+  if (name === "sequences") {
+    if (method === "DELETE") {
+      const sequence = await s.get("sequences", q.id || "", ws);
+      if (!sequence) fail("Sequence not found.", 404);
+      for (const member of await s.indexed(
+        "sequence_memberships",
+        "by_sequence",
+        { workspace: ws, sequence_id: sequence.id },
+      ))
+        await s.remove(member);
+      await s.remove(sequence);
+      await s.audit(ws, "sequence.delete", sequence.id);
+      return { ok: true };
+    }
+    const parsed = sequenceSchema.safeParse(body);
+    if (!parsed.success)
+      fail(parsed.error.issues.map((issue) => issue.message).join(" "));
+    const value = parsed.data;
+    if (value.id && !(await s.get("sequences", value.id, ws)))
+      fail("Sequence not found.", 404);
+    for (const step of value.steps) {
+      const flow = await s.get("automations", step.automationId, ws);
+      if (!flow || flow.data.deletedAt || flow.data.status !== "active")
+        fail(
+          "Choose live automations in this workspace for every sequence step.",
+        );
+    }
+    const sequence = { ...value, id: value.id || uuid() };
+    await s.put("sequences", {
+      id: sequence.id,
+      workspace: ws,
+      data: sequence,
+    });
+    await s.audit(ws, "sequence.save", sequence.id);
+    return sequence;
   }
   if (name === "settings") {
     if (

@@ -11,15 +11,33 @@ import { Icon } from "./icons";
 import ChannelAvatar from "./channel-avatar";
 import ProfileMenu from "./profile-menu";
 import AppHeader from "./app-header";
+import { LIVE_REFRESH_MS } from "@/lib/client-cache";
 import { useApi, useCachedQuery } from "./data-cache";
+import InstagramConnection from "./instagram-connection";
 
-export default function AccountManager({
-  creating,
-  configured,
-}: {
+type AccountManagerProps = {
   creating: boolean;
   configured: boolean;
-}) {
+  instagramUnifiedConfigured?: boolean;
+};
+
+export default function AccountManager(props: AccountManagerProps) {
+  const q = useSearchParams();
+  if (props.creating && q.get("platform") === "instagram")
+    return (
+      <InstagramConnection
+        configured={props.configured}
+        unifiedConfigured={!!props.instagramUnifiedConfigured}
+      />
+    );
+  return <AccountCatalogManager {...props} />;
+}
+
+function AccountCatalogManager({
+  creating,
+  configured,
+  instagramUnifiedConfigured = false,
+}: AccountManagerProps) {
   const api = useApi();
   const { user } = useUser(),
     q = useSearchParams();
@@ -32,7 +50,10 @@ export default function AccountManager({
   const [search, setSearch] = useState(""),
     [busy, setBusy] = useState(""),
     [error, setError] = useState("");
-  const catalogQuery = useCachedQuery<AccountCatalog>("/api/account/channels");
+  const catalogQuery = useCachedQuery<AccountCatalog>(
+    "/api/account/channels",
+    LIVE_REFRESH_MS,
+  );
   const catalog = catalogQuery.data ?? {
     items: [],
     workspaces: [],
@@ -47,6 +68,10 @@ export default function AccountManager({
         .includes(search.toLowerCase()),
   );
   async function open(item: AccountChannel) {
+    if (creating && q.get("reconnect")) {
+      window.location.assign(authorization);
+      return;
+    }
     setBusy(item.id);
     setError("");
     try {
@@ -169,19 +194,35 @@ export default function AccountManager({
             <div className="account-authorize">
               <div>
                 <strong>
-                  {rows.length
-                    ? "Looking for another account?"
-                    : "Find your accounts with Meta"}
+                  {q.get("reconnect")
+                    ? "Refresh this workspace’s Meta access"
+                    : rows.length
+                      ? "Looking for another account?"
+                      : "Find your accounts with Meta"}
                 </strong>
                 <p>
-                  Authorize your Pages and Instagram accounts, then choose one
-                  below.
+                  {q.get("reconnect")
+                    ? "Approve access to this Page or Instagram account in Meta. We’ll update its connection and return you to the same workspace."
+                    : platform === "instagram" && instagramUnifiedConfigured
+                      ? "Log in with Instagram or Facebook, then share your professional Instagram accounts from your business portfolio. No linked Facebook Page is needed."
+                      : platform === "facebook"
+                        ? "Log in with Facebook and choose the Pages you want to connect."
+                        : "Log in with Facebook to find the professional Instagram accounts linked to your Pages."}
                 </p>
               </div>
               {configured ? (
                 <a href={authorization} className="button secondary">
-                  <Icon name="facebook" size={18} />
-                  {rows.length ? "Refresh Meta access" : "Continue with Meta"}
+                  <Icon
+                    name={platform === "instagram" ? "instagram" : "facebook"}
+                    size={18}
+                  />
+                  {q.get("reconnect")
+                    ? "Reconnect with Meta"
+                    : rows.length
+                      ? "Refresh Meta access"
+                      : platform === "instagram" && instagramUnifiedConfigured
+                        ? "Connect via Meta"
+                        : "Continue with Facebook"}
                 </a>
               ) : (
                 <p role="status" className="error-inline">
@@ -191,6 +232,25 @@ export default function AccountManager({
               )}
             </div>
           )}
+          {creating &&
+            platform === "instagram" &&
+            instagramUnifiedConfigured &&
+            configured && (
+              <details className="account-connection-options">
+                <summary>More connection options</summary>
+                <p>
+                  Already use a linked Facebook Page? You can connect through
+                  that Page instead.
+                </p>
+                <a
+                  href={`${authorization}&method=facebook`}
+                  className="button secondary"
+                >
+                  <Icon name="facebook" size={18} />
+                  Connect through Facebook Page
+                </a>
+              </details>
+            )}
           <div className="account-list-toolbar">
             <label className="account-search">
               <Icon name="search" size={19} />
@@ -252,7 +312,10 @@ export default function AccountManager({
                 <div role="cell" className="account-row-action">
                   <button
                     className={`button ${item.connected ? "secondary" : "primary"} small`}
-                    disabled={!!busy || (creating && !item.assetId)}
+                    disabled={
+                      !!busy ||
+                      (creating && !item.assetId && !q.get("reconnect"))
+                    }
                     onClick={() => open(item)}
                     aria-label={`${item.connected ? (creating ? "Reconnect" : "Open workspace for") : "Connect"} ${item.name} on ${item.platform === "instagram" ? "Instagram" : "Facebook"}`}
                   >

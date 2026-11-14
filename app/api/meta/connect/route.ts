@@ -3,6 +3,7 @@ import { guard, clerkIdentity } from "@/lib/auth";
 import { setupMissing, appUrl } from "@/lib/security";
 import { callbackUrl } from "@/lib/meta";
 import { backend, backendError } from "@/lib/backend";
+import { metaLoginParameters } from "@/lib/meta-connection";
 export async function GET(req: Request) {
   const accountLevel = new URL(req.url).searchParams.get("account") === "1";
   const reconnectId =
@@ -11,6 +12,11 @@ export async function GET(req: Request) {
     new URL(req.url).searchParams.get("platform") === "facebook"
       ? "facebook"
       : "instagram";
+  const requestedMethod = new URL(req.url).searchParams.get("method");
+  const method =
+    accountLevel && platform === "instagram" && requestedMethod !== "facebook"
+      ? "instagram_unified"
+      : "facebook";
   const canonical = new URL(appUrl());
   const requestHost = req.headers.get("host") || new URL(req.url).host;
   if (canonical.protocol === "https:" && requestHost !== canonical.host) {
@@ -35,6 +41,26 @@ export async function GET(req: Request) {
       : null
     : await guard(req);
   if (denied) return denied;
+  // A labeled Instagram choice must never silently start Facebook/Page login.
+  // This newer Meta app supports Unified Login, not the older direct IG API.
+  if (
+    accountLevel &&
+    platform === "instagram" &&
+    (requestedMethod === "instagram" ||
+      (method === "instagram_unified" &&
+        !process.env.META_INSTAGRAM_LOGIN_CONFIG_ID))
+  ) {
+    const target = new URL("/account/new", appUrl());
+    target.searchParams.set("platform", platform);
+    if (reconnectId) target.searchParams.set("reconnect", reconnectId);
+    target.searchParams.set(
+      "error",
+      requestedMethod === "instagram"
+        ? "Direct Instagram login is unavailable for this app. Use Connect Via Meta or Meta Business Suite."
+        : "Meta connection is not configured yet. Use Meta Business Suite to connect through a Facebook Page.",
+    );
+    return NextResponse.redirect(target);
+  }
   if (setupMissing().length)
     return NextResponse.redirect(
       `${appUrl()}${accountLevel ? "/account/new" : "/settings/channels"}?setup=1`,
@@ -44,7 +70,11 @@ export async function GET(req: Request) {
     const result = await backend(
       accountLevel ? "account.oauth.start" : "oauth.start",
       "action",
-      { platform, ...(accountLevel && reconnectId ? { reconnectId } : {}) },
+      {
+        platform,
+        method,
+        ...(accountLevel && reconnectId ? { reconnectId } : {}),
+      },
     );
     if (result.error)
       return Response.json({ error: result.error }, { status: result.status });
@@ -59,19 +89,23 @@ export async function GET(req: Request) {
     client_id: process.env.META_APP_ID!,
     redirect_uri: callbackUrl(),
     state,
-    response_type: "code",
-    ...(process.env.META_LOGIN_CONFIG_ID
-      ? { config_id: process.env.META_LOGIN_CONFIG_ID }
-      : {
-          scope: accountLevel
-            ? "business_management,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_metadata,pages_manage_engagement,pages_messaging,instagram_basic,instagram_manage_comments,instagram_manage_messages"
-            : platform === "instagram"
-              ? "business_management,pages_show_list,pages_read_engagement,pages_manage_metadata,instagram_basic,instagram_manage_comments,instagram_manage_messages"
-              : "business_management,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_metadata,pages_manage_engagement,pages_messaging",
-          auth_type: "rerequest",
-        }),
+    ...metaLoginParameters(
+      platform,
+      accountLevel,
+      method === "instagram_unified"
+        ? process.env.META_INSTAGRAM_LOGIN_CONFIG_ID
+        : process.env.META_LOGIN_CONFIG_ID,
+      method,
+    ),
   }).toString();
   const res = NextResponse.redirect(url);
+  res.cookies.set("mc_oauth_platform", platform, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: appUrl().startsWith("https:"),
+    maxAge: 600,
+    path: "/",
+  });
   res.cookies.set("mc_oauth", state, {
     httpOnly: true,
     sameSite: "lax",

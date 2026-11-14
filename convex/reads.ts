@@ -5,6 +5,7 @@ import { Store, fail, now, type Row } from "./store";
 import { operationQuery, OperationError } from "../lib/operation-filters";
 import { deliveryMode } from "../lib/delivery-mode";
 import { deliverySendMode } from "../lib/capabilities";
+import { reconnectNotice } from "../lib/meta-connection";
 
 export function deliveryRow(r: Row) {
   const j = r.data;
@@ -58,6 +59,25 @@ export async function contact(s: Store, ws: string, r: Row): Promise<Contact> {
     workspace: ws,
     contact_id: r.id,
   });
+  const memberships = await s.indexed("sequence_memberships", "by_contact", {
+    workspace: ws,
+    contact_id: r.id,
+  });
+  const sequences = (
+    await Promise.all(
+      memberships.map(async (member) => {
+        const sequence = await s.get("sequences", member.sequence_id, ws);
+        return sequence
+          ? {
+              id: sequence.id,
+              name: sequence.data.name,
+              status:
+                member.step >= member.steps.length ? "completed" : "subscribed",
+            }
+          : null;
+      }),
+    )
+  ).filter((value) => value !== null);
   const tags = (
     await Promise.all(links.map((l) => s.get("tags", l.tag_id, ws)))
   )
@@ -72,6 +92,9 @@ export async function contact(s: Store, ws: string, r: Row): Promise<Contact> {
     name: r.name,
     subscription: r.subscription,
     fields: r.fields || {},
+    customFields: r.custom_fields || {},
+    sequences,
+    lastInteraction: r.last_interaction || 0,
     createdAt: r.created,
     updatedAt: r.updated,
     tags,
@@ -155,13 +178,18 @@ export async function read(
   QueryResults[Exclude<QueryName, "account" | "activeWorkspace" | "identity">]
 > {
   if (name === "settings") return settings(s, ws);
+  if (name === "sequences")
+    return (await s.all("sequences", ws)).map((row) => row.data);
   if (name === "shell")
     return {
       settings: await settings(s, ws),
       channels: await read(s, ws, "channels", {}),
     };
   if (name === "channels")
-    return (await s.all("channels", ws)).map((r) => r.data);
+    return (await s.all("channels", ws)).map((r) => ({
+      ...r.data,
+      reconnect: reconnectNotice(r.data),
+    }));
   if (name === "activity")
     return (
       await s.ctx.db
@@ -354,6 +382,9 @@ export async function read(
             automationId: r.automation_id,
             revisionId: r.revision_id,
             created: r.created,
+            ...(r.outcome ? { outcome: r.outcome } : {}),
+            ...(r.reason ? { reason: r.reason } : {}),
+            ...(r.triggerType ? { triggerType: r.triggerType } : {}),
           })),
       };
     }

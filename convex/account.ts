@@ -13,6 +13,7 @@ import {
   activeWorkspace,
 } from "./store";
 import { link, rateLimit } from "./identity";
+import { reconnectNotice } from "../lib/meta-connection";
 
 async function ownedWorkspace(s: Store, userId: string, id: string) {
   const member = await s.get("workspace_memberships", `${userId}:${id}`);
@@ -52,6 +53,7 @@ export const catalog = query({
           pictureUrl: c.pictureUrl,
           workspace: publicWorkspace(workspace),
           connected: true,
+          reconnect: reconnectNotice(c) || undefined,
         });
       }
     }
@@ -73,6 +75,7 @@ export const catalog = query({
         workspace:
           existing?.workspace || (owned ? publicWorkspace(owned) : undefined),
         connected: !!existing,
+        reconnect: existing?.reconnect,
       });
     }
     return clean({
@@ -90,9 +93,20 @@ export const change = internalMutation({
       userId = await user(ctx),
       b = a.body;
     if (a.kind === "state") {
+      const unified = b.method === "instagram_unified";
+      if (
+        unified &&
+        (b.platform !== "instagram" ||
+          !process.env.META_INSTAGRAM_LOGIN_CONFIG_ID)
+      )
+        fail(
+          "Instagram Unified Login is not configured. Choose the Facebook connection option or contact the service operator.",
+        );
       if (b.reconnectId) {
         if (typeof b.reconnectId !== "string" || b.reconnectId.length > 200)
           fail("Choose the workspace account to reconnect.");
+        if (!b.reconnectId.startsWith(`${b.platform}:`))
+          fail("Choose the matching platform for this workspace.");
         const channel = await s.get("channels", b.reconnectId);
         const bound = channel
           ? []
@@ -114,6 +128,12 @@ export const change = internalMutation({
         user_id: userId,
         data: JSON.stringify({
           platform: b.platform === "instagram" ? "instagram" : "facebook",
+          ...(unified
+            ? {
+                method: "instagram_unified",
+                configId: process.env.META_INSTAGRAM_LOGIN_CONFIG_ID,
+              }
+            : {}),
           ...(b.reconnectId ? { reconnectId: b.reconnectId } : {}),
         }),
         expires: Date.now() + 600000,
@@ -139,12 +159,19 @@ export const change = internalMutation({
             name: item.name,
             username: item.username,
             pictureUrl: item.pictureUrl,
+            connection: item.connection,
           },
           token: item.token,
           updated: now(),
         });
       }
-      return { count: b.items.length };
+      return {
+        count: b.items.length,
+        assets: b.items.map((item: any) => ({
+          channelId: `${item.platform}:${item.accountId}`,
+          assetId: `${userId}:${item.platform}:${item.accountId}`,
+        })),
+      };
     }
     const asset = await s.get("account_assets", String(b.assetId || ""));
     if (!asset || asset.user_id !== userId)

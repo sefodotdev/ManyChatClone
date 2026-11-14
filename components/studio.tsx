@@ -20,6 +20,8 @@ const Editor = dynamic(() => import("./editor"), {
   ),
 });
 import AppHeader, { AppBrand } from "./app-header";
+import ReconnectBanner from "./reconnect-banner";
+import { reconnectNotice } from "@/lib/meta-connection";
 const Channels = dynamic(() => import("./channels"), {
   loading: () => (
     <p className="screen-loading" role="status">
@@ -119,6 +121,7 @@ export default function Studio({
   );
   const channelsQuery = useCachedQuery<Channel[]>(
     authenticated ? "/api/channels" : null,
+    LIVE_REFRESH_MS,
   );
   const settingsQuery = useCachedQuery<WorkspaceSettings>(
     authenticated ? "/api/settings" : null,
@@ -515,6 +518,22 @@ export default function Studio({
         </div>
       </aside>
       <div className="main-shell">
+        {authenticated && (
+          <ReconnectBanner
+            channel={
+              data.channels[0]
+                ? {
+                    ...data.channels[0],
+                    notice:
+                      data.channels[0].reconnect !== undefined
+                        ? data.channels[0].reconnect
+                        : reconnectNotice(data.channels[0]),
+                  }
+                : undefined
+            }
+            accountLevel={data.setup.authProvider === "clerk"}
+          />
+        )}
         {!editingAutomation && (
           <AppHeader
             title={heading}

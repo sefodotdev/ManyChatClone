@@ -10,6 +10,7 @@ import { useApi } from "./data-cache";
 import { Icon } from "./icons";
 import Modal from "./modal";
 import ChannelAvatar from "./channel-avatar";
+import { reconnectHref } from "@/lib/meta-connection";
 
 export default function Channels({
   channels,
@@ -158,16 +159,12 @@ export default function Channels({
               >
                 Check connection
               </button>
-              <Link
+              <a
                 className="button secondary small"
-                href={
-                  setup.authProvider === "clerk"
-                    ? `/account/new?platform=${channel.platform}&reconnect=${encodeURIComponent(channel.id)}`
-                    : `/api/meta/connect?platform=${channel.platform}`
-                }
+                href={reconnectHref(channel, setup.authProvider === "clerk")}
               >
                 Reconnect account
-              </Link>
+              </a>
               <button
                 className="button secondary small"
                 disabled={busy}

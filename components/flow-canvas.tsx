@@ -1,7 +1,14 @@
 "use client";
 import "@xyflow/react/dist/style.css";
 import Select, { SelectItem } from "./select";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -36,7 +43,22 @@ import CanvasConnection, {
 import { commentFlow } from "@/lib/flow";
 import { Icon } from "./icons";
 import VariableText from "./variable-text";
+import TriggerIcon from "./trigger-icon";
+import { triggerChoice, triggerGroup } from "@/lib/trigger-catalog";
+import {
+  entryTriggers,
+  triggerSummary,
+  type EntryTrigger,
+} from "@/lib/triggers";
 import { useMobileNodeEditor } from "./node-inspector";
+import {
+  stepChoices,
+  stepOutputs,
+  stepSummary,
+  branchColor,
+  type AutomationStep,
+  type StepType,
+} from "@/lib/automation-steps";
 
 type FlowNode = Node<
   {
@@ -46,16 +68,21 @@ type FlowNode = Node<
       kind: "button" | "subscription" | "next";
     }[];
     message?: MessageNode;
+    step?: AutomationStep;
     connectedOutputs: string[];
     readOnly: boolean;
     onAddFrom: (handle: string) => void;
-    kind: "trigger" | "reply" | "dm";
+    kind: "trigger" | "reply" | "dm" | "step";
     title: string;
     text: string;
     detail: string;
     platform: Automation["platform"];
     connected: boolean;
     keywords: string[];
+    triggerConfigured: boolean;
+    triggers: EntryTrigger[];
+    triggerDocument: Partial<Automation>;
+    onNewTrigger: () => void;
     variants: number;
     mobile: boolean;
     keyboardFocused: boolean;
@@ -143,7 +170,7 @@ const AutomationNode = memo(function AutomationNode({
     <article
       onPointerEnter={showActions}
       onPointerLeave={hideActions}
-      className={`automation-node ${data.kind} ${selected ? "is-selected" : ""} ${!data.connected ? "is-disconnected" : ""}`}
+      className={`automation-node ${data.kind} ${data.step ? `control-${data.step.type}` : ""} ${selected ? "is-selected" : ""} ${!data.connected ? "is-disconnected" : ""}`}
     >
       <NodeToolbar
         isVisible={
@@ -191,7 +218,13 @@ const AutomationNode = memo(function AutomationNode({
       )}
       <CanvasNodeFrame
         platform={data.platform}
-        title={data.title}
+        title={data.kind === "trigger" ? "When..." : data.title}
+        controlType={data.kind === "trigger" ? "trigger" : data.step?.type}
+        category={
+          data.step
+            ? stepChoices.find((s) => s.type === data.step!.type)?.label
+            : undefined
+        }
         footer={
           data.kind === "trigger" ? (
             <>
@@ -203,7 +236,9 @@ const AutomationNode = memo(function AutomationNode({
                 aria-label="Comment trigger output"
               />
             </>
-          ) : data.kind === "dm" ? (
+          ) : data.kind === "dm" ||
+            (data.step &&
+              ["actions", "smart_delay", "ai"].includes(data.step.type)) ? (
             <>
               <span title={data.detail}>Next Step</span>
               {port(
@@ -218,22 +253,91 @@ const AutomationNode = memo(function AutomationNode({
         }
       >
         {data.kind === "trigger" ? (
-          <div className="canvas-content-block canvas-trigger-block">
-            <span className="node-event">
-              <Icon name="comment" size={16} />
-              Someone comments on your post
-            </span>
-            <span className="node-keywords">
-              {data.keywords.length ? (
-                data.keywords.map((keyword) => (
-                  <span key={keyword}>{keyword}</span>
-                ))
-              ) : (
-                <span>Any comment</span>
-              )}
-            </span>
-            <span className="node-detail">{data.detail}</span>
-          </div>
+          <>
+            {data.triggerConfigured ? (
+              <>
+                {data.triggers.map((trigger) => (
+                  <div
+                    className="canvas-content-block canvas-trigger-block"
+                    key={trigger.id}
+                  >
+                    <span className="node-event">
+                      <TriggerIcon group={triggerGroup(trigger.type)} />
+                      {triggerChoice(trigger.type).title}
+                    </span>
+                    {trigger.name && (
+                      <span className="node-detail">{trigger.name}</span>
+                    )}
+                    <span className="node-detail">
+                      {triggerSummary(data.triggerDocument, trigger)}
+                    </span>
+                    {commentEntryTitle(trigger.type) && (
+                      <span className="node-detail">{data.detail}</span>
+                    )}
+                  </div>
+                ))}
+              </>
+            ) : (
+              <p className="canvas-trigger-description">
+                A Trigger is an event that starts your Automation.
+                <br />
+                Click to add a Trigger.
+              </p>
+            )}
+            {!data.readOnly && (
+              <button
+                type="button"
+                className="trigger-add-button canvas-trigger-add nodrag nopan"
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  data.onNewTrigger();
+                }}
+              >
+                + New Trigger
+              </button>
+            )}
+          </>
+        ) : data.step ? (
+          <>
+            {data.step.type !== "randomizer" && (
+              <div
+                className={`canvas-content-block canvas-step-summary ${data.step.type === "smart_delay" ? "canvas-delay-summary" : ""}`}
+              >
+                {stepSummary(data.step)}
+              </div>
+            )}
+            {(data.step.type === "condition" ||
+              data.step.type === "randomizer") &&
+              data.outputs.map((output, index) => (
+                <div
+                  key={output.id}
+                  className={`node-output canvas-step-output ${data.step?.type === "randomizer" ? "canvas-random-output" : ""}`}
+                  style={
+                    data.step?.type === "randomizer"
+                      ? ({
+                          "--branch-color": branchColor(
+                            data.step.branches[index],
+                            index,
+                          ),
+                        } as CSSProperties)
+                      : undefined
+                  }
+                >
+                  {data.step?.type === "randomizer" ? (
+                    <>
+                      <span className="canvas-branch-name">
+                        {data.step.branches[index].name}
+                      </span>
+                      <span>{data.step.branches[index].weight}%</span>
+                    </>
+                  ) : (
+                    <span>{output.title}</span>
+                  )}
+                  {port(output.id, output.title)}
+                </div>
+              ))}
+          </>
         ) : data.message ? (
           <CanvasMessageContent message={data.message} port={port} />
         ) : (
@@ -247,6 +351,8 @@ const AutomationNode = memo(function AutomationNode({
     </article>
   );
 });
+const commentEntryTitle = (type: string) =>
+  type.endsWith("-comment") || type === "instagram-live";
 const nodeTypes = { automation: AutomationNode };
 const edgeTypes = { connection: CanvasConnection };
 type Props = {
@@ -255,6 +361,7 @@ type Props = {
   readOnly?: boolean;
   onSelect: (step: number) => void;
   onDeselect: () => void;
+  onNewTrigger: () => void;
   onGraphChange: (graph: CommentGraph) => void;
   onAddPublic: () => void;
   onRemovePublic: () => void;
@@ -265,6 +372,12 @@ type Props = {
   ) => void;
   onRemoveMessage: (id: string) => void;
   onDuplicateMessage: (id: string) => string | undefined;
+  onAddStep: (
+    type: StepType,
+    source?: string,
+    handle?: string,
+    position?: { x: number; y: number },
+  ) => void;
 };
 export default function FlowCanvas(props: Props) {
   return (
@@ -279,12 +392,14 @@ function Canvas({
   readOnly = false,
   onSelect,
   onDeselect,
+  onNewTrigger,
   onGraphChange,
   onAddPublic,
   onRemovePublic,
   onAddMessage,
   onRemoveMessage,
   onDuplicateMessage,
+  onAddStep,
 }: Props) {
   const mobile = useMobileNodeEditor();
   const [keyboardFocusedNode, setKeyboardFocusedNode] = useState<string | null>(
@@ -374,7 +489,7 @@ function Canvas({
           point.x - bounds.left,
         ),
       ),
-      y: Math.max(12, Math.min(bounds.height - 220, point.y - bounds.top)),
+      y: Math.max(12, Math.min(bounds.height - 440, point.y - bounds.top)),
       fromX: rect.x + rect.width / 2 - bounds.left,
       fromY: rect.y + rect.height / 2 - bounds.top,
       position: screenToFlowPosition(point, { snapToGrid: true }),
@@ -428,7 +543,13 @@ function Canvas({
               ? nodeOutputs(
                   messageNodes(a).find((message) => message.id === n.id)!,
                 )
-              : [],
+              : n.kind === "step"
+                ? stepOutputs(a.steps!.find((s) => s.id === n.id)!).map(
+                    (o) => ({ ...o, kind: "next" as const }),
+                  )
+                : [],
+          step:
+            n.kind === "step" ? a.steps?.find((s) => s.id === n.id) : undefined,
           message:
             n.kind === "dm"
               ? messageNodes(a).find((message) => message.id === n.id)
@@ -465,6 +586,10 @@ function Canvas({
                   : "Continues after contact interaction",
           connected:
             n.kind === "trigger" || graph.edges.some((e) => e.target === n.id),
+          triggerConfigured: entryTriggers(a).length > 0,
+          triggers: entryTriggers(a),
+          triggerDocument: a,
+          onNewTrigger,
           keywords:
             n.kind === "trigger" && a.trigger === "keywords"
               ? a.keywords || []
@@ -494,6 +619,7 @@ function Canvas({
       selectedNode,
       readOnly,
       onSelect,
+      onNewTrigger,
       onRemovePublic,
       onAddMessage,
       onRemoveMessage,
@@ -503,7 +629,25 @@ function Canvas({
     ],
   );
   const [nodes, setNodes] = useState<FlowNode[]>(flowNodes);
-  useEffect(() => setNodes(flowNodes), [flowNodes]);
+  useEffect(() => {
+    // Keep React Flow's measured dimensions across draft updates. Replacing
+    // them with unmeasured nodes briefly hides the canvas during autosave and
+    // invalidates a connection's hover position. ResizeObserver still updates
+    // dimensions when trigger content changes size.
+    setNodes((current) => {
+      const previous = new Map(current.map((node) => [node.id, node]));
+      return flowNodes.map((node) => ({ ...previous.get(node.id), ...node }));
+    });
+  }, [flowNodes]);
+  const randomBranchColors = new Map(
+    (a.steps || []).flatMap((step) =>
+      step.type === "randomizer"
+        ? step.branches.map(
+            (b, i) => [`${step.id}:${b.id}`, branchColor(b, i)] as const,
+          )
+        : [],
+    ),
+  );
   const edges: CanvasConnectionEdge[] = graph.edges.map((e) => ({
     ...e,
     type: "connection",
@@ -517,7 +661,9 @@ function Canvas({
     selected: e.id === selectedEdge,
     markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
     style: {
-      stroke: e.id === selectedEdge ? "#006be2" : "#7b8ba1",
+      stroke:
+        randomBranchColors.get(`${e.source}:${e.sourceHandle}`) ||
+        (e.id === selectedEdge ? "#006be2" : "#7b8ba1"),
       strokeWidth: 1.5,
     },
     deletable: !readOnly,
@@ -703,8 +849,8 @@ function Canvas({
             </button>
             {adding && (
               <div className="node-palette">
-                <strong>Add a response</strong>
-                <p>Actions available for this comment trigger.</p>
+                <strong>Add a step</strong>
+                <p>Choose a message or control for this flow.</p>
                 <button
                   disabled={!!a.publicReply}
                   onClick={() => {
@@ -726,6 +872,7 @@ function Canvas({
                 </button>
                 <button
                   className="palette-item"
+                  disabled={messageNodes(a).length >= 50}
                   onClick={() => {
                     onAddMessage();
                     setAdding(false);
@@ -737,6 +884,21 @@ function Canvas({
                     <small>Add a message and connect a button to it</small>
                   </span>
                 </button>
+                {stepChoices.map((choice) => (
+                  <button
+                    key={choice.type}
+                    disabled={(a.steps?.length || 0) >= 50}
+                    onClick={() => {
+                      onAddStep(choice.type);
+                      setAdding(false);
+                    }}
+                  >
+                    <Icon name="plus" size={18} />
+                    <span>
+                      <strong>{choice.label}</strong>
+                    </span>
+                  </button>
+                ))}
                 <div className="palette-info">
                   <Icon name="info" size={15} />
                   <span>
@@ -896,6 +1058,18 @@ function Canvas({
                     "public-response": { x: 510, y: 50 },
                     "private-reply": { x: 510, y: a.publicReply ? 360 : 220 },
                     ...Object.fromEntries(
+                      (a.steps || []).map((n, i) => [
+                        n.id,
+                        {
+                          x:
+                            940 +
+                            Math.floor((messageNodes(a).length - 1 + i) / 4) *
+                              430,
+                          y: 40 + ((messageNodes(a).length - 1 + i) % 4) * 320,
+                        },
+                      ]),
+                    ),
+                    ...Object.fromEntries(
                       messageNodes(a)
                         .filter((n) => n.id !== "private-reply")
                         .map((n, i) => [
@@ -931,7 +1105,14 @@ function Canvas({
             className="canvas-next-selector"
             role="dialog"
             aria-label="Choose next step"
-            style={{ left: selector.x, top: selector.y }}
+            style={{
+              left: selector.x,
+              top: selector.y,
+              maxHeight: Math.max(
+                100,
+                (workspace.current?.clientHeight || 500) - selector.y - 12,
+              ),
+            }}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
                 event.preventDefault();
@@ -943,10 +1124,40 @@ function Canvas({
                   ?.focus();
                 setSelector(null);
               }
+              if (
+                ["ArrowDown", "ArrowUp", "Home", "End", "Tab"].includes(
+                  event.key,
+                ) &&
+                !(event.target as HTMLElement).closest("[role=combobox]")
+              ) {
+                const controls = Array.from(
+                  event.currentTarget.querySelectorAll<HTMLElement>(
+                    "button:not(:disabled), summary, [tabindex='0']",
+                  ),
+                ).filter((el) => el.getClientRects().length);
+                const index = controls.indexOf(
+                  document.activeElement as HTMLElement,
+                );
+                const next =
+                  event.key === "Home"
+                    ? 0
+                    : event.key === "End"
+                      ? controls.length - 1
+                      : (index +
+                          (event.key === "ArrowUp" ||
+                          (event.key === "Tab" && event.shiftKey)
+                            ? -1
+                            : 1) +
+                          controls.length) %
+                        controls.length;
+                event.preventDefault();
+                controls[next]?.focus();
+              }
             }}
           >
             <button
               type="button"
+              disabled={messageNodes(a).length >= 50}
               onClick={() => {
                 onAddMessage(
                   selector.source,
@@ -959,43 +1170,72 @@ function Canvas({
               <Icon name="plus" size={16} />
               {a.platform === "facebook" ? "Messenger" : "Instagram message"}
             </button>
-            <label>
-              Connect an existing message
-              <Select
-                aria-label="Connect existing message"
-                defaultValue=""
-                onValueChange={(value) => {
-                  if (!value) return;
-                  connect({
-                    source: selector.source,
-                    sourceHandle: selector.handle,
-                    target: value,
-                    targetHandle: null,
-                  });
+            {stepChoices.map((choice) => (
+              <button
+                type="button"
+                key={choice.type}
+                disabled={(a.steps?.length || 0) >= 50}
+                onClick={() => {
+                  onAddStep(
+                    choice.type,
+                    selector.source,
+                    selector.handle,
+                    selector.position,
+                  );
                   setSelector(null);
                 }}
               >
-                <SelectItem value="">Choose a message</SelectItem>
-                {graph.nodes
-                  .filter((node) =>
-                    validConnection({
+                <Icon name="plus" size={16} />
+                {choice.label}
+              </button>
+            ))}
+            <details className="canvas-existing-step">
+              <summary>Connect an existing step</summary>
+              <label>
+                <span className="sr-only">Connect an existing message</span>
+                <Select
+                  aria-label="Connect existing message"
+                  defaultValue=""
+                  onValueChange={(value) => {
+                    if (!value) return;
+                    connect({
                       source: selector.source,
                       sourceHandle: selector.handle,
-                      target: node.id,
+                      target: value,
                       targetHandle: null,
-                    }),
-                  )
-                  .map((node) => (
-                    <SelectItem key={node.id} value={node.id}>
-                      {node.label}
-                    </SelectItem>
-                  ))}
-              </Select>
-            </label>
+                    });
+                    setSelector(null);
+                  }}
+                >
+                  <SelectItem value="">Choose a message</SelectItem>
+                  {graph.nodes
+                    .filter((node) =>
+                      validConnection({
+                        source: selector.source,
+                        sourceHandle: selector.handle,
+                        target: node.id,
+                        targetHandle: null,
+                      }),
+                    )
+                    .map((node) => (
+                      <SelectItem key={node.id} value={node.id}>
+                        {node.label}
+                      </SelectItem>
+                    ))}
+                </Select>
+              </label>
+            </details>
             <button
               type="button"
               className="canvas-selector-cancel"
-              onClick={() => setSelector(null)}
+              onClick={() => {
+                workspace.current
+                  ?.querySelector<HTMLElement>(
+                    `.react-flow__handle.source[data-nodeid="${selector.source}"][data-handleid="${selector.handle}"]`,
+                  )
+                  ?.focus();
+                setSelector(null);
+              }}
             >
               Cancel
             </button>

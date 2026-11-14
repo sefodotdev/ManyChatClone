@@ -8,6 +8,7 @@ import {
   type CommentEvent,
 } from "../lib/automation";
 import type { Automation } from "../lib/types";
+import { publicationIssues } from "../lib/publication";
 import { encrypt, decrypt, validSignature } from "../lib/security";
 process.env.AUTH_PROVIDER = "legacy";
 process.env.TOKEN_ENCRYPTION_KEY = "a".repeat(64);
@@ -68,6 +69,22 @@ test("any-comment rules honor platform, post, and enabled status", () => {
   assert.equal(matches({ ...rule, status: "paused" }, event), false);
   assert.equal(matches({ ...rule, postId: "other" }, event), false);
   assert.equal(matches({ ...rule, platform: "facebook" }, event), false);
+});
+test("empty trigger drafts save but cannot publish or match an event; legacy triggers remain configured", () => {
+  const empty = { ...rule, commentTriggerConfigured: false, keywords: [] };
+  assert.equal(automationSchema.safeParse(empty).success, true);
+  assert.equal(matches(empty, event), false);
+  assert.ok(
+    publicationIssues(empty, []).some(
+      (issue) => issue.message === "Add a trigger before publishing.",
+    ),
+  );
+  assert.equal(matches(rule, event), true);
+  assert.equal(
+    automationSchema.safeParse({ ...empty, commentTriggerConfigured: true })
+      .success,
+    false,
+  );
 });
 test("validates keyword requirements, unsafe links and complete DM length", () => {
   assert.equal(

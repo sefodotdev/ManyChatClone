@@ -2,13 +2,14 @@ import { messageNodes, nodeSummary } from "./message-content";
 import { type CommentGraph, commentGraphIssue } from "./comment-graph";
 import type { Automation } from "./types";
 import { matchReason, renderMessage, type CommentEvent } from "./automation";
+import { stepSummary } from "./automation-steps";
 // Both builders and the worker use this projection of the SAME saved definition.
 // The editor and delivery share the same saved message and connection definitions.
 export function commentFlow(a: Partial<Automation>) {
   const nodes = [
     {
       id: "comment-trigger",
-      kind: "trigger" as const,
+      kind: "trigger" as "trigger" | "reply" | "dm" | "step",
       label: "Comment trigger",
       summary:
         a.trigger === "any"
@@ -56,6 +57,17 @@ export function commentFlow(a: Partial<Automation>) {
       y: 40 + (index % 4) * 320,
     });
   }
+  for (const [index, step] of (a.steps || []).entries()) {
+    nodes.push({
+      id: step.id,
+      kind: "step",
+      label: step.name,
+      summary: stepSummary(step),
+      step: 100 + index,
+      x: 940 + Math.floor((messageNodes(a).length - 1 + index) / 4) * 430,
+      y: 40 + ((messageNodes(a).length - 1 + index) % 4) * 320,
+    });
+  }
   for (const node of nodes) {
     const position =
       a.graph?.positions[
@@ -90,6 +102,7 @@ export function evaluateCommentFlow(
     .nodes.filter(
       (n) =>
         (n.id === "public-response" || n.id === "private-reply") &&
+        !(event.isLive && n.id === "public-response") &&
         (!a.graph ||
           a.graph.edges.some(
             (e) => e.source === "comment-trigger" && e.target === n.id,
