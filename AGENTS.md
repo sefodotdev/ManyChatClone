@@ -20,7 +20,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Learned AI preferences
 
-- Use connection-focused Instagram onboarding with the reference split layout, no account table, search, count, or separate Connect row; connect the freshly authenticated account directly. Retain the Facebook Page picker and verify supported provider options. <!-- ai-preference: AP-20261114-140000 -->
+- List authorized Instagram accounts from Meta Business Suite grants for explicit selection, like the Facebook Page picker. Keep direct Instagram Unified onboarding and targeted reconnect. <!-- ai-preference: AP-20261114-144839 -->
+
+- Use connection-focused direct Instagram Unified onboarding with the reference split layout, no account table, search, count, or separate Connect row; connect the freshly authenticated account directly. Retain the Facebook and Meta Business Suite account pickers and verify supported provider options. <!-- ai-preference: AP-20261114-140000 -->
 
 - Support separate Facebook and Instagram connection choices, including direct Instagram authorization without requiring a linked Facebook Page; retain the Facebook flow and verify provider details rather than inferring them from a screenshot. <!-- ai-preference: AP-20261114-130000 -->
 

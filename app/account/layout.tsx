@@ -1,7 +1,22 @@
 import { clerkIdentity } from "@/lib/auth";
 import { backend } from "@/lib/backend";
 import { DataCacheProvider } from "@/components/data-cache";
-export default async function AccountLayout({
+import { Suspense } from "react";
+import AccountLoading from "@/components/account-loading";
+
+export default function AccountLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <Suspense fallback={<AccountLoading />}>
+      <AccountCatalogProvider>{children}</AccountCatalogProvider>
+    </Suspense>
+  );
+}
+
+async function AccountCatalogProvider({
   children,
 }: {
   children: React.ReactNode;

@@ -63,6 +63,19 @@ it("keeps Facebook on the Page picker after consent", async () => {
   expect(target.searchParams.get("platform")).toBe("facebook");
   expect(target.searchParams.get("authorized")).toBe("1");
 });
+it("returns Business Suite Instagram grants to the account picker", async () => {
+  mocks.backend.mockResolvedValue({
+    platform: "instagram",
+    count: 3,
+    warnings: [],
+    chooseAccount: true,
+  });
+  const target = new URL((await callback()).headers.get("location")!);
+  expect(target.pathname).toBe("/account/new");
+  expect(target.searchParams.get("platform")).toBe("instagram");
+  expect(target.searchParams.get("method")).toBe("facebook");
+  expect(target.searchParams.get("authorized")).toBe("1");
+});
 it("returns failures to Instagram onboarding and clears the expired OAuth context", async () => {
   mocks.backend.mockRejectedValue(new Error("cancelled"));
   const res = await callback();

@@ -336,6 +336,136 @@ try {
       });
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await backend.seed(
+    "account_assets",
+    Array.from({ length: 23 }, (_, index) => ({
+      id: `${testUser.id}:facebook:layout-fixture-${index}`,
+      user_id: testUser.id,
+      platform: "facebook",
+      account_id: `layout-fixture-${index}`,
+      pageId: `layout-fixture-${index}`,
+      token: "unusable-fixture-ciphertext",
+      updated: new Date().toISOString(),
+      data: {
+        name:
+          index === 0
+            ? "A Facebook Page with a longer business name"
+            : `Facebook Page ${index + 1}`,
+        username: "",
+      },
+    })),
+  );
+  const facebookResponse = await page.request.get(
+    `${origin}/account/new?platform=facebook`,
+  );
+  const facebookHtml = await facebookResponse.text();
+  assert.match(
+    facebookHtml,
+    /facebook-connect-skeleton-row/,
+    "Server data loading streams the Facebook skeleton",
+  );
+  await page.goto(`${origin}/account/new?platform=facebook`);
+  await expect(
+    page.getByRole("heading", { name: "Connect Facebook Page", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", {
+      name: "We found 24 Facebook Pages managed by you.",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(page.getByRole("table")).toHaveCount(0);
+  await expect(
+    page.getByRole("textbox", { name: "Search accounts" }),
+  ).toHaveCount(0);
+  await expect(page.locator(".facebook-connect-page")).toHaveCount(24);
+  await expect(page.locator(".facebook-connect-skeleton")).toHaveCount(0);
+  for (const width of [1880, 1280, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: width > 760 ? 1017 : 844 });
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+      `Facebook connection fits ${width}px`,
+    );
+    const panel = await page.locator(".facebook-connect-main").boundingBox();
+    const intro = await page.locator(".facebook-connect-intro").boundingBox();
+    assert.ok(
+      width > 760 ? panel.x >= intro.width - 1 : panel.y >= intro.height - 1,
+    );
+    if (width > 760) {
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollHeight <= window.innerHeight + 1,
+        ),
+        "Desktop Page list does not extend the document below the viewport",
+      );
+      assert.ok(
+        await page
+          .locator(".facebook-connect-pages")
+          .evaluate((el) => el.scrollHeight > el.clientHeight),
+        "Desktop Page list scrolls within its panel",
+      );
+      await expect(
+        page.getByText("Create new Page", { exact: true }),
+      ).toBeInViewport();
+    }
+    if (process.env.AUTH_ARTIFACT_DIR)
+      await page.screenshot({
+        path: join(
+          process.env.AUTH_ARTIFACT_DIR,
+          `facebook-connect-${width}.png`,
+        ),
+        fullPage: true,
+      });
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  // Render the actual streamed fallback markup as an isolated CSS fixture to
+  // verify its animation independently of the disposable backend's response time.
+  await page.evaluate((html) => {
+    const parsed = new DOMParser().parseFromString(html, "text/html");
+    const fallback = parsed
+      .querySelector(".facebook-connect-skeleton")
+      ?.closest("main");
+    if (!fallback) throw new Error("Facebook loading markup is missing");
+    const fixture = document.createElement("div");
+    fixture.id = "facebook-loading-fixture";
+    fixture.style.cssText =
+      "position:fixed;inset:0;z-index:9999;overflow:auto;background:white";
+    fixture.append(fallback);
+    document.body.append(fixture);
+  }, facebookHtml);
+  const loadingAvatar = page
+    .locator("#facebook-loading-fixture .facebook-connect-skeleton-avatar")
+    .first();
+  await expect(loadingAvatar).toBeVisible();
+  assert.equal(
+    await loadingAvatar.evaluate((el) => getComputedStyle(el).animationName),
+    "facebook-page-loading",
+  );
+  const initialOpacity = await loadingAvatar.evaluate(
+    (el) => getComputedStyle(el).opacity,
+  );
+  await expect
+    .poll(() => loadingAvatar.evaluate((el) => getComputedStyle(el).opacity))
+    .not.toBe(initialOpacity);
+  if (process.env.AUTH_ARTIFACT_DIR)
+    await page.screenshot({
+      path: join(process.env.AUTH_ARTIFACT_DIR, "facebook-connect-loading.png"),
+    });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(
+    await loadingAvatar.evaluate((el) => getComputedStyle(el).animationName),
+    "none",
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.evaluate(() =>
+    document.getElementById("facebook-loading-fixture").remove(),
+  );
+  await page.getByText("I can’t see the Page I want", { exact: true }).click();
+  await expect(
+    page.getByText(/Make sure you’re logged into the Facebook account/),
+  ).toBeVisible();
   await page.goto(`${origin}/account`);
   await expect(
     page.getByText("No connected accounts yet", { exact: true }),

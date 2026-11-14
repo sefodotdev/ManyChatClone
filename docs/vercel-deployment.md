@@ -663,3 +663,32 @@ wrapper. Frontend deployment `dpl_5yAZdhoQpqACbPJardUHfS5aj8mr` is **READY** at
 confirm the new styles and protected account/OAuth APIs. The local environment
 checksum and delivery settings are unchanged. No real consent, messages, automatic
 publication or replay were performed by verification.
+
+### Facebook Page connection and loading animation — 14 November 2026
+
+The Facebook connection screen at `/account/new?platform=facebook` now uses the
+reference's split layout: gray introduction panel, Messenger artwork, Page
+avatars and names, individual actions, and help/create/refresh links. The desktop
+Page list scrolls inside its panel; mobile uses a stacked layout. Page actions
+retain the existing authorized asset, workspace-switch and scoped reconnect
+flows. Missing Page guidance opens inline, and refreshing returns through
+Facebook authorization to discover newly granted Pages. No cross-account admin
+lookup or access-request workflow was introduced.
+
+The account layout streams an animated three-row skeleton while its existing
+server catalog fetch is pending. The same skeleton handles an initial client
+catalog request. Each row pulses with a staggered delay; reduced motion disables
+the animation. Cached catalog data stays visible during background refreshes.
+
+Validation passed 81 Node tests and 161 Vitest tests, typecheck, production build,
+isolated API smoke and Clerk integration smoke. Screenshots were inspected at
+desktop and mobile sizes; layout checks cover 1880, 1280, 768, 390 and 320px.
+The integration check verifies actual streamed fallback markup, changing opacity,
+reduced motion, Page filtering and desktop scroll containment.
+
+Frontend deployment `dpl_AZsGWEfFotPvWZopoya9cw1yRGWQ` is **READY** on
+<https://manychat-clone-lilac.vercel.app> (deployment:
+`manychat-clone-95f76zjgb-seif-khaleds-projects-3ddbd0bd.vercel.app`). Hosted checks
+confirmed the new Facebook styles, animation and reduced-motion rules, plus
+unauthorized protection on account, workspace and automation APIs. Convex and
+delivery configuration were unchanged; verification sent no real messages.

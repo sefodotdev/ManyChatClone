@@ -48,11 +48,11 @@ Each Instagram account installs on its own `/{instagram-account-id}/subscribed_a
 
 Accounts remain scoped to the verified Clerk identity. Each connection creates one workspace, and reconnecting the same Instagram account retains its existing workspace, drafts and history. A reconnect must include that account in the fresh grant and confirm its installation before acknowledging completion. Failed or cancelled consent does not complete it. Explicit grants from several portfolios accumulate in that identity's catalog; one authorization lists only the assets shared for its selected portfolio.
 
-The Instagram add-account screen uses a dedicated split layout: identity, title and back navigation on a gray left surface; connection actions on a white right surface. It never loads the saved-account catalog or displays search, account counts, a table, empty account-list states or per-row Connect actions. The ordinary Accounts management screen and Facebook Page picker are preserved.
+The direct Instagram add-account screen uses a dedicated split layout: identity, title and back navigation on a gray left surface; connection actions on a white right surface. It never loads the saved-account catalog or displays search, account counts, a table, empty account-list states or per-row Connect actions. The ordinary Accounts management screen and Facebook Page picker are preserved.
 
 **Connect Via Meta** starts Unified Login. **See More Options** shows the unavailable direct Instagram option as disabled, explains the supported Meta alternative, and exposes **Meta Business Suite**, which starts the linked-Page/Facebook route. Passwords are entered only on the provider's page. The reference's third-party business-partner claim is not copied.
 
-Fresh Instagram consent for one account now confirms its installation and creates or reopens its workspace automatically. The OAuth callback returns directly to that workspace; no second account-list click is needed. If initial consent unexpectedly returns several Instagram accounts, the server requests a new consent with only the intended account selected. It does not choose an arbitrary account, connect all returned accounts, or fall back to a cached list. A targeted reconnect can still find its exact workspace account within a larger fresh grant. Callback failures retain the Instagram platform so recovery stays on its focused onboarding screen.
+Fresh direct Unified Instagram consent for one account now confirms its installation and creates or reopens its workspace automatically. The OAuth callback returns directly to that workspace; no second account-list click is needed. If direct Unified consent unexpectedly returns several Instagram accounts, the server requests a new consent with only the intended account selected. It does not choose an arbitrary account, connect all returned accounts, or fall back to a cached list. A targeted reconnect can still find its exact workspace account within a larger fresh grant. Callback failures retain the Instagram platform so recovery stays on its focused onboarding screen.
 
 ## Remaining provider activation
 
@@ -65,3 +65,11 @@ Fresh user consent is required to obtain the new account list and credentials. A
 - [System-user token storage and lifecycle](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/authentication)
 - [Unified Login permissions and access levels](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/permissions)
 - [Account webhook installation and access requirements](https://developers.facebook.com/documentation/instagram-platform/webhooks/setup)
+
+## Meta Business Suite account selection — 14 November 2026
+
+Business Suite authorization may share several Instagram accounts. This is a normal result, not an authorization error. The callback saves all authorized Instagram candidates for the verified identity and returns to the Instagram account picker, including when only one account is returned. The shared Facebook/Instagram split-layout picker displays each account with its own Connect action. Selecting an account installs only that account and creates or reopens its workspace. Refresh and reconnect links retain the Business Suite method.
+
+Targeted reconnect still requires the exact existing account in the fresh grant and returns directly to its workspace. Direct Unified onboarding retains its separate behavior. Account catalogs and connection mutations remain scoped to the authenticated identity, and credentials stay encrypted and server-only.
+
+Validation for the Business Suite picker: 81 Node tests, 164 Vitest tests, typecheck and production build passed. Regression coverage verifies one or multiple returned accounts, no automatic installation, explicit selection, identity isolation and callback routing.

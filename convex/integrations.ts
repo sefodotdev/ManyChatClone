@@ -173,6 +173,7 @@ export const execute = action({
         );
       if (
         selection.platform === "instagram" &&
+        selection.method === "instagram_unified" &&
         !selection.reconnectId &&
         items.length !== 1
       )
@@ -184,7 +185,8 @@ export const execute = action({
       const saved = await account("saveAssets", { items });
       const installId =
         selection.reconnectId ||
-        (selection.platform === "instagram"
+        (selection.platform === "instagram" &&
+        selection.method === "instagram_unified"
           ? `instagram:${items[0].accountId}`
           : undefined);
       if (installId) {
@@ -215,7 +217,11 @@ export const execute = action({
         count: items.length,
         warnings,
         platform: selection.platform,
-        ...(selection.platform === "instagram" ? { connected: true } : {}),
+        ...(selection.platform === "instagram"
+          ? selection.method === "instagram_unified"
+            ? { connected: true }
+            : { chooseAccount: true }
+          : {}),
         ...(selection.reconnectId
           ? { reconnectId: selection.reconnectId, reconnected: true }
           : {}),

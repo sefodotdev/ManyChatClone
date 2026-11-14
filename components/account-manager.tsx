@@ -14,6 +14,7 @@ import AppHeader from "./app-header";
 import { LIVE_REFRESH_MS } from "@/lib/client-cache";
 import { useApi, useCachedQuery } from "./data-cache";
 import InstagramConnection from "./instagram-connection";
+import FacebookConnection from "./facebook-connection";
 
 type AccountManagerProps = {
   creating: boolean;
@@ -23,6 +24,16 @@ type AccountManagerProps = {
 
 export default function AccountManager(props: AccountManagerProps) {
   const q = useSearchParams();
+  if (
+    props.creating &&
+    q.get("platform") === "instagram" &&
+    q.get("method") === "facebook"
+  )
+    return (
+      <FacebookConnection configured={props.configured} platform="instagram" />
+    );
+  if (props.creating && q.get("platform") === "facebook")
+    return <FacebookConnection configured={props.configured} />;
   if (props.creating && q.get("platform") === "instagram")
     return (
       <InstagramConnection

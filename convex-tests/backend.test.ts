@@ -920,71 +920,96 @@ describe("account channels and one-channel workspaces", () => {
     await expect(t.query(api.account.catalog, {})).rejects.toThrow(/Sign in/);
     expect(fetch).not.toHaveBeenCalled();
   });
-  it("exchanges account OAuth into photographed platform candidates and automatically connects the fresh Instagram account", async () => {
-    vi.stubEnv("META_APP_ID", "fixture-app");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: URL | RequestInfo) => {
-        const url = new URL(String(input));
-        if (url.pathname.endsWith("/oauth/access_token"))
-          return Response.json({ access_token: "private-user-token" });
-        if (url.pathname.endsWith("/debug_token"))
+  it.each([1, 2])(
+    "lists %i Business Suite Instagram accounts until one is explicitly chosen",
+    async (count) => {
+      vi.stubEnv("META_APP_ID", "fixture-app");
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: URL | RequestInfo) => {
+          const url = new URL(String(input));
+          if (url.pathname.endsWith("/oauth/access_token"))
+            return Response.json({ access_token: "private-user-token" });
+          if (url.pathname.endsWith("/debug_token"))
+            return Response.json({
+              data: {
+                app_id: "fixture-app",
+                is_valid: true,
+                scopes: requiredMetaPermissions("instagram"),
+              },
+            });
+          if (url.pathname.endsWith("/me/businesses"))
+            return Response.json({ data: [] });
+          if (url.pathname.endsWith("/111/subscribed_apps"))
+            return Response.json({ success: true });
+          expect(url.pathname).toMatch(/me\/accounts$/);
           return Response.json({
-            data: {
-              app_id: "fixture-app",
-              is_valid: true,
-              scopes: requiredMetaPermissions("instagram"),
-            },
-          });
-        if (url.pathname.endsWith("/me/businesses"))
-          return Response.json({ data: [] });
-        if (url.pathname.endsWith("/111/subscribed_apps"))
-          return Response.json({ success: true });
-        expect(url.pathname).toMatch(/me\/accounts$/);
-        return Response.json({
-          data: [
-            {
-              id: "111",
+            data: Array.from({ length: count }, (_, index) => ({
+              id: index === 0 ? "111" : "333",
               name: "Studio Page",
               access_token: "private-page-token",
               picture: {
                 data: { url: "https://images.example.test/facebook.jpg" },
               },
               instagram_business_account: {
-                id: "222",
+                id: index === 0 ? "222" : "444",
                 username: "studio_ig",
                 profile_picture_url:
                   "https://images.example.test/instagram.jpg",
               },
-            },
-          ],
-        });
-      }),
-    );
-    const { state } = await alice().action(api.integrations.execute, {
-      name: "account.oauth.start",
-      body: { platform: "instagram" },
-    });
-    const result = await alice().action(api.integrations.execute, {
-      name: "account.oauth.exchange",
-      body: { state, code: "one-time-code" },
-    });
-    expect(result).toEqual({
-      count: 1,
-      platform: "instagram",
-      warnings: [],
-      connected: true,
-    });
-    const catalog = await alice().query(api.account.catalog, {});
-    expect(catalog.items.map((item: any) => item.pictureUrl)).toEqual([
-      "https://images.example.test/instagram.jpg",
-    ]);
-    expect(JSON.stringify(catalog)).not.toMatch(/private-user|private-page/);
-    expect(
-      await t.run((ctx) => ctx.db.query("workspaces").collect()),
-    ).toHaveLength(1);
-    expect(await jobs()).toHaveLength(0);
-  });
+            })),
+          });
+        }),
+      );
+      const { state } = await alice().action(api.integrations.execute, {
+        name: "account.oauth.start",
+        body: { platform: "instagram" },
+      });
+      const result = await alice().action(api.integrations.execute, {
+        name: "account.oauth.exchange",
+        body: { state, code: "one-time-code" },
+      });
+      expect(result).toEqual({
+        count,
+        platform: "instagram",
+        warnings: [],
+        chooseAccount: true,
+      });
+      const catalog = await alice().query(api.account.catalog, {});
+      expect(catalog.items.map((item: any) => item.pictureUrl)).toEqual(
+        ["https://images.example.test/instagram.jpg"].concat(
+          count === 2 ? ["https://images.example.test/instagram.jpg"] : [],
+        ),
+      );
+      expect((await bob().query(api.account.catalog, {})).items).toEqual([]);
+      expect(catalog.items.every((item: any) => !item.connected)).toBe(true);
+      expect(JSON.stringify(catalog)).not.toMatch(/private-user|private-page/);
+      expect(
+        await t.run((ctx) => ctx.db.query("workspaces").collect()),
+      ).toHaveLength(0);
+      expect(
+        (fetch as any).mock.calls.some(([url]: [string]) =>
+          String(url).includes("subscribed_apps"),
+        ),
+      ).toBe(false);
+      await expect(
+        bob().action(api.integrations.execute, {
+          name: "account.connect",
+          body: { assetId: catalog.items[0].assetId },
+        }),
+      ).rejects.toThrow();
+      await connectAccount(catalog.items[0].assetId);
+      expect(
+        await t.run((ctx) => ctx.db.query("workspaces").collect()),
+      ).toHaveLength(1);
+      expect(
+        (await alice().query(api.account.catalog, {})).items.filter(
+          (item: any) => item.connected,
+        ),
+      ).toHaveLength(1);
+      expect(await jobs()).toHaveLength(0);
+    },
+  );
   it("creates a separate workspace for each platform and keeps automations isolated", async () => {
     await authorize([asset(), asset("instagram", "222")]);
     provider();

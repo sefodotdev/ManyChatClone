@@ -40,6 +40,7 @@ export async function GET(req: Request) {
       const target = new URL("/account/new", appUrl());
       target.searchParams.set("platform", result.platform);
       target.searchParams.set("authorized", "1");
+      if (result.chooseAccount) target.searchParams.set("method", "facebook");
       if (result.reconnectId)
         target.searchParams.set("reconnect", result.reconnectId);
       // Only fixed, token-free warnings produced by discovery enter the redirect.

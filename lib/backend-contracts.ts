@@ -135,6 +135,7 @@ export type ActionResults = {
     reconnectId?: string;
     reconnected?: boolean;
     connected?: boolean;
+    chooseAccount?: boolean;
   };
   "oauth.exchange": { key: string };
   "oauth.pages": {

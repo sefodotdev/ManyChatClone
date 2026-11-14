@@ -1,0 +1,410 @@
+.facebook-connect {
+  display: grid;
+  grid-template-columns: minmax(0, 44%) minmax(0, 1fr);
+  min-height: 100svh;
+  background: #fff;
+  color: #292929;
+}
+.facebook-connect-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 56px 40px 56px clamp(40px, 9.45vw, 180px);
+  background: #f5f5f5;
+}
+.facebook-connect-brand {
+  padding: 0;
+  height: auto;
+  flex: 0 0 auto;
+}
+.facebook-connect-brand strong {
+  font-size: 22px;
+  letter-spacing: -0.04em;
+}
+.facebook-connect-identity {
+  width: 100%;
+  max-width: 480px;
+  margin-block: auto;
+  padding-block: 70px;
+}
+.facebook-connect-art {
+  position: relative;
+  width: 216px;
+  height: 208px;
+  margin-bottom: 44px;
+}
+.facebook-connect-art > svg {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.facebook-connect-messenger {
+  position: absolute;
+  top: -10px;
+  right: -6px;
+  color: #4235d9;
+}
+.facebook-connect h1 {
+  margin: 0 0 32px;
+  font-size: clamp(36px, 3.2vw, 56px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.25;
+}
+.facebook-connect-identity > p {
+  margin: 0;
+  color: #737373;
+  font-size: 18px;
+  line-height: 1.5;
+}
+.facebook-connect-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  color: #006eea;
+  font-size: 17px;
+}
+.facebook-connect-main {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 30px;
+  height: 100svh;
+  min-height: 650px;
+  padding: 60px clamp(40px, 9.45vw, 180px) 110px;
+}
+.facebook-connect-heading h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.facebook-connect-error,
+.facebook-connect-notice {
+  margin: 16px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.facebook-connect-error {
+  color: #a82020;
+}
+.facebook-connect-notice {
+  color: #737373;
+}
+.facebook-connect-pages {
+  position: relative;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #d5d5d5 transparent;
+  overscroll-behavior-y: contain;
+}
+.facebook-connect-pages ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.facebook-connect-main.is-loading {
+  grid-template-rows: minmax(0, 1fr);
+  padding-block: 60px;
+}
+.facebook-connect-main.is-loading .facebook-connect-heading,
+.facebook-connect-main.is-loading .facebook-connect-footer {
+  display: none;
+}
+.facebook-connect-main.is-loading .facebook-connect-pages {
+  display: flex;
+  align-items: center;
+}
+.facebook-connect-skeleton {
+  width: 100%;
+}
+.facebook-connect-skeleton-row {
+  display: grid;
+  grid-template-columns: 65px minmax(0, 1fr) 117px;
+  align-items: center;
+  gap: 20px;
+  min-height: 126px;
+  border-bottom: 1px solid #d7d7d7;
+}
+.facebook-connect-skeleton-row > span {
+  display: block;
+  background: #f1f1f1;
+  animation: facebook-page-loading 1.6s ease-in-out infinite;
+}
+.facebook-connect-skeleton-row:nth-child(2) > span {
+  animation-delay: 160ms;
+}
+.facebook-connect-skeleton-row:nth-child(3) > span {
+  animation-delay: 320ms;
+}
+.facebook-connect-skeleton-avatar {
+  width: 65px;
+  height: 65px;
+  border-radius: 50%;
+}
+.facebook-connect-skeleton-name {
+  width: min(100%, 293px);
+  height: 20px;
+  border-radius: 20px;
+}
+.facebook-connect-skeleton-button {
+  height: 46px;
+  border-radius: 8px;
+}
+@keyframes facebook-page-loading {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .facebook-connect-skeleton-row > span {
+    animation: none;
+  }
+}
+.facebook-connect-page {
+  position: relative;
+  display: grid;
+  grid-template-columns: 65px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 20px;
+  min-height: 126px;
+  padding-block: 25px;
+  border-bottom: 1px solid #d7d7d7;
+}
+.facebook-connect-page .channel-avatar {
+  width: 65px;
+  height: 65px;
+  flex-basis: 65px;
+}
+.facebook-connect-page .channel-avatar-badge {
+  display: none;
+}
+.facebook-connect-page .channel-avatar-fallback {
+  background: #fa8281;
+  color: #9b3636;
+  font-size: 36px;
+}
+.facebook-connect-page-name {
+  font-size: 18px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.facebook-connect-page-action {
+  width: 160px;
+  min-height: 46px;
+  font-size: 17px;
+  font-weight: 500;
+  background: #006eea;
+}
+.facebook-connect-page-action:disabled {
+  opacity: 1;
+  color: #888;
+  background: #f5f5f5;
+  border-color: #d7d7d7;
+}
+.facebook-connect-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 30px;
+  padding-top: 8px;
+  color: #006eea;
+  font-size: 17px;
+  line-height: 1.5;
+}
+.facebook-connect-footer > :is(a, button),
+.facebook-connect-help summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.facebook-connect-footer button {
+  padding: 0;
+  color: inherit;
+}
+.facebook-connect-help {
+  position: relative;
+}
+.facebook-connect-help summary {
+  list-style: none;
+  cursor: pointer;
+}
+.facebook-connect-help summary::-webkit-details-marker {
+  display: none;
+}
+.facebook-connect-help-body {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 0;
+  width: min(360px, 75vw);
+  padding: 20px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 8px 28px #00000012;
+  font-size: 15px;
+  z-index: 1;
+}
+.facebook-connect-help-body p {
+  margin: 0 0 12px;
+  color: #737373;
+}
+.facebook-connect-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 100%;
+  gap: 16px;
+  padding-block: 30px;
+}
+.facebook-connect-empty > svg {
+  color: #006eea;
+}
+.facebook-connect-empty h3 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+.facebook-connect-empty p {
+  margin: 0 0 8px;
+  color: #737373;
+  font-size: 17px;
+  line-height: 1.6;
+}
+.facebook-connect :is(a, button, summary, [tabindex]):focus-visible {
+  outline: 3px solid #006eea;
+  outline-offset: -3px;
+}
+@media (max-width: 1400px) {
+  .facebook-connect-main {
+    padding-inline: 48px;
+    padding-bottom: 64px;
+  }
+  .facebook-connect-intro {
+    padding-left: 64px;
+  }
+  .facebook-connect-page-action {
+    width: 132px;
+    font-size: 15px;
+  }
+  .facebook-connect-footer {
+    font-size: 15px;
+    column-gap: 20px;
+  }
+}
+@media (max-width: 1000px) {
+  .facebook-connect-intro,
+  .facebook-connect-main {
+    padding-inline: 32px;
+  }
+  .facebook-connect-page {
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    gap: 12px;
+    min-height: 106px;
+  }
+  .facebook-connect-page .channel-avatar {
+    width: 48px;
+    height: 48px;
+    flex-basis: 48px;
+  }
+  .facebook-connect-page-name {
+    font-size: 16px;
+  }
+  .facebook-connect-page-action {
+    width: 112px;
+    padding-inline: 8px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 760px) {
+  .facebook-connect {
+    display: block;
+  }
+  .facebook-connect-intro {
+    padding: 28px 24px 24px;
+  }
+  .facebook-connect-brand strong {
+    font-size: 20px;
+  }
+  .facebook-connect-identity {
+    padding-block: 32px 24px;
+  }
+  .facebook-connect-art {
+    width: 130px;
+    height: 125px;
+    margin-bottom: 24px;
+  }
+  .facebook-connect-messenger {
+    top: -6px;
+    right: -4px;
+  }
+  .facebook-connect-messenger svg {
+    width: 88px;
+    height: 88px;
+  }
+  .facebook-connect h1 {
+    font-size: 36px;
+    line-height: 1.15;
+    margin-bottom: 16px;
+  }
+  .facebook-connect-identity > p {
+    font-size: 16px;
+  }
+  .facebook-connect-back {
+    font-size: 14px;
+  }
+  .facebook-connect-main {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: 0;
+    padding: 32px 24px 40px;
+    gap: 20px;
+  }
+  .facebook-connect-heading h2 {
+    font-size: 16px;
+  }
+  .facebook-connect-pages {
+    overflow: visible;
+  }
+  .facebook-connect-page {
+    padding-block: 20px;
+  }
+  .facebook-connect-page-name {
+    font-size: 15px;
+  }
+  .facebook-connect-page-action {
+    width: 104px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .facebook-connect-main.is-loading {
+    padding-block: 32px 40px;
+  }
+  .facebook-connect-skeleton-row {
+    grid-template-columns: 48px minmax(0, 1fr) 80px;
+    gap: 12px;
+    min-height: 106px;
+  }
+  .facebook-connect-skeleton-avatar {
+    width: 48px;
+    height: 48px;
+  }
+  .facebook-connect-skeleton-name {
+    height: 16px;
+  }
+  .facebook-connect-footer {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0;
+    padding-top: 0;
+    font-size: 14px;
+  }
+}
