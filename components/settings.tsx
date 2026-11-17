@@ -102,8 +102,8 @@ export function GeneralSettings({
           <option value="UTC" />
         </datalist>
         <p className="field-hint">
-          An IANA timezone, for example Africa/Cairo or UTC. Applied to editor,
-          library, channel checks, contact history, delivery logs and exports.
+          Used for dates and times throughout your workspace. For example,
+          Africa/Cairo or UTC.
         </p>
         <label className="check-field">
           <input
@@ -138,11 +138,9 @@ export function GeneralSettings({
 export function WorkspaceAccess({
   setup,
   readiness,
-  timezone,
 }: {
   setup: Setup;
   readiness?: WorkspaceReadiness;
-  timezone: string;
 }) {
   return (
     <section className="module-content">
@@ -152,57 +150,22 @@ export function WorkspaceAccess({
           <p>This workspace's access and delivery status.</p>
         </div>
       </PageHeading>
-      <ReadinessSummary readiness={readiness} timezone={timezone} />
+      <ReadinessSummary readiness={readiness} />
       <div className="panel">
         <dl className="detail-grid">
           <dt>Workspace</dt>
           <dd>{setup.workspaceName}</dd>
           <dt>Workspace identifier</dt>
           <dd>{setup.workspaceSlug}</dd>
-          <dt>Authentication</dt>
+          <dt>Sign-in method</dt>
           <dd>
             {setup.authProvider === "clerk" ? (
-              <>
-                Email verification code or Facebook through Clerk. This
-                workspace is linked to your personal account.{" "}
-                <Link href="/account">Manage Accounts</Link> to open another
-                workspace. Team invitations are not available yet.
-              </>
+              <>Email or Facebook</>
             ) : (
-              <>
-                Workspace password in legacy access mode. Personal account
-                sign-in is available when Clerk is enabled.
-              </>
+              <>Workspace password</>
             )}
           </dd>
-          <dt>Service stage</dt>
-          <dd>
-            Development testing. No paid subscription or billing plan is
-            configured.
-          </dd>
-          <dt>Meta account access</dt>
-          <dd>
-            Eligible app access or approved permissions required. Live mode
-            alone does not approve third-party assets.
-          </dd>
-          <dt>Connection service</dt>
-          <dd>
-            {setup.configured
-              ? "Connection service configured. See the separate identity, subscription and delivery evidence below."
-              : "Waiting for operator configuration."}
-          </dd>
         </dl>
-        {setup.workspaceSlug === "owner" && (
-          <div className="info-note">
-            <Icon name="settings" />
-            <p>
-              Operator setup, temporary-origin constraints, permission-review
-              status and credential handling are documented in README.md and
-              docs/meta-development-setup.md. Tester workspaces should use
-              channel onboarding.
-            </p>
-          </div>
-        )}
       </div>
     </section>
   );

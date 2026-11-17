@@ -232,8 +232,8 @@ function AccountCatalogManager({
                 </a>
               ) : (
                 <p role="status" className="error-inline">
-                  Meta connection settings need to be completed by the service
-                  operator.
+                  Account connection is temporarily unavailable. Please try
+                  again later.
                 </p>
               )}
             </div>

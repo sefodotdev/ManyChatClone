@@ -494,8 +494,7 @@ export function AuthUnavailable({ signup = false }: { signup?: boolean }) {
     <AuthShell signup={signup}>
       <h2 className="auth-form-title">Sign-in is unavailable</h2>
       <p className="auth-description">
-        Authentication is not ready yet. Please try again shortly or contact the
-        service owner.
+        Please try again shortly or contact support.
       </p>
       <label className="auth-disabled-label" htmlFor="unavailable-email">
         Email address

@@ -582,7 +582,6 @@ export default function Studio({
                     : "loading"
               }
               contactCount={contactCount}
-              timezone={settings.timezone}
             />
           )}
           {module === "automation" && !flowId && (
@@ -697,7 +696,6 @@ export default function Studio({
                 <WorkspaceAccess
                   setup={{ ...data.setup, workspaceName: settings.name }}
                   readiness={data.readiness}
-                  timezone={settings.timezone}
                 />
               )}
               {settingsTab === "channels" && (
@@ -739,11 +737,11 @@ export default function Studio({
               <strong>Create and test a draft</strong>
               <p>
                 Select a publication, included/excluded words, public responses
-                and a private reply. Local previews send nothing.
+                and a private reply. Preview your messages before publishing.
               </p>
             </li>
             <li>
-              <strong>Publish explicitly</strong>
+              <strong>Publish your automation</strong>
               <p>
                 Draft saves do not modify the live revision. Pause or disable
                 triggers to cancel pending sends.

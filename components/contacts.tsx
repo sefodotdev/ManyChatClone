@@ -167,8 +167,8 @@ export default function Contacts({
               key={search}
               defaultValue={search}
               maxLength={100}
-              placeholder="Search contacts"
-              aria-label="Search contacts"
+              placeholder="Search contacts on this page"
+              aria-label="Search contacts on this page"
             />
             <button className="text-button">Search</button>
           </form>
@@ -274,11 +274,6 @@ export default function Contacts({
             Next
           </button>
         </div>
-        <p className="field-hint">
-          Search and tag filters apply to each page; continue with Next until
-          the end. Identities remain separate across accounts and platforms. No
-          email, phone, gender or messaging consent is inferred.
-        </p>
       </section>
       {detail && (
         <Modal
@@ -363,7 +358,7 @@ export default function Contacts({
                 <Icon name="external" size={15} />
               </Link>
             ))}
-            {!runs.length && <p>No retained runs.</p>}
+            {!runs.length && <p>No automation runs yet.</p>}
           </div>
           {error && (
             <p role="alert" className="error-inline">

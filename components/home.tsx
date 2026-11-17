@@ -12,13 +12,11 @@ export default function Home({
   contactCount,
   statsState,
   automationsState,
-  timezone,
 }: {
   data: DashboardData;
   statsState: "ready" | "loading" | "error";
   automationsState: "ready" | "loading" | "error";
   contactCount: number | null;
-  timezone: string;
 }) {
   const automations = data.automations.filter((a) => !a.deletedAt),
     active = automations.filter(
@@ -55,8 +53,9 @@ export default function Home({
               : "Publish your first comment automation"}
           </h2>
           <p>
-            Workspaces and local previews are ready. Real delivery requires an
-            eligible Meta account and a published rule.
+            {active
+              ? "View recent replies and manage your automations."
+              : "Connect your account, create an automation, and publish it when you’re ready."}
           </p>
           <Link
             className="button primary"
@@ -98,11 +97,11 @@ export default function Home({
           <li>
             <Icon name={active ? "success" : "automation"} />
             <span>
-              Publish a comment rule
+              Publish an automation
               <small>
                 {active
-                  ? `${plural(active, "enabled automation")}. Saved drafts remain separate.`
-                  : "Test the draft, then publish explicitly."}
+                  ? plural(active, "active automation")
+                  : "Preview your messages, then publish."}
               </small>
             </span>
           </li>
@@ -110,12 +109,11 @@ export default function Home({
       </section>
       <div className="section-heading">
         <h2>Workspace totals</h2>
-        <span className="muted">Retained history · previews excluded</span>
       </div>
       <dl className="metrics">
         {[
           [
-            "Enabled live automations",
+            "Active automations",
             automationsState === "ready"
               ? active
               : automationsState === "error"
@@ -138,7 +136,7 @@ export default function Home({
                 ? "Unavailable"
                 : "Loading…",
           ],
-          ["Identified contacts", contactCount ?? "Unavailable"],
+          ["Contacts", contactCount ?? "Unavailable"],
         ].map(([label, value]) => (
           <div className="metric" key={label}>
             <dt>{label}</dt>
@@ -148,11 +146,6 @@ export default function Home({
           </div>
         ))}
       </dl>
-      <p className="field-hint">
-        Accepted sends confirm Meta accepted a request. Delivery, opens, clicks,
-        revenue and time saved are not measured. Contacts are tracked from this
-        release.
-      </p>
       <div className="home-columns">
         <section className="panel">
           <div className="section-heading">
@@ -175,7 +168,7 @@ export default function Home({
                     ? "Disabled"
                     : c.health === "error"
                       ? "Needs attention"
-                      : "Saved connection"}
+                      : "Connected"}
                 </span>
               </div>
             ))
@@ -193,10 +186,6 @@ export default function Home({
           <div className="section-heading">
             <h2>Comment recipes</h2>
           </div>
-          <p className="muted">
-            Independently authored starting points for the supported comment
-            engine.
-          </p>
           {[
             {
               id: "link",
@@ -231,7 +220,7 @@ export default function Home({
           ))}
         </section>
       </div>
-      <ReadinessSummary readiness={data.readiness} timezone={timezone} />
+      <ReadinessSummary readiness={data.readiness} />
     </section>
   );
 }

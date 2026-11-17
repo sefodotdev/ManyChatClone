@@ -670,16 +670,13 @@ export default function StepSettings({
               rows={3}
               maxLength={1000}
               value={step.previewReply}
-              placeholder="A sample reply to test this path locally"
+              placeholder="A sample reply to preview this conversation"
               onChange={(e) =>
                 change({ ...step, previewReply: e.target.value })
               }
             />
           </label>
-          <p className="field-hint">
-            Set up the AI provider on the server before publishing. Preview uses
-            your sample and makes no AI requests.
-          </p>
+          <p className="field-hint">Preview uses your sample reply.</p>
         </>
       )}
       {step.type !== "randomizer" &&

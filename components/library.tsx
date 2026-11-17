@@ -873,10 +873,6 @@ export default function Library({
             Next
           </button>
         </div>
-        <p className="field-hint">
-          Accepted counts mean Meta confirmed a send request. Delivery, opens
-          and clicks are unavailable.
-        </p>
       </section>
       {catalog && (
         <TemplateCatalog

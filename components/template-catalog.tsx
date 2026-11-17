@@ -44,7 +44,7 @@ export default function TemplateCatalog({
     <Modal
       wide
       title={chosen ? `Set up ${chosen.name}` : "Automation templates"}
-      subtitle="Independent templates for the working comment engine. Installs create inactive drafts."
+      subtitle="Choose a template and customize it for your audience."
       onClose={() => {
         if (!busy) onClose();
       }}
@@ -132,15 +132,12 @@ export default function TemplateCatalog({
           <div className="info-note">
             <Icon name="info" />
             <p>
-              Review: version {chosen.version} ·{" "}
-              {platform === "facebook" ? "Messenger" : "Instagram"} · one new
-              draft · no fields, tags, credentials, schedules or additional
-              automations are installed. Nothing is published or sent.
+              This creates a draft you can edit and publish when you’re ready.
             </p>
           </div>
           <div className="message-preview">
             <PlatformIcon platform={platform} />
-            <strong>Approximate private text preview</strong>
+            <strong>Private message preview</strong>
             <div className="message-bubble">
               {renderMessage(chosen.dm, "", "there")}
               {link && (
@@ -150,9 +147,7 @@ export default function TemplateCatalog({
                 </>
               )}
             </div>
-            {chosen.publicReply && (
-              <p>Independent public reply: {chosen.publicReply}</p>
-            )}
+            {chosen.publicReply && <p>Public reply: {chosen.publicReply}</p>}
           </div>
           {error && (
             <p className="error-inline" role="alert">

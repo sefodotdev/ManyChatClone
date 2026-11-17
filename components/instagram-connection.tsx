@@ -82,7 +82,7 @@ export default function InstagramConnection({
           )}
           {(!configured || !unifiedConfigured) && (
             <p className="instagram-connect-context" role="status">
-              Instagram connection is being configured. Please try again
+              Instagram connection is temporarily unavailable. Please try again
               shortly.
             </p>
           )}

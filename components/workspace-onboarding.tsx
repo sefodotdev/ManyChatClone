@@ -53,7 +53,7 @@ export default function WorkspaceOnboarding({
           Signed in as{" "}
           {user?.primaryEmailAddress?.emailAddress ||
             user?.fullName ||
-            "your Clerk account"}
+            "your account"}
         </p>
         {workspaces.length > 0 && (
           <div className="owned-workspaces">

@@ -318,23 +318,8 @@ export default function TriggerSettings({
       )}
       {t.type === "instagram-live" && (
         <p className="info-note">
-          Requires Meta's live_comments subscription. Replies are sent during
-          the live broadcast; events more than 60 seconds old expire.
-        </p>
-      )}
-      {t.type.startsWith("instagram-") && t.type !== "instagram-live" && (
-        <p className="field-hint">
-          Meta setup: enable the matching Instagram webhook fields in your app
-          dashboard. Messages and story replies use messages; referral links use
-          messaging_referral; buttons use messaging_postbacks. Instagram
-          messaging permission and any required App Review must be granted.
-        </p>
-      )}
-      {t.type.startsWith("facebook-") && (
-        <p className="field-hint">
-          Meta setup: reconnect this Page to include messages,
-          messaging_postbacks and messaging_referrals. Your app must have
-          approved Page messaging permissions for the people who will use it.
+          Replies are sent during your live broadcast. Only comments received
+          within the last 60 seconds can trigger a reply.
         </p>
       )}
     </div>

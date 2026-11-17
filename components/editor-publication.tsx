@@ -3,7 +3,6 @@ import type { Intent } from "./editor-persistence";
 
 import { publicationIssues } from "@/lib/publication";
 import type { Automation, Channel } from "@/lib/types";
-import { Icon } from "./icons";
 import Modal from "./modal";
 
 export default function EditorPublication({
@@ -30,7 +29,7 @@ export default function EditorPublication({
   return (
     <Modal
       title="Review publication"
-      subtitle="Publishing creates one immutable live revision. Saving a draft does not publish it."
+      subtitle="Publish these changes to your live automation."
       onClose={() => {
         if (!saving) setPublishReview(false);
       }}
@@ -43,7 +42,7 @@ export default function EditorPublication({
       <p>
         {form.triggerEnabled === false
           ? "The entry trigger is disabled. Publication will not enable it."
-          : "Matching new comments may create independent public/private deliveries when the worker runs."}
+          : "New comments that match your trigger will start this automation."}
       </p>
       {publicationIssues(form, channels).length ? (
         <>
@@ -64,17 +63,7 @@ export default function EditorPublication({
             ))}
           </ul>
         </>
-      ) : (
-        <div className="info-note">
-          <Icon name="info" />
-          <p>
-            Local checks passed. The server rechecks account ownership, enabled
-            state, graph validity and overlapping live triggers before
-            publication. Provider permissions and recipient delivery are
-            separate evidence.
-          </p>
-        </div>
-      )}
+      ) : null}
       {error && (
         <p className="error-inline" role="alert">
           {error}

@@ -125,11 +125,11 @@ export default function Operations({
     <section className="module-content">
       <PageHeading>
         <div>
-          <h1>{logsOnly ? "Operational logs" : "Delivery activity"}</h1>
+          <h1>{logsOnly ? "Activity logs" : "Delivery activity"}</h1>
           <p>
             {logsOnly
-              ? "Workspace configuration and delivery-review audit trail."
-              : "Public replies and private messages have independent outcomes."}
+              ? "Track changes to your workspace."
+              : "Track your public replies and private messages."}
           </p>
         </div>
         <button
@@ -151,33 +151,22 @@ export default function Operations({
           {data.queueError}
         </p>
       )}
-      <p className="field-hint">
-        History is paginated. Search, platform and action filters apply to each
-        page; continue with Next until the end. Queue totals cover pending,
-        processing and review outcomes.
-      </p>
-      {data && (
-        <div className="info-note">
-          <Icon name={data.worker.healthy ? "success" : "warning"} />
-          <div>
-            <strong>
-              {data.worker.healthy
-                ? "Delivery worker has a recent heartbeat"
-                : "Delivery worker has no recent heartbeat"}
-            </strong>
-            <p>
-              {data.worker.lastSeen
-                ? `Last completed cycle: ${date(data.worker.lastSeen)}. `
-                : "No completed cycle recorded. "}
-              {data.worker.healthy
-                ? "A heartbeat confirms worker activity; inspect individual outcomes below."
-                : "Pending deliveries may wait until the operator restores the worker. Saved drafts and local tests remain available."}{" "}
-              Queue counts describe this workspace; the worker heartbeat covers
-              the service.
-            </p>
+      {!logsOnly &&
+        data &&
+        !data.worker.healthy &&
+        data.queue.some(
+          (item) =>
+            (item.status === "pending" || item.status === "processing") &&
+            item.count > 0,
+        ) && (
+          <div className="info-note" role="status">
+            <Icon name="warning" />
+            <div>
+              <strong>Message sending may be delayed</strong>
+              <p>If messages remain pending, contact support.</p>
+            </div>
           </div>
-        </div>
-      )}
+        )}
       {!logsOnly && data && (
         <div className="queue-summary">
           {data.queue.map((item) => (
@@ -224,10 +213,10 @@ export default function Operations({
             defaultValue={q.get("search") || ""}
             placeholder={
               logsOnly
-                ? "Search action or resource"
-                : "Search all delivery history"
+                ? "Search actions on this page"
+                : "Search messages on this page"
             }
-            aria-label="Search retained history"
+            aria-label="Search this page"
           />
         </label>
         {!logsOnly && (
@@ -424,19 +413,10 @@ export default function Operations({
               <div className="empty-state">
                 <Icon name="activity" size={32} />
                 <h2>No matching records</h2>
-                <p>
-                  Try clearing filters. Local previews do not create delivery
-                  records.
-                </p>
+                <p>Try clearing filters or viewing the next page.</p>
               </div>
             )}
             {pagination}
-            <p className="field-hint">
-              History refreshed {date(data.fetchedAt)}. Accepted requests and
-              operator-confirmed sends do not establish delivered/read receipts.
-              Uncertain sends require review and are never automatically
-              replayed.
-            </p>
           </>
         )
       )}
@@ -466,8 +446,7 @@ export default function Operations({
             <dd>{detail.delivery.nodeId || "Not recorded"}</dd>
             <dt>Published revision</dt>
             <dd className="id-cell">
-              {detail.delivery.revisionId ||
-                "Legacy job: revision not recorded"}
+              {detail.delivery.revisionId || "Not recorded"}
             </dd>
             <dt>Created ({timezone})</dt>
             <dd>{date(detail.delivery.createdAt)}</dd>
@@ -479,8 +458,8 @@ export default function Operations({
             )}
             <dt>Comment</dt>
             <dd>{detail.delivery.comment}</dd>
-            <dt>Persisted message</dt>
-            <dd>{detail.delivery.text || "Unavailable for legacy record"}</dd>
+            <dt>Message</dt>
+            <dd>{detail.delivery.text || "Not recorded"}</dd>
             <dt>Original / latest error</dt>
             <dd>{detail.delivery.error || "None"}</dd>
           </dl>
@@ -507,10 +486,7 @@ export default function Operations({
               ))}
             </ol>
           ) : (
-            <p className="muted">
-              No detailed attempts recorded. Legacy records retain only their
-              total attempt count ({detail.delivery.attempts || 0}).
-            </p>
+            <p className="muted">No attempt details available.</p>
           )}
           {detail.reviews.length > 0 && (
             <>

@@ -215,8 +215,8 @@ export default function FacebookConnection({
           )}
           {(!configured || q.get("setup")) && (
             <p role="status" className="facebook-connect-error">
-              Meta connection settings need to be completed. Please try again
-              once setup is ready.
+              Account connection is temporarily unavailable. Please try again
+              later.
             </p>
           )}
         </div>
@@ -287,7 +287,7 @@ export default function FacebookConnection({
                       >
                         {configured
                           ? "Update Meta permissions to manage this account."
-                          : "Meta connection is being configured."}
+                          : "Account connection is temporarily unavailable."}
                       </span>
                     )}
                   </li>

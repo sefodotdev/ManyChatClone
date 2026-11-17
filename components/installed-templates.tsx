@@ -15,10 +15,7 @@ export default function InstalledTemplates({ timezone }: { timezone: string }) {
       <PageHeading>
         <div>
           <h1>Installed templates</h1>
-          <p>
-            Versioned installations and their generated drafts. Installing never
-            publishes content.
-          </p>
+          <p>Manage the automations created from your templates.</p>
         </div>
         <Link className="button primary" href="/automation?templates=1">
           Browse templates
@@ -42,7 +39,7 @@ export default function InstalledTemplates({ timezone }: { timezone: string }) {
                 <th>Template</th>
                 <th>Version</th>
                 <th>Created ({timezone})</th>
-                <th>Generated automation</th>
+                <th>Automation</th>
               </tr>
             </thead>
             <tbody>
@@ -75,10 +72,7 @@ export default function InstalledTemplates({ timezone }: { timezone: string }) {
       ) : (
         <div className="empty-state">
           <h2>No templates installed</h2>
-          <p>
-            Existing recipe drafts are ordinary automations. New catalog
-            installations record their version here.
-          </p>
+          <p>Choose a template to create your first automation.</p>
           <Link className="button secondary" href="/automation?templates=1">
             Choose a template
           </Link>

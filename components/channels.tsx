@@ -11,7 +11,7 @@ import { useApi } from "./data-cache";
 import { Icon } from "./icons";
 import Modal from "./modal";
 import PageHeading from "./page-heading";
-import { DeliveryEvidence, ReadinessSummary } from "./readiness";
+import { ReadinessSummary } from "./readiness";
 
 export default function Channels({
   channels,
@@ -93,7 +93,7 @@ export default function Channels({
           {error}
         </p>
       )}
-      <ReadinessSummary readiness={readiness} timezone={timezone} />
+      <ReadinessSummary readiness={readiness} />
       {!channels.length ? (
         <div className="panel empty-state">
           <Icon name="channels" size={32} />
@@ -133,22 +133,18 @@ export default function Channels({
                 {channel.enabled === false
                   ? "Disabled"
                   : channel.health === "healthy"
-                    ? "Identity verified"
+                    ? "Connected"
                     : channel.health === "error"
                       ? "Needs attention"
                       : "Not checked"}
               </span>
             </div>
-            <p>
-              This workspace manages this account only. Its contacts,
-              automations and delivery history stay here.
-            </p>
-            {channel.healthMessage && (
+            {channel.health === "error" && channel.healthMessage && (
               <p className="field-hint">{channel.healthMessage}</p>
             )}
             {channel.checkedAt && (
               <small className="muted">
-                Identity checked {formatDate(channel.checkedAt, timezone)} (
+                Last checked {formatDate(channel.checkedAt, timezone)} (
                 {timezone})
               </small>
             )}
@@ -188,30 +184,14 @@ export default function Channels({
               </button>
             </div>
             <div className="connection-evidence">
-              <h3>Connection and delivery</h3>
+              {!channel.subscription && (
+                <p className="field-hint">
+                  Reconnect this account to receive new comments and messages.
+                </p>
+              )}
               <p className="field-hint">
-                {channel.subscription
-                  ? `Webhook subscription recorded ${formatDate(channel.subscription.checkedAt, timezone)} (${timezone}): ${channel.subscription.fields.join(", ")}.`
-                  : "Webhook subscription not recorded. Reconnect this account to refresh it."}
+                {plural(affected(channel), "associated automation")}
               </p>
-              <p className="field-hint">
-                {plural(affected(channel), "associated automation")}. An
-                identity check does not verify messaging permission or message
-                delivery.
-              </p>
-              {readiness?.channels
-                .filter((item) => item.channelId === channel.id)
-                .map((item) => (
-                  <div key={item.channelId}>
-                    <p className="field-hint">
-                      {plural(item.contacts, "identified contact")}
-                    </p>
-                    <DeliveryEvidence
-                      evidence={item.evidence}
-                      timezone={timezone}
-                    />
-                  </div>
-                ))}
             </div>
           </article>
         ))

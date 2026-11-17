@@ -241,7 +241,7 @@ export default function EditorPreview({
             Reply to another comment
           </label>
           <label className="field-label" htmlFor="test-name">
-            Simulated verified first name (optional)
+            Sample first name (optional)
           </label>
           <input
             id="test-name"
@@ -283,21 +283,18 @@ export default function EditorPreview({
                           parentId: nested ? "parent" : undefined,
                         },
                       ).reason ||
-                      "Matched. This configuration would enqueue one private reply and the enabled public response.",
+                      "Matched. This comment would start the automation.",
               );
             }}
           >
-            Run local test
+            Test automation
           </button>
           {result && (
             <p className="info-note" role="status">
               {result}
             </p>
           )}
-          <small>
-            Tests evaluate the chosen content as live. They create no contacts,
-            runs, jobs or metrics.
-          </small>
+          <small>Test without sending messages.</small>
         </div>
       </div>
     </aside>

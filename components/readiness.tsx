@@ -1,84 +1,41 @@
 import Link from "next/link";
 import type { WorkspaceReadiness } from "@/lib/readiness";
-import { formatDate, plural } from "@/lib/format";
+import { plural } from "@/lib/format";
 import { Icon } from "./icons";
-export function DeliveryEvidence({
-  evidence,
-  timezone,
-}: {
-  evidence: WorkspaceReadiness["evidence"];
-  timezone: string;
-}) {
-  return (
-    <>
-      <strong>
-        {evidence.accepted
-          ? `${plural(evidence.accepted, "accepted request")} recorded`
-          : "No accepted requests recorded"}
-      </strong>
-      <p>
-        {evidence.lastAcceptedAt
-          ? `Latest accepted or confirmed send: ${formatDate(evidence.lastAcceptedAt, timezone)} (${timezone}). `
-          : evidence.lastAcceptedJobCreatedAt
-            ? `Latest accepted job was created ${formatDate(evidence.lastAcceptedJobCreatedAt, timezone)} (${timezone}); its acceptance time was not recorded. `
-            : "Publish a tested rule to process eligible comments. "}
-        Delivery and read receipts are unavailable.
-      </p>
-    </>
-  );
-}
+
 export function ReadinessSummary({
   readiness,
-  timezone,
 }: {
   readiness?: WorkspaceReadiness;
-  timezone: string;
 }) {
+  if (!readiness) return null;
+
+  const deliveryDisabled = !readiness.delivery.enabled;
+  const needsReview = readiness.evidence.review;
+  if (!deliveryDisabled && !needsReview) return null;
+
   return (
-    <div className="readiness-note">
-      <Icon name="shield" />
+    <div className="readiness-note" role="status">
+      <Icon name="warning" />
       <div>
-        {readiness ? (
-          <>
-            <p>
-              <strong>
-                {readiness.delivery.enabled
-                  ? readiness.delivery.developmentTesting
-                    ? "Live testing enabled"
-                    : "Live delivery enabled"
-                  : "Live delivery disabled"}
-              </strong>
-              {readiness.delivery.enabled
-                ? " · Published automations can send real replies."
-                : " · No messages will be sent until delivery is enabled."}
-            </p>
-            <DeliveryEvidence
-              evidence={readiness.evidence}
-              timezone={timezone}
-            />
-            <p>
-              {readiness.worker.healthy
-                ? "Delivery worker: recent heartbeat."
-                : "Delivery worker: no recent heartbeat; pending sends may wait."}{" "}
-              {plural(readiness.evidence.pending, "pending job")} ·{" "}
-              {plural(readiness.evidence.review, "uncertain outcome")} requiring
-              review.
-            </p>
-            <small>
-              Evidence refreshed {formatDate(readiness.fetchedAt, timezone)} (
-              {timezone}). Previews excluded.
-            </small>
-          </>
-        ) : (
+        {deliveryDisabled && (
           <p>
-            Delivery evidence is unavailable. Check Delivery activity for
-            current outcomes.
+            <strong>Message sending is paused.</strong> Contact support to
+            enable sending for your automations.
           </p>
         )}
-        <Link href="/activity" className="text-button">
-          Inspect delivery activity
-          <Icon name="arrow" size={15} />
-        </Link>
+        {needsReview > 0 && (
+          <p>
+            {plural(needsReview, "message")}{" "}
+            {needsReview === 1 ? "needs" : "need"} your review.
+          </p>
+        )}
+        {needsReview > 0 && (
+          <Link href="/activity?status=review" className="text-button">
+            Review messages
+            <Icon name="arrow" size={15} />
+          </Link>
+        )}
       </div>
     </div>
   );

@@ -732,7 +732,7 @@ export default function Editor({
             ))}
             <p className="field-hint">
               Public and private responses start independently from a matching
-              comment. Layout and connections are shared with Flow builder.
+              comment.
             </p>
             {commentGraphIssue(displayed) && (
               <p className="error-inline">
@@ -1597,10 +1597,10 @@ export default function Editor({
             <dl>
               {Object.entries({
                 Runs: metrics.runs,
-                "Unique identified contacts": metrics.uniqueContacts,
+                "Unique contacts": metrics.uniqueContacts,
                 "Public sends accepted": metrics.repliesAccepted,
                 "Private sends accepted": metrics.dmsAccepted,
-                "Failed jobs": metrics.failed,
+                "Failed sends": metrics.failed,
                 "Needs review": metrics.review,
               }).map(([k, v]) => (
                 <div key={k}>
@@ -1609,11 +1609,6 @@ export default function Editor({
                 </div>
               ))}
             </dl>
-            <p className="field-hint">
-              Runs and unique contacts are tracked from this release. Accepted
-              sends include retained historical jobs. Delivery, open and click
-              receipts are unavailable.
-            </p>
           </section>
         </Modal>
       )}
