@@ -1,4 +1,6 @@
 "use client";
+import { useUser } from "@clerk/nextjs";
+import { accountProfile } from "@/lib/account-profile";
 import { publishedAutomation } from "@/lib/automation-document";
 import PageHeading from "./page-heading";
 import Link from "next/link";
@@ -7,6 +9,12 @@ import { Icon } from "./icons";
 import { PlatformIcon } from "./shared";
 import { ReadinessSummary } from "./readiness";
 import { plural } from "@/lib/format";
+
+function AccountGreeting() {
+  const { user } = useUser();
+  return <h1>Welcome{user ? ` ${accountProfile(user).name}` : ""}</h1>;
+}
+
 export default function Home({
   data,
   contactCount,
@@ -34,7 +42,11 @@ export default function Home({
     <section className="module-content home-content">
       <PageHeading>
         <div>
-          <h1>Welcome {data.setup.workspaceName?.trim().split(/\s+/)[0]}</h1>
+          {data.setup.authProvider === "clerk" ? (
+            <AccountGreeting />
+          ) : (
+            <h1>Welcome</h1>
+          )}
           <p>Automate comments and messages for this workspace's account.</p>
         </div>
         <Link className="button primary" href="/automation/new">
