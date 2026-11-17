@@ -1,0 +1,164 @@
+{
+  "commit": "7bd7b3379eac656dd2b1488e831bb453d4c77669",
+  "verifiedAt": "2026-11-17T20:56:07.112Z",
+  "convex": {
+    "team": "seif-kh0304",
+    "project": "manychat-clone",
+    "deployment": "dapper-gecko-449",
+    "type": "development",
+    "url": "https://dapper-gecko-449.eu-west-1.convex.cloud",
+    "schemaValidation": "passed",
+    "addedIndexes": 14,
+    "jobsUnchanged": true,
+    "jobs": 2,
+    "statuses": {
+      "sent": 2
+    },
+    "reporting": {
+      "ready": true,
+      "completed": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "environment": {
+      "APP_ENVIRONMENT": "development",
+      "DELIVERY_MODE": "live",
+      "ALLOW_DEVELOPMENT_DELIVERY": "true"
+    },
+    "environmentChanged": false
+  },
+  "vercel": {
+    "id": "dpl_C8kdPxpHFhSHoKebJGTjCSx8czU7",
+    "url": "https://manychat-clone-3hrxsxa3h-seif-khaleds-projects-3ddbd0bd.vercel.app",
+    "inspectorUrl": "https://vercel.com/seif-khaleds-projects-3ddbd0bd/manychat-clone/C8kdPxpHFhSHoKebJGTjCSx8czU7",
+    "readyState": "READY",
+    "target": "production",
+    "deploymentApiUrl": "https://api.vercel.com/v13/deployments/dpl_C8kdPxpHFhSHoKebJGTjCSx8czU7",
+    "stableUrl": "https://manychat-clone-lilac.vercel.app",
+    "staged": {
+      "target": "https://manychat-clone-3hrxsxa3h-seif-khaleds-projects-3ddbd0bd.vercel.app",
+      "at": "2026-11-17T20:54:08.370Z",
+      "results": [
+        {
+          "label": "Protected account catalog",
+          "status": 401
+        },
+        {
+          "label": "Sign-in shell",
+          "status": 200
+        },
+        {
+          "label": "Protected automation API",
+          "status": 401
+        },
+        {
+          "label": "Protected automation page",
+          "status": 307
+        },
+        {
+          "label": "Protected reporting API",
+          "status": 401
+        },
+        {
+          "label": "Typed RPC unknown operation",
+          "status": 404
+        },
+        {
+          "label": "Typed RPC origin protection",
+          "status": 403
+        },
+        {
+          "label": "Typed RPC rejects caller credential",
+          "status": 400
+        },
+        {
+          "label": "Webhook verification challenge",
+          "status": 200
+        },
+        {
+          "label": "Webhook rejects invalid signature",
+          "status": 401
+        },
+        {
+          "label": "Signed empty webhook reaches Convex",
+          "status": 200
+        }
+      ]
+    },
+    "stable": {
+      "target": "https://manychat-clone-lilac.vercel.app",
+      "at": "2026-11-17T20:54:58.121Z",
+      "results": [
+        {
+          "label": "Protected account catalog",
+          "status": 401
+        },
+        {
+          "label": "Sign-in shell",
+          "status": 200
+        },
+        {
+          "label": "Protected automation page",
+          "status": 307
+        },
+        {
+          "label": "Protected automation API",
+          "status": 401
+        },
+        {
+          "label": "Typed RPC origin protection",
+          "status": 403
+        },
+        {
+          "label": "Typed RPC unknown operation",
+          "status": 404
+        },
+        {
+          "label": "Protected reporting API",
+          "status": 401
+        },
+        {
+          "label": "Typed RPC rejects caller credential",
+          "status": 400
+        },
+        {
+          "label": "Webhook verification challenge",
+          "status": 200
+        },
+        {
+          "label": "Webhook rejects invalid signature",
+          "status": 401
+        },
+        {
+          "label": "Signed empty webhook reaches Convex",
+          "status": 200
+        }
+      ]
+    },
+    "runtimeErrorScan": {
+      "since": "10m",
+      "limit": 20,
+      "level": "error",
+      "entries": 0
+    }
+  },
+  "preservation": {
+    "localEnvironmentUnchanged": true,
+    "agentsInstructionsUnchanged": true,
+    "noGitPush": true,
+    "noRecipientMessages": true,
+    "noPublication": true,
+    "noReplay": true
+  },
+  "limitations": [
+    "Hosted authenticated editing was not exercised.",
+    "Provider consent and live Meta delivery were not exercised.",
+    "The reserved production Convex deployment was not deployed or inspected.",
+    "Runtime log verification covers a bounded observation window."
+  ]
+}

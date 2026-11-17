@@ -1490,6 +1490,15 @@
   --canvas-subscription: #f4efff;
   --canvas-port: #8595ab;
 }
+/* Draw automation connections over nodes so they visibly begin at inner ports. */
+.flow-workspace .react-flow__edges {
+  z-index: 3;
+}
+
+.flow-workspace .react-flow__nodes {
+  position: relative;
+  z-index: 2;
+}
 .automation-node {
   width: var(--canvas-node-width, 326px);
   border: 1px solid #e7eaf0;

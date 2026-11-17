@@ -717,3 +717,25 @@ Frontend deployment `dpl_G5KKZMJiyxC3ezETbXZUvWrbtYSR` is **READY** at
 confirmed the updated picker client bundle and protected account, workspace and
 automation APIs. No Convex functions, environment settings or delivery behavior
 were changed by this update.
+
+### Reviewed runtime hardening — 17 November 2026
+
+Following the user's deployment instruction, commit
+`7bd7b3379eac656dd2b1488e831bb453d4c77669` was deployed to development
+`seif-kh0304:manychat-clone:dapper-gecko-449` through the dedicated target-file
+wrapper. Existing-data schema validation and 14 new indexes succeeded, and exact
+reporting reconciliation completed all six tables. The historical contact-event
+compatibility correction is included.
+
+Vercel deployment `dpl_C8kdPxpHFhSHoKebJGTjCSx8czU7` is **READY** at the unchanged
+stable URL <https://manychat-clone-lilac.vercel.app> ([deployment](https://manychat-clone-3hrxsxa3h-seif-khaleds-projects-3ddbd0bd.vercel.app)). Its production frontend target
+retains the existing development backend. Eleven hosted HTTP checks passed on
+the staged deployment and again after promotion, covering authentication guards,
+typed RPC validation/origin enforcement, and webhook challenge/signature/empty
+ingress behavior. The bounded Vercel runtime error scan returned no entries.
+
+The two existing completed jobs and delivery settings are unchanged. No real
+messages, publication, replay, Git push, or production Convex deployment occurred.
+Local configuration and user-owned instructions are preserved. See the
+[review deployment addendum](audits/2026-11-17/pre-release-review.md#subsequent-authorized-development-deployment--17-november-2026)
+and [sanitized verification record](audits/2026-11-17/deployment-verification.json).
