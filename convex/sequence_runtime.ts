@@ -1,3 +1,4 @@
+import { contactEvents } from "./contact_events";
 import type { MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { Store, fail, uuid } from "./store";
@@ -22,7 +23,7 @@ export async function subscribeSequence(
         })
       ).find((row) => row.sequence_id === sequenceId) || null;
   if (remove) {
-    await s.remove(old);
+    await contactEvents(s).unsubscribe(old);
     return;
   }
   if (old) return;
@@ -31,7 +32,7 @@ export async function subscribeSequence(
   const token = uuid(),
     started = Date.now(),
     steps = sequence.data.steps;
-  await s.insert("sequence_memberships", {
+  await contactEvents(s).subscribe({
     id,
     workspace,
     contact_id: contactId,

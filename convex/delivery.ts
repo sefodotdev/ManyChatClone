@@ -1,3 +1,7 @@
+import { resolveDependents, bootstrapDependencies } from "./job_dependencies";
+import { hydrateAutomation } from "../lib/automation-document";
+import { stoppedBefore, stoppedSince } from "./stop_controls";
+import { contactEvents } from "./contact_events";
 import { enqueueNode, deliveredNode, ingestInteraction } from "./conversation";
 import { nameVariables } from "../lib/message-variables";
 import type { MessagingEvent } from "../lib/messaging-events";
@@ -5,7 +9,7 @@ import { internalMutation, internalQuery } from "./_generated/server";
 import { deliveryMode } from "../lib/delivery-mode";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
-import { Store, now, uuid, type Row } from "./store";
+import { Store, now, uuid, boundedRows, rowBytes, type Row } from "./store";
 import { evaluateCommentFlow } from "../lib/flow";
 import type { CommentEvent } from "../lib/automation";
 import { liveAutomation } from "./automations";
@@ -29,9 +33,22 @@ export const resumeStep = internalMutation({
       session = await s.get("message_sessions", a.sessionId, a.workspace);
     if (
       !session ||
+      (await stoppedSince(
+        s,
+        {
+          workspace: session.workspace,
+          automationId: session.data.flow.id,
+          channelId: session.channelId,
+          _creationTime: session._creationTime,
+        },
+        session.data.waiting?.type === "smart_delay"
+          ? session.data.waiting.stopEpoch
+          : undefined,
+      )) ||
       session.expires < Date.now() ||
       session.data.currentNodeId !== a.nodeId ||
-      session.data.waiting?.token !== a.token ||
+      session.data.waiting?.type !== "smart_delay" ||
+      session.data.waiting.token !== a.token ||
       session.data.waiting.due > Date.now()
     )
       return;
@@ -50,7 +67,11 @@ export const resumeStep = internalMutation({
       channel.data.enabled === false
     )
       return;
-    const target = branchTarget(session.data.flow, a.nodeId, "next");
+    const target = branchTarget(
+      hydrateAutomation(session.data.flow),
+      a.nodeId,
+      "next",
+    );
     const hours = session.data.waiting.sendHours;
     if (hours) {
       const due = withinSendHours(
@@ -109,10 +130,10 @@ export const ingest = internalMutation({
           a.channelId === c.id && evaluateCommentFlow(a, e).reason === null,
       );
       if (!flow) continue;
-      s.eventOrigin = eventKey;
-      s.eventChain = [];
+      contactEvents(s).origin = eventKey;
+      contactEvents(s).chain = [];
       let contactId: string | null = null;
-      let variables = {
+      let variables: import("../lib/message-variables").VariableValues = {
         ...nameVariables(e.fullName),
         ...(e.firstName ? { first_name: e.firstName } : {}),
         ...e.variables,
@@ -136,13 +157,13 @@ export const ingest = internalMutation({
           subscription_status: people[0]?.subscription || "unknown",
         };
         if (people[0])
-          await s.patch(people[0], {
+          await contactEvents(s).change(people[0], {
             name: e.fullName || people[0].name,
             fields: variables,
             updated: now(),
           });
         else
-          await s.insert("contacts", {
+          await contactEvents(s).create({
             id: contactId,
             workspace: ws,
             platform: e.platform,
@@ -169,6 +190,7 @@ export const ingest = internalMutation({
       );
       for (const { action, text, nodeId } of evaluated.messages) {
         const data = {
+          payloadVersion: 1 as const,
           revisionId,
           automationId: flow.id,
           automationName: flow.name,
@@ -262,6 +284,13 @@ async function settle(
       provider_id: providerId,
       finished: now(),
     });
+  if (["failed", "review", "cancelled"].includes(outcome))
+    await (
+      s.ctx as import("./_generated/server").MutationCtx
+    ).scheduler.runAfter(0, internal.job_dependencies.resolve, {
+      workspace: row.workspace,
+      parent: row.id,
+    });
   const lane = await s.get("delivery_lanes", row.channelId);
   if (lane && lane.job === row.id)
     await s.patch(lane, {
@@ -270,9 +299,14 @@ async function settle(
     });
 }
 export const pump = internalMutation({
-  args: {},
-  handler: async (ctx) => {
+  args: {
+    cursor: v.optional(v.string()),
+    roundStart: v.optional(v.string()),
+    wrapped: v.optional(v.boolean()),
+  },
+  handler: async (ctx, a) => {
     const s = new Store(ctx);
+    await bootstrapDependencies(s);
     await s.put("runtime_state", { id: "delivery-worker", updated: now() });
     const processing = await s.indexed(
       "jobs",
@@ -291,65 +325,155 @@ export const pump = internalMutation({
         );
       else active++;
     }
-    // Small bounded scans and one active send per account prevent scheduler fanout
-    // from exceeding the provider lane or the global concurrency limit.
-    const pending = await ctx.db
-      .query("jobs")
-      .withIndex("by_status_due", (q) =>
-        q.eq("status", "pending").lte("due", Date.now()),
-      )
-      .take(100);
-    for (const row of pending) {
-      if (active >= MAX_IN_FLIGHT) break;
-      if (row.data.afterJob) {
-        const previous = await s.get("jobs", row.data.afterJob, row.workspace);
-        if (
-          !previous ||
-          ["failed", "review", "cancelled"].includes(previous.status)
-        ) {
-          await s.patch(row, {
-            status: "cancelled",
-            error: "Previous content was not confirmed sent.",
-          });
-          continue;
-        }
-        if (previous.status !== "sent") continue;
+    // Seek distinct channel keys in the index, skipping an occupied lane's
+    // entire backlog. A persisted round-robin cursor bounds each transaction.
+    const state = await s.get("runtime_state", "queue-cursor");
+    const roundStart = a.roundStart ?? state?.cursor ?? "";
+    let channel = a.cursor ?? state?.cursor ?? "";
+    let visited = 0;
+    let exhausted = false;
+    let complete = false;
+    let bytes = 0;
+    for (
+      ;
+      visited < 32 && active < MAX_IN_FLIGHT && bytes < 2_000_000;
+      visited++
+    ) {
+      const head = await ctx.db
+        .query("jobs")
+        .withIndex("by_status_channel_due", (q) =>
+          q.eq("status", "pending").gt("channelId", channel),
+        )
+        .first();
+      if (!head) {
+        exhausted = true;
+        break;
       }
-      const lane = await s.get("delivery_lanes", row.channelId);
+      if (a.wrapped && head.channelId > roundStart) {
+        complete = true;
+        break;
+      }
+      channel = head.channelId;
+      bytes += rowBytes(head);
+      const lane = await s.get("delivery_lanes", channel);
       if (lane?.job || (lane?.nextAt ?? 0) > Date.now()) continue;
-      const attempt = row.attempts + 1;
-      await s.patch(row, {
-        status: "processing",
-        attempts: attempt,
-        due: Date.now(),
-      });
-      await s.put("delivery_lanes", {
-        id: row.channelId,
-        nextAt: Date.now() + CHANNEL_INTERVAL_MS,
-        job: row.id,
-      });
-      await s.insert("delivery_attempts", {
-        id: `${row.id}:${attempt}`,
-        workspace: row.workspace,
-        job_id: row.id,
-        attempt,
-        started: now(),
-        finished: null,
-        outcome: "processing",
-        error: "",
-        provider_id: null,
-        dispatched: false,
-      });
-      await ctx.scheduler.runAfter(0, internal.send.deliver, {
-        id: row.id,
-        attempt,
-      });
-      await ctx.scheduler.runAfter(LEASE_MS, internal.delivery.watchdog, {
-        id: row.id,
-        attempt,
-      });
-      active++;
+      const pending = (
+        await Promise.all(
+          [undefined, null].map((dependency) =>
+            boundedRows(
+              ctx.db
+                .query("jobs")
+                .withIndex("by_status_channel_dependency_due", (q) =>
+                  q
+                    .eq("status", "pending")
+                    .eq("channelId", channel)
+                    .eq("afterJob", dependency)
+                    .lte("due", Date.now()),
+                ),
+              32,
+            ),
+          ),
+        )
+      )
+        .flat()
+        .sort((a, b) => a.due - b.due || a._creationTime - b._creationTime)
+        .slice(0, 32);
+      bytes += pending.reduce((n, row) => n + rowBytes(row), 0);
+      let normalized = false;
+      for (const row of pending) {
+        if (row.data.afterJob) {
+          const previous = await s.get(
+            "jobs",
+            row.data.afterJob,
+            row.workspace,
+          );
+          if (previous) bytes += rowBytes(previous);
+          if (
+            !previous ||
+            ["failed", "review", "cancelled"].includes(previous.status)
+          ) {
+            await s.patch(row, {
+              status: "cancelled",
+              error: "Previous content was not confirmed sent.",
+            });
+            normalized = true;
+            await ctx.scheduler.runAfter(0, internal.job_dependencies.resolve, {
+              workspace: row.workspace,
+              parent: row.id,
+            });
+            if (bytes >= 2_000_000) break;
+            continue;
+          }
+          if (previous.status !== "sent") {
+            if (!row.afterJob) {
+              await s.patch(row, { afterJob: row.data.afterJob });
+              normalized = true;
+            }
+            if (bytes >= 2_000_000) break;
+            continue;
+          }
+        }
+        const attempt = row.attempts + 1;
+        await s.patch(row, {
+          status: "processing",
+          attempts: attempt,
+          due: Date.now(),
+        });
+        await s.put("delivery_lanes", {
+          id: row.channelId,
+          nextAt: Date.now() + CHANNEL_INTERVAL_MS,
+          job: row.id,
+        });
+        await s.insert("delivery_attempts", {
+          id: `${row.id}:${attempt}`,
+          workspace: row.workspace,
+          job_id: row.id,
+          attempt,
+          started: now(),
+          finished: null,
+          outcome: "processing",
+          error: "",
+          provider_id: null,
+          dispatched: false,
+        });
+        await ctx.scheduler.runAfter(0, internal.send.deliver, {
+          id: row.id,
+          attempt,
+        });
+        await ctx.scheduler.runAfter(LEASE_MS, internal.delivery.watchdog, {
+          id: row.id,
+          attempt,
+        });
+        active++;
+        break; // one concurrent dispatch per channel
+      }
+      if (normalized)
+        await ctx.scheduler.runAfter(0, internal.delivery.pump, {});
     }
+    await s.put("runtime_state", {
+      id: "queue-cursor",
+      updated: now(),
+      cursor: exhausted ? "" : channel,
+    });
+    if (
+      !exhausted &&
+      !complete &&
+      active < MAX_IN_FLIGHT &&
+      (visited === 32 || bytes >= 2_000_000)
+    )
+      await ctx.scheduler.runAfter(0, internal.delivery.pump, {
+        cursor: channel,
+        roundStart,
+        wrapped: a.wrapped ?? false,
+      });
+    // Wrap once after reaching the last lane. Periodic recovery and settlement
+    // also wake the pump, including lanes cooling down or waiting on dependencies.
+    if (exhausted && !a.wrapped && roundStart)
+      await ctx.scheduler.runAfter(0, internal.delivery.pump, {
+        cursor: "",
+        roundStart,
+        wrapped: true,
+      });
   },
 });
 export const watchdog = internalMutation({
@@ -378,15 +502,36 @@ export const watchdog = internalMutation({
 // Called immediately before network dispatch, independently of enqueue-time
 // checks. The immutable job payload is never rebuilt from an edited draft.
 export const prepare = internalMutation({
-  args: { id: v.string(), attempt: v.number() },
+  args: {
+    id: v.string(),
+    attempt: v.number(),
+    claim: v.optional(v.string()),
+    connectedAt: v.optional(v.string()),
+  },
   handler: async (ctx, a): Promise<any> => {
     const s = new Store(ctx),
       r = await s.get("jobs", a.id);
     if (!r || r.status !== "processing" || r.attempts !== a.attempt)
       return null;
+    const attempt = await s.get(
+      "delivery_attempts",
+      `${r.id}:${r.attempts}`,
+      r.workspace,
+    );
+    // A duplicate action must not alter an attempt already owned by another
+    // invocation, including one with a provider request already in flight.
+    if (
+      a.claim
+        ? !attempt ||
+          attempt.executionToken !== a.claim ||
+          attempt.dispatchConfirmed
+        : attempt?.dispatched
+    )
+      return null;
     const c = await s.get("channels", r.channelId, r.workspace),
       flow = await s.get("automations", r.automationId, r.workspace);
     if (
+      (await stoppedBefore(s, r)) ||
       !c ||
       c.data.enabled === false ||
       !flow ||
@@ -399,6 +544,32 @@ export const prepare = internalMutation({
         r,
         "cancelled",
         "Automation paused, deleted, or channel disconnected.",
+      );
+      return null;
+    }
+    if (a.claim && c.data.connectedAt !== a.connectedAt) {
+      await settle(
+        s,
+        r,
+        "cancelled",
+        "Account connection changed while preparing message content.",
+      );
+      return null;
+    }
+    if (
+      !["dm", "reply"].includes(r.data.action || "") ||
+      typeof r.data.text !== "string" ||
+      !Number.isFinite(r.data.eventTime) ||
+      r.data.channelId !== c.data.id ||
+      r.data.accountId !== c.data.accountId ||
+      r.data.platform !== c.data.platform ||
+      r.data.automationId !== r.automationId
+    ) {
+      await settle(
+        s,
+        r,
+        "review",
+        "Historical delivery content is incomplete or does not match its account. Verify it before sending.",
       );
       return null;
     }
@@ -415,7 +586,7 @@ export const prepare = internalMutation({
       return null;
     }
     const sendMode = deliverySendMode(r.data);
-    if (r.data.liveComment && Date.now() - r.data.eventTime >= 60000) {
+    if (r.data.liveComment && Date.now() - (r.data.eventTime || 0) >= 60000) {
       await settle(
         s,
         r,
@@ -424,7 +595,7 @@ export const prepare = internalMutation({
       );
       return null;
     }
-    let windowStart = r.data.eventTime;
+    let windowStart = r.data.eventTime || 0;
     if (r.data.action === "dm" && sendMode === "within_window") {
       const session = r.data.sessionId
         ? await s.get("message_sessions", r.data.sessionId, r.workspace)
@@ -490,7 +661,7 @@ export const prepare = internalMutation({
       );
       return null;
     }
-    if (r.data.action === "reply" && r.data.text.length > 1000) {
+    if (r.data.action === "reply" && (r.data.text || "").length > 1000) {
       await settle(
         s,
         r,
@@ -508,11 +679,6 @@ export const prepare = internalMutation({
       );
       return null;
     }
-    const attempt = await s.get(
-      "delivery_attempts",
-      `${r.id}:${r.attempts}`,
-      r.workspace,
-    );
     if (!attempt) {
       await settle(
         s,
@@ -525,9 +691,19 @@ export const prepare = internalMutation({
     // A durable dispatch fence also prevents two invocations of the same action
     // from sending concurrently. A lost response to this mutation is uncertainty,
     // never permission to dispatch again.
-    if (attempt.dispatched) return null;
-    await s.patch(attempt, { dispatched: true });
-    return { data: r.data, token: c.token, connectedAt: c.data.connectedAt };
+    const claim = a.claim || uuid();
+    await s.patch(
+      attempt,
+      a.claim
+        ? { dispatchConfirmed: true }
+        : { dispatched: true, executionToken: claim },
+    );
+    return {
+      data: r.data,
+      token: c.token,
+      connectedAt: c.data.connectedAt,
+      claim,
+    };
   },
 });
 export const finish = internalMutation({
@@ -564,22 +740,7 @@ export const finish = internalMutation({
     }
     if (outcome === "sent") {
       await deliveredNode(s, ctx, r, a.recipientId);
-      const following = (
-        await s.indexed("jobs", "by_after", {
-          workspace: r.workspace,
-          afterJob: r.id,
-        })
-      ).filter((j) => j.status === "pending" && j.data.afterJob === r.id);
-      for (const job of following) {
-        const due = Date.now() + (job.data.delayMs || 0);
-        await s.patch(job, { due });
-        if (job.data.delayMs)
-          await ctx.scheduler.runAfter(
-            job.data.delayMs,
-            internal.delivery.pump,
-            {},
-          );
-      }
+      await resolveDependents(s, r.workspace, r.id);
     }
     if (outcome === "pending") {
       const delay = 2 ** r.attempts * 15000;

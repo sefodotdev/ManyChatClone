@@ -185,9 +185,9 @@ it("lists Business Suite Instagram accounts and connects only the selected autho
   );
   expect(buttons).toHaveLength(2);
   await act(async () => buttons[1].click());
-  expect(mocks.api).toHaveBeenCalledExactlyOnceWith("/api/account/channels", {
-    method: "POST",
-    body: JSON.stringify({ assetId: "another-instagram" }),
+  expect(mocks.api).toHaveBeenCalledExactlyOnceWith({
+    operation: "connectAccount",
+    input: { assetId: "another-instagram" },
   });
   expect(host.querySelector('[role="alert"]')?.textContent).toBe(
     "Selection test",
@@ -279,9 +279,9 @@ it("connects the authorized Page asset and keeps provider failures visible", asy
       .querySelector<HTMLButtonElement>(".facebook-connect-page-action")!
       .click();
   });
-  expect(mocks.api).toHaveBeenCalledWith("/api/account/channels", {
-    method: "POST",
-    body: JSON.stringify({ assetId: "authorized-page" }),
+  expect(mocks.api).toHaveBeenCalledWith({
+    operation: "connectAccount",
+    input: { assetId: "authorized-page" },
   });
   expect(host.querySelector('[role="alert"]')?.textContent).toBe(
     "Facebook access expired",

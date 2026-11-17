@@ -1,8 +1,13 @@
+import { internal } from "./_generated/api";
+import type { MutationCtx } from "./_generated/server";
+import { currentDocument } from "../lib/automation-document";
+import { contactEvents } from "./contact_events";
+import { cancelPending, pauseChannelFlows } from "./stop_controls";
 import type { MutationName, MutationResults } from "../lib/backend-contracts";
 import { Store, fail, now, uuid } from "./store";
 import {
   save,
-  liveAutomation,
+  assertDraftVersion,
   cancelFlow,
   workspaceAutomationInput,
 } from "./automations";
@@ -67,7 +72,13 @@ export async function write(
     )
       fail("Choose an automation and a valid library action.");
     if (old.deletedAt) fail("Restore the automation before editing it.", 409);
-    let result = { ...old, updatedAt: now() };
+    if (body.action !== "duplicate")
+      assertDraftVersion(old, body.expectedVersion ?? body.draftVersion);
+    let result = {
+      ...old,
+      updatedAt: now(),
+      draftVersion: (old.draftVersion || 0) + 1,
+    };
     if (body.action === "rename") {
       if (
         typeof body.name !== "string" ||
@@ -87,6 +98,7 @@ export async function write(
       result = {
         ...old,
         id: uuid(),
+        draftVersion: 1,
         name: `${old.name.slice(0, 90)} (copy)`,
         status: "draft",
         published: undefined,
@@ -108,7 +120,13 @@ export async function write(
         const parentId = folder.parentId || "";
         for (const r of await s.all("automations", ws))
           if (r.data.folderId === id)
-            await s.patch(r, { data: { ...r.data, folderId: parentId } });
+            await s.patch(r, {
+              data: {
+                ...r.data,
+                folderId: parentId,
+                draftVersion: (r.data.draftVersion || 0) + 1,
+              },
+            });
         for (const child of await s.all("folders", ws))
           if (child.parentId === id) await s.patch(child, { parentId });
       }
@@ -117,7 +135,7 @@ export async function write(
           workspace: ws,
           tag_id: id,
         }))
-          await s.remove(r);
+          await contactEvents(s).removeTag(r);
       await s.remove(await s.get(name, id, ws));
       await s.audit(
         ws,
@@ -209,7 +227,10 @@ export async function write(
           const fields = { ...person.custom_fields, [body.field]: body.value };
           if (Object.keys(fields).length > 100)
             fail("A contact can have up to 100 custom fields.");
-          await s.patch(person, { custom_fields: fields, updated: now() });
+          await contactEvents(s).change(person, {
+            custom_fields: fields,
+            updated: now(),
+          });
         } else {
           if (
             body.kind !== "system" ||
@@ -234,7 +255,7 @@ export async function write(
             [body.field]: body.value,
             ...(body.field === "full_name" ? nameVariables(body.value) : {}),
           };
-          await s.patch(person, {
+          await contactEvents(s).change(person, {
             fields,
             ...(body.field === "full_name" ? { name: body.value } : {}),
             updated: now(),
@@ -252,9 +273,10 @@ export async function write(
     if (typeof body.remove !== "boolean")
       fail("Specify whether to remove the tag.");
     const id = JSON.stringify([ws, body.id, body.tagId]);
-    if (body.remove) await s.remove(await s.get("contact_tags", id, ws));
+    if (body.remove)
+      await contactEvents(s).removeTag(await s.get("contact_tags", id, ws));
     else
-      await s.put("contact_tags", {
+      await contactEvents(s).applyTag({
         id,
         workspace: ws,
         contact_id: body.id,
@@ -272,7 +294,7 @@ export async function write(
         "by_sequence",
         { workspace: ws, sequence_id: sequence.id },
       ))
-        await s.remove(member);
+        await contactEvents(s).unsubscribe(member);
       await s.remove(sequence);
       await s.audit(ws, "sequence.delete", sequence.id);
       return { ok: true };
@@ -333,23 +355,23 @@ export async function write(
     if (method !== "DELETE" && !["enable", "disable"].includes(body.action))
       fail("Unknown channel action.");
     if (method === "DELETE" || body.action === "disable") {
-      for (const a of await s.all("automations", ws))
-        if (liveAutomation(a.data).channelId === id || a.data.channelId === id)
-          await s.patch(a, {
-            data: { ...a.data, status: "paused", updatedAt: now() },
-          });
-      for (const j of await s.indexed("jobs", "by_channel", {
+      await cancelPending(s, {
         workspace: ws,
         channelId: id,
-      }))
-        if (j.status === "pending")
-          await s.patch(j, {
-            status: "cancelled",
-            error:
-              method === "DELETE"
-                ? "Account disconnected."
-                : "Channel disabled.",
-          });
+        error:
+          method === "DELETE" ? "Account disconnected." : "Channel disabled.",
+      });
+      const fence = await s.get(
+        "stop_fences",
+        JSON.stringify([ws, "channel", id]),
+        ws,
+      );
+      await pauseChannelFlows(s, {
+        workspace: ws,
+        channelId: id,
+        cutoff: fence!.cutoff,
+        cursor: null,
+      });
     }
     const data = { ...r.data, enabled: body.action === "enable" };
     if (method === "DELETE") {
@@ -397,13 +419,14 @@ export async function write(
       : null;
     if (parsed.data.channelId && c?.data.platform !== parsed.data.platform)
       fail("Choose an account in this workspace.");
-    const flow = {
+    const flow = currentDocument({
         ...parsed.data,
+        draftVersion: 1,
         id: uuid(),
         status: "draft" as const,
         createdAt: now(),
         updatedAt: now(),
-      },
+      }),
       installationId = uuid();
     await s.insert("automations", { id: flow.id, workspace: ws, data: flow });
     await s.insert("template_installations", {
@@ -440,6 +463,11 @@ export async function write(
           status: "cancelled",
           error: "Pending delivery cancelled by an operator.",
         });
+        await (s.ctx as MutationCtx).scheduler.runAfter(
+          0,
+          internal.job_dependencies.resolve,
+          { workspace: ws, parent: id },
+        );
         await s.audit(ws, "delivery.cancel", `${id} (${actor})`);
       }
       return { cancelled: ids.length };
@@ -467,6 +495,11 @@ export async function write(
       created: now(),
     });
     await s.patch(r, { status: body.outcome });
+    await (s.ctx as MutationCtx).scheduler.runAfter(
+      0,
+      internal.job_dependencies.resolve,
+      { workspace: ws, parent: r.id },
+    );
     await s.audit(ws, `delivery.review.${body.outcome}`, r.id);
     return { ok: true };
   }

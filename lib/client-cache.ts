@@ -21,6 +21,30 @@ export function cacheLifetime(url: string) {
 }
 /** Invalidate lists, details, metrics and dependent summaries together. */
 export function affectedResources(url: string): string[] {
+  if (url.startsWith("/api/rpc/")) {
+    const name = url.slice("/api/rpc/".length);
+    if (name === "currentWorkspace") return []; // RPC query, no write invalidation.
+    const resource = /Automation|Draft|Revision|Trigger/.test(name)
+      ? "automations"
+      : /Folder/.test(name)
+        ? "folders"
+        : /Tag/.test(name) && !/Contact/.test(name)
+          ? "tags"
+          : /Contact/.test(name)
+            ? "contacts"
+            : /Sequence/.test(name)
+              ? "sequences"
+              : /Template/.test(name)
+                ? "templates"
+                : /Settings/.test(name)
+                  ? "settings"
+                  : /Delivery/.test(name)
+                    ? "operations"
+                    : /Channel|Account/.test(name)
+                      ? "channels"
+                      : "workspaces";
+    return affectedResources(`/api/${resource}`);
+  }
   switch (url.split("?")[0]) {
     case "/api/automations":
       return ["automations", "templates", "operations", "readiness"];

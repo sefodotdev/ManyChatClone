@@ -1,4 +1,6 @@
 "use client";
+import { publishedAutomation } from "@/lib/automation-document";
+import { operation } from "@/lib/operation-client";
 import { type CSSProperties } from "react";
 import type { Automation } from "@/lib/types";
 import {
@@ -26,11 +28,11 @@ export default function StepSettings({
   onSelect: (step: number) => void;
   timezone?: string;
 }) {
-  const { data: tags } = useCachedQuery<{ id: string; name: string }[]>(
-    step.type === "actions" ? "/api/tags" : null,
+  const { data: tags } = useCachedQuery(
+    step.type === "actions" ? operation("tags", {}) : null,
   );
-  const { data: automations } = useCachedQuery<Automation[]>(
-    step.type === "start_automation" ? "/api/automations" : null,
+  const { data: automations } = useCachedQuery(
+    step.type === "start_automation" ? operation("listAutomations", {}) : null,
   );
   function change(next: AutomationStep) {
     if (next.type === "randomizer")
@@ -630,7 +632,7 @@ export default function StepSettings({
                     !target.deletedAt &&
                     target.status === "active" &&
                     target.triggerEnabled !== false &&
-                    (target.published || target).channelId === a.channelId,
+                    publishedAutomation(target).channelId === a.channelId,
                 )
                 .map((target) => (
                   <SelectItem key={target.id} value={target.id}>

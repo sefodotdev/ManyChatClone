@@ -1,29 +1,23 @@
+import { contactEvents } from "../convex/contact_events";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { convexTest } from "convex-test";
 import type { FunctionReference } from "convex/server";
 import schema from "../convex/schema";
-import { api, internal } from "../convex/_generated/api";
+import { internal } from "../convex/_generated/api";
 import { Store, type Row } from "../convex/store";
 import type { TableNames } from "../convex/_generated/dataModel";
 import { newEntryTrigger, type TriggerType } from "../lib/triggers";
 import { extractMessaging } from "../lib/messaging-events";
-const modules = {
-  "../convex/_generated/api.js": () => import("../convex/_generated/api"),
-  "../convex/api.ts": () => import("../convex/api"),
-  "../convex/delivery.ts": () => import("../convex/delivery"),
-  "../convex/triggers.ts": () => import("../convex/triggers"),
-  "../convex/send.ts": () => import("../convex/send"),
-  "../convex/integrations.ts": () => import("../convex/integrations"),
-};
-const update = api.api.update as FunctionReference<
+const modules = import.meta.glob("../convex/**/*.ts");
+const update = internal.api.update as FunctionReference<
   "mutation",
-  "public",
+  "internal",
   { name: string; method: string; body: any; q?: Record<string, string> },
   any
 >;
-const get = api.api.get as FunctionReference<
+const get = internal.api.get as FunctionReference<
   "query",
-  "public",
+  "internal",
   { name: string; q?: Record<string, string> },
   any
 >;
@@ -97,7 +91,7 @@ const rows = (table: TableNames): Promise<Row[]> =>
 async function person(ws: string, overrides: Record<string, unknown> = {}) {
   const id = crypto.randomUUID();
   await t.run(async (ctx) => {
-    await new Store(ctx).insert("contacts", {
+    await contactEvents(new Store(ctx)).create({
       id,
       workspace: ws,
       platform: "instagram",

@@ -1,11 +1,8 @@
 "use client";
+import { operation } from "@/lib/operation-client";
 import { useEffect, useState } from "react";
 import type { Channel } from "@/lib/types";
-import {
-  systemTriggerFields,
-  type EntryTrigger,
-  type Sequence,
-} from "@/lib/triggers";
+import { systemTriggerFields, type EntryTrigger } from "@/lib/triggers";
 import { triggerChoice } from "@/lib/trigger-catalog";
 import { useCachedQuery } from "./data-cache";
 import Select, { SelectItem } from "./select";
@@ -27,7 +24,11 @@ function TriggerKeywords({
       .filter(Boolean);
   const serialized = values.join("\u0000");
   useEffect(() => {
-    if (parse(raw).join("\u0000") !== serialized) setRaw(values.join(", "));
+    setRaw((current) =>
+      parse(current).join("\u0000") === serialized
+        ? current
+        : serialized.split("\u0000").join(", "),
+    );
   }, [serialized]);
   return (
     <input
@@ -51,11 +52,11 @@ export default function TriggerSettings({
   onChange: (next: EntryTrigger) => void;
   children?: React.ReactNode;
 }) {
-  const { data: tags } = useCachedQuery<{ id: string; name: string }[]>(
-    t.type.startsWith("tag-") ? "/api/tags" : null,
+  const { data: tags } = useCachedQuery(
+    t.type.startsWith("tag-") ? operation("tags", {}) : null,
   );
-  const { data: sequences } = useCachedQuery<Sequence[]>(
-    t.type.startsWith("sequence-") ? "/api/sequences" : null,
+  const { data: sequences } = useCachedQuery(
+    t.type.startsWith("sequence-") ? operation("sequences", {}) : null,
   );
   const set = (patch: Partial<EntryTrigger>) => onChange({ ...t, ...patch });
   const comment = t.type.endsWith("-comment") || t.type === "instagram-live";

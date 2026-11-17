@@ -1,21 +1,23 @@
 "use client";
-import PageHeading from "./page-heading";
-import Select, { SelectGroup, SelectItem } from "./select";
+import { publishedAutomation } from "@/lib/automation-document";
+import { automationCommand, type DraftIntent } from "@/lib/automation-commands";
+import { LIVE_REFRESH_MS } from "@/lib/client-cache";
+import { folderLabel, folderPath } from "@/lib/folders";
 import { formatDate, outcomeLabel, plural } from "@/lib/format";
-import { useEffect, useState } from "react";
+import { operation, parameter, queryInput } from "@/lib/operation-client";
+import type { Automation, Channel, Folder } from "@/lib/types";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import type { Automation, Folder, Channel } from "@/lib/types";
-import { PlatformIcon } from "./shared";
+import { useEffect, useState } from "react";
+import AutomationThumbnail from "./automation-thumbnail";
 import { useApi, useCachedQuery } from "./data-cache";
+import EditorOverflow, { type EditorAction } from "./editor-overflow";
 import { Icon } from "./icons";
 import Modal from "./modal";
-import EditorOverflow, { type EditorAction } from "./editor-overflow";
-import AutomationThumbnail from "./automation-thumbnail";
-import { folderPath, folderLabel } from "@/lib/folders";
+import PageHeading from "./page-heading";
+import Select, { SelectGroup, SelectItem } from "./select";
+import { PlatformIcon } from "./shared";
 import TemplateCatalog from "./template-catalog";
-import type { LibraryResult } from "@/lib/backend-types";
-import { LIVE_REFRESH_MS } from "@/lib/client-cache";
 export default function Library({
   timezone,
   channels,
@@ -61,7 +63,7 @@ export default function Library({
   if (channels.length === 1) params.delete("platform");
   params.set("view", "library");
   const queryString = params.toString();
-  const foldersQuery = useCachedQuery<Folder[]>("/api/folders");
+  const foldersQuery = useCachedQuery(operation("folders", {}));
   const folders = foldersQuery.data ?? [];
   const currentFolder = folders.find((item) => item.id === folder);
   const breadcrumbs = folderPath(folders, folder);
@@ -115,14 +117,17 @@ export default function Library({
     const timer = setTimeout(() => setDebouncedQuery(queryString), 150);
     return () => clearTimeout(timer);
   }, [queryString]);
-  const libraryQuery = useCachedQuery<LibraryResult>(
-    `/api/automations?${debouncedQuery}`,
+  const libraryQuery = useCachedQuery(
+    operation(
+      "automationLibrary",
+      queryInput(`/api/automations?${debouncedQuery}`),
+    ),
     LIVE_REFRESH_MS,
   );
   const result = libraryQuery.data;
   const loading = !result && libraryQuery.isLoading;
   async function loadFolders() {
-    await api<Folder[]>("/api/folders");
+    await api(operation("folders", {}));
   }
   useEffect(() => {
     setSelected([]);
@@ -158,10 +163,24 @@ export default function Library({
     action: string,
     patch: Record<string, string> = {},
   ) {
-    await api("/api/automations", {
-      method: "PATCH",
-      body: JSON.stringify({ id: a.id, action, ...patch }),
-    });
+    if (action === "duplicate")
+      await api(operation("duplicateAutomation", { id: a.id }));
+    else if (action === "rename")
+      await api(
+        operation("renameAutomation", {
+          id: a.id,
+          name: patch.name!,
+          expectedVersion: a.draftVersion || 0,
+        }),
+      );
+    else if (action === "move")
+      await api(
+        operation("moveAutomation", {
+          id: a.id,
+          folderId: patch.folderId!,
+          expectedVersion: a.draftVersion || 0,
+        }),
+      );
   }
   async function perform(run: () => Promise<unknown>) {
     setBusy(true);
@@ -182,18 +201,13 @@ export default function Library({
   }
   async function update(
     a: Automation,
-    intent: string,
+    intent: DraftIntent,
     patch: Partial<Automation> = {},
   ) {
-    await api("/api/automations", {
-      method: "POST",
-      body: JSON.stringify({ ...a, ...patch, intent }),
-    });
+    await api(automationCommand({ ...a, ...patch }, intent));
   }
   async function remove(a: Automation) {
-    await api(`/api/automations?id=${a.id}${trash ? "&permanent=true" : ""}`, {
-      method: "DELETE",
-    });
+    await api(operation("deleteAutomation", { id: a.id, permanent: trash }));
   }
   const rowActions = (a: Automation) => {
     const items: EditorAction[] = trash
@@ -737,7 +751,7 @@ export default function Library({
               </thead>
               <tbody>
                 {rows.map((a) => {
-                  const live = a.published || a;
+                  const live = publishedAutomation(a);
                   const enabled =
                     a.status === "active" && a.triggerEnabled !== false;
                   return (
@@ -870,11 +884,18 @@ export default function Library({
           onClose={() => setCatalog(false)}
           onScratch={() => onEdit("new")}
           onInstalled={async (id) => {
-            if (folder)
-              await api("/api/automations", {
-                method: "PATCH",
-                body: JSON.stringify({ id, action: "move", folderId: folder }),
-              });
+            if (folder) {
+              const { automation } = await api(
+                operation("automationRecord", { id }),
+              );
+              await api(
+                operation("moveAutomation", {
+                  id,
+                  folderId: folder,
+                  expectedVersion: automation.draftVersion || 0,
+                }),
+              );
+            }
             await refresh();
             setCatalog(false);
             onEdit(id);
@@ -1003,14 +1024,13 @@ export default function Library({
             onSubmit={(e) => {
               e.preventDefault();
               perform(async () => {
-                await api("/api/folders", {
-                  method: "POST",
-                  body: JSON.stringify({
+                await api(
+                  operation("saveFolder", {
                     id: folderDialog.id || undefined,
                     name: folderName,
                     parentId: folderDialog.parentId || "",
                   }),
-                });
+                );
                 setFolderDialog(null);
               });
             }}
@@ -1043,9 +1063,11 @@ export default function Library({
                       title:
                         "Remove this folder? Its contents will move to the parent folder.",
                       run: async () => {
-                        await api(`/api/folders?id=${id}`, {
-                          method: "DELETE",
-                        });
+                        await api(
+                          operation("deleteFolder", {
+                            id: parameter(`/api/folders?id=${id}`, "id"),
+                          }),
+                        );
                         if (folder === id)
                           window.history.pushState(
                             null,

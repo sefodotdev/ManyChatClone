@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import WorkspaceSwitcher from "../components/workspace-switcher";
 import {
   DataCacheProvider,
-  useApi,
-  useCachedQuery,
+  useRawApi as useApi,
+  useRawQuery as useCachedQuery,
+  useApi as useTypedApi,
 } from "../components/data-cache";
+import { operation } from "../lib/operations";
 import {
   cacheKey,
   affectedResources,
@@ -20,6 +22,7 @@ import {
 ).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root, host: HTMLDivElement;
 let callApi: ReturnType<typeof useApi>;
+let callTypedApi: ReturnType<typeof useTypedApi>;
 function Query({
   url = "/api/workspaces",
   interval = 0,
@@ -31,6 +34,7 @@ function Query({
 }) {
   const query = useCachedQuery<{ name: string }>(url, interval);
   callApi = useApi();
+  callTypedApi = useTypedApi();
   return (
     <div data-testid={name}>
       {query.data?.name || (query.error ? query.error.message : "Loading")}
@@ -68,6 +72,25 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 describe("authenticated browser cache", () => {
+  test("current workspace selection uses its RPC rather than the identity-catalog GET", async () => {
+    const fetch = vi.fn(async () =>
+      Response.json({ id: "owner", slug: "owner", name: "Selected workspace" }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    await render(<Query url="/api/settings" />, {
+      "/api/settings": { name: "Settings" },
+    });
+    await act(async () => {
+      expect(
+        await callTypedApi(operation("currentWorkspace", {})),
+      ).toMatchObject({ id: "owner", name: "Selected workspace" });
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/rpc/currentWorkspace",
+      expect.objectContaining({ method: "POST", body: "{}" }),
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
   test("canonicalizes parameters and ignores presentation-only automation filters", () => {
     expect(
       cacheKey(

@@ -3,7 +3,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { useClerk, useUser } from "@clerk/nextjs";
 import type { IdentityWorkspace } from "@/lib/identity";
-import { api } from "./shared";
+import { execute } from "./shared";
+import { operation, type OperationRequest } from "@/lib/operation-client";
 import { Icon } from "./icons";
 import AppHeader from "./app-header";
 export default function WorkspaceOnboarding({
@@ -19,14 +20,14 @@ export default function WorkspaceOnboarding({
     [password, setPassword] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  async function submit(body: Record<string, string>) {
+  async function submit(
+    request:
+      OperationRequest<"switchWorkspace"> | OperationRequest<"claimWorkspace">,
+  ) {
     setBusy(true);
     setError("");
     try {
-      await api("/api/workspaces", {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
+      await execute(request);
       window.location.assign(next);
     } catch (err) {
       setError((err as Error).message);
@@ -60,7 +61,9 @@ export default function WorkspaceOnboarding({
               <button
                 disabled={busy}
                 key={w.id}
-                onClick={() => submit({ action: "switch", id: w.id })}
+                onClick={() =>
+                  submit(operation("switchWorkspace", { id: w.id }))
+                }
               >
                 <span className="workspace-avatar">{w.name[0]}</span>
                 <span>
@@ -75,7 +78,7 @@ export default function WorkspaceOnboarding({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            submit({ action: "claim", slug, password });
+            submit(operation("claimWorkspace", { slug, password }));
           }}
         >
           <>

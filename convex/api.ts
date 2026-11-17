@@ -1,9 +1,4 @@
-import {
-  query,
-  mutation,
-  internalQuery,
-  internalMutation,
-} from "./_generated/server";
+import { internalQuery, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import {
   Store,
@@ -32,11 +27,12 @@ export const credentialValidator = v.optional(
   v.object({ gateway: v.string(), session: v.string() }),
 );
 const args = {
+  workspace: v.optional(v.string()),
   name: v.string(),
   q: v.optional(v.record(v.string(), v.string())),
   credential: credentialValidator,
 };
-export const get = query({
+export const get = internalQuery({
   args,
   handler: async (ctx, a): Promise<QueryResults[QueryName]> => {
     if (a.name === "activeWorkspace") return activeWorkspace(ctx, a.credential);
@@ -47,19 +43,19 @@ export const get = query({
         active: await activeWorkspace(ctx),
       };
     }
-    const ws = await requireWorkspace(ctx, a.credential);
+    const ws = await requireWorkspace(ctx, a.credential, a.workspace);
     if (!isQueryName(a.name)) fail("Unknown query.", 404);
     return clean(await read(new Store(ctx), ws.id, a.name, a.q || {}));
   },
 });
-export const update = mutation({
+export const update = internalMutation({
   args: { ...args, method: v.string(), body: v.record(v.string(), v.any()) },
   handler: async (ctx, a): Promise<MutationResults[MutationName]> => {
     const s = new Store(ctx);
     if (!isMutationName(a.name)) fail("Unknown mutation.", 404);
     if (a.name === "workspaces")
       return clean(await workspaceAction(s, await user(ctx), a.body));
-    const ws = await requireWorkspace(ctx, a.credential),
+    const ws = await requireWorkspace(ctx, a.credential, a.workspace),
       identity = await ctx.auth.getUserIdentity();
     return clean(
       await write(
@@ -79,13 +75,14 @@ export const update = mutation({
 // a public query boundary. Actions authorize before and after external I/O.
 export const integrationRead = internalQuery({
   args: {
+    workspace: v.optional(v.string()),
     kind: v.string(),
     id: v.optional(v.string()),
     credential: credentialValidator,
   },
   handler: async (ctx, a): Promise<any> => {
     const s = new Store(ctx),
-      ws = await requireWorkspace(ctx, a.credential);
+      ws = await requireWorkspace(ctx, a.credential, a.workspace);
     if (a.kind === "channel") {
       const row = await s.get("channels", a.id || "", ws.id);
       if (!row) fail("Account not found.", 404);
@@ -101,10 +98,15 @@ export const integrationRead = internalQuery({
   },
 });
 export const integrationUpdate = internalMutation({
-  args: { kind: v.string(), body: v.any(), credential: credentialValidator },
+  args: {
+    workspace: v.optional(v.string()),
+    kind: v.string(),
+    body: v.any(),
+    credential: credentialValidator,
+  },
   handler: async (ctx, a): Promise<any> => {
     const s = new Store(ctx),
-      ws = await requireWorkspace(ctx, a.credential),
+      ws = await requireWorkspace(ctx, a.credential, a.workspace),
       b = a.body;
     if (b.workspace && b.workspace !== ws.id)
       fail("Workspace changed during the operation. Start again.", 409);

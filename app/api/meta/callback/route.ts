@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { authorized, clerkIdentity } from "@/lib/auth";
+import { currentWorkspace, clerkIdentity } from "@/lib/auth";
 import { appUrl, equal } from "@/lib/security";
+import { workspaceScope } from "@/lib/workspace-scope";
 import { backend, backendError } from "@/lib/backend";
 export async function GET(req: Request) {
   const url = new URL(req.url),
@@ -19,7 +20,8 @@ export async function GET(req: Request) {
     r.cookies.delete("mc_oauth_platform");
     return r;
   };
-  if (!(accountLevel ? await clerkIdentity() : await authorized()))
+  const workspace = accountLevel ? null : await currentWorkspace();
+  if (!(accountLevel ? await clerkIdentity() : workspace))
     return finish("Sign in and reconnect your account.");
   if (!state || !expected || !equal(state, expected))
     return finish("Connection expired or invalid. Please try again.");
@@ -52,11 +54,13 @@ export async function GET(req: Request) {
       res.cookies.delete("mc_oauth_platform");
       return res;
     }
-    const { key } = await backend("oauth.exchange", "action", {
-      state,
-      code: url.searchParams.get("code") || "",
-      cancelled: url.searchParams.has("error"),
-    });
+    const { key } = await workspaceScope.run(workspace!.id, () =>
+      backend("oauth.exchange", "action", {
+        state,
+        code: url.searchParams.get("code") || "",
+        cancelled: url.searchParams.has("error"),
+      }),
+    );
     const res = NextResponse.redirect(`${appUrl()}/settings/channels?choose=1`);
     res.cookies.delete("mc_oauth");
     res.cookies.delete("mc_oauth_platform");

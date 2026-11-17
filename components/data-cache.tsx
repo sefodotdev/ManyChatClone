@@ -1,5 +1,19 @@
 "use client";
 import {
+  affectedResources,
+  cacheKey,
+  cacheLifetime,
+  matchesResource,
+} from "@/lib/client-cache";
+import {
+  isQuery,
+  queryUrl,
+  type Operation,
+  type OperationRequest,
+  type ReadOperation,
+} from "@/lib/operation-client";
+import type { Output } from "@/lib/operations";
+import {
   createContext,
   useContext,
   useMemo,
@@ -7,13 +21,7 @@ import {
   type ReactNode,
 } from "react";
 import useSWR, { SWRConfig, useSWRConfig, type State } from "swr";
-import { api as request } from "./shared";
-import {
-  cacheKey,
-  cacheLifetime,
-  affectedResources,
-  matchesResource,
-} from "@/lib/client-cache";
+import { requestJson as request } from "./shared";
 
 function createStore(initial: Record<string, unknown>, workspaceId?: string) {
   const cache = new Map<string, State>(),
@@ -26,8 +34,8 @@ function createStore(initial: Record<string, unknown>, workspaceId?: string) {
     fetchedAt.set(key, Date.now());
   }
   return {
-    request<T>(url: string, options?: RequestInit) {
-      return request<T>(url, {
+    request(url: string, options?: RequestInit) {
+      return request(url, {
         ...options,
         headers: {
           ...options?.headers,
@@ -102,7 +110,7 @@ function useStore() {
     );
   return store;
 }
-export function useCachedQuery<T>(url: string | null, refreshInterval = 0) {
+export function useRawQuery<T>(url: string | null, refreshInterval = 0) {
   const store = useStore();
   const key = url ? cacheKey(url) : null;
   const fresh =
@@ -123,7 +131,7 @@ export function useCachedQuery<T>(url: string | null, refreshInterval = 0) {
     },
   };
 }
-export function useApi() {
+export function useRawApi() {
   const store = useStore();
   const { mutate } = useSWRConfig();
   return useMemo(
@@ -140,15 +148,12 @@ export function useApi() {
           )
             return value as T;
           if (options?.cache === "no-store") store.fetchedAt.delete(key);
-          const version = store.versions.get(key) || 0;
+          // The fetcher owns generation fencing, including imperative readers.
           const data = await store.fetcher(key);
-          // A read started before a write cannot repopulate an invalidated cache.
-          if ((store.versions.get(key) || 0) !== version)
-            return api<T>(url, options);
           await mutate(key, data, { revalidate: false });
           return data as T;
         }
-        const result = await store.request<T>(url, options);
+        const result = await store.request(url, options);
         const resources = affectedResources(url);
         for (const cached of new Set([
           ...store.cache.keys(),
@@ -167,8 +172,37 @@ export function useApi() {
           (current: unknown) => current,
           { revalidate: true },
         );
-        return result;
+        return result as T;
       },
     [store, mutate],
+  );
+}
+
+export function useCachedQuery<N extends ReadOperation>(
+  request: OperationRequest<N> | null,
+  refreshInterval = 0,
+) {
+  return useRawQuery<Output<N>>(
+    request ? queryUrl(request) : null,
+    refreshInterval,
+  );
+}
+export function useApi() {
+  const raw = useRawApi();
+  return useMemo(
+    () =>
+      async <N extends Operation>(
+        request: OperationRequest<N>,
+      ): Promise<Output<N>> => {
+        if (isQuery(request.operation))
+          return raw<Output<N>>(
+            queryUrl(request as OperationRequest<ReadOperation>),
+          );
+        return raw<Output<N>>(`/api/rpc/${request.operation}`, {
+          method: "POST",
+          body: JSON.stringify(request.input),
+        });
+      },
+    [raw],
   );
 }

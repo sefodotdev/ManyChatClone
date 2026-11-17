@@ -1,12 +1,13 @@
 "use client";
-import PageHeading from "./page-heading";
-import { useState } from "react";
-import Link from "next/link";
+import { operation } from "@/lib/operation-client";
+import type { WorkspaceReadiness } from "@/lib/readiness";
 import type { Setup, WorkspaceSettings } from "@/lib/types";
+import Link from "next/link";
+import { useState } from "react";
 import { useApi } from "./data-cache";
 import { Icon, type IconName } from "./icons";
+import PageHeading from "./page-heading";
 import { ReadinessSummary } from "./readiness";
-import type { WorkspaceReadiness } from "@/lib/readiness";
 export function SettingsNav({ tab }: { tab: string }) {
   return (
     <aside className="module-nav" aria-label="Settings navigation">
@@ -58,10 +59,7 @@ export function GeneralSettings({
           setError("");
           setSaved(false);
           try {
-            const s = await api<WorkspaceSettings>("/api/settings", {
-              method: "POST",
-              body: JSON.stringify(form),
-            });
+            const s = await api(operation("saveSettings", form));
             onSaved(s);
             setSaved(true);
           } catch (e) {

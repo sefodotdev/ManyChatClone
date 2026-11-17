@@ -1,23 +1,23 @@
 "use client";
-import PageHeading from "./page-heading";
-import { formatDate } from "@/lib/format";
-import { Fragment, useState } from "react";
-import Link from "next/link";
-import { useSearchParams, useRouter } from "next/navigation";
-import { useCursorNavigation } from "./cursor-navigation";
-import type { ContactsPage } from "@/lib/backend-types";
-import type { Contact } from "@/lib/types";
-import { PlatformIcon } from "./shared";
-import { useApi, useCachedQuery } from "./data-cache";
-import { Icon } from "./icons";
-import Modal from "./modal";
 import { LIVE_REFRESH_MS } from "@/lib/client-cache";
+import { formatDate } from "@/lib/format";
 import { messageVariables } from "@/lib/message-variables";
+import { operation, parameter, queryInput } from "@/lib/operation-client";
+import type { Contact } from "@/lib/types";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Fragment, useState } from "react";
 import {
   ContactEventControls,
   SequenceManager,
 } from "./contact-event-controls";
-type Tag = { id: string; name: string; usage: number };
+import { useCursorNavigation } from "./cursor-navigation";
+import { useApi, useCachedQuery } from "./data-cache";
+import { Icon } from "./icons";
+import Modal from "./modal";
+import PageHeading from "./page-heading";
+import { PlatformIcon } from "./shared";
+
 export default function Contacts({
   id,
   timezone,
@@ -32,20 +32,19 @@ export default function Contacts({
     tag = q.get("tag") || "";
   const pagination = useCursorNavigation();
   const listUrl = `/api/contacts?browse=1&search=${encodeURIComponent(search)}&cursor=${encodeURIComponent(pagination.cursor)}&tag=${encodeURIComponent(tag)}`;
-  const listQuery = useCachedQuery<ContactsPage>(listUrl, LIVE_REFRESH_MS);
-  const tagsQuery = useCachedQuery<Tag[]>("/api/tags");
-  const detailQuery = useCachedQuery<{
-    contact: Contact;
-    runs: {
-      id: string;
-      automationId: string;
-      revisionId: string;
-      created: string;
-      outcome?: string;
-      reason?: string;
-      triggerType?: string;
-    }[];
-  }>(id ? `/api/contacts?id=${encodeURIComponent(id)}` : null, LIVE_REFRESH_MS);
+  const listQuery = useCachedQuery(
+    operation("contacts", queryInput(listUrl)),
+    LIVE_REFRESH_MS,
+  );
+  const tagsQuery = useCachedQuery(operation("tags", {}));
+  const detailQuery = useCachedQuery(
+    id
+      ? operation("contactDetail", {
+          id: parameter(`/api/contacts?id=${encodeURIComponent(id)}`, "id"),
+        })
+      : null,
+    LIVE_REFRESH_MS,
+  );
   const data = listQuery.data,
     tags = tagsQuery.data ?? [],
     runs = detailQuery.data?.runs ?? [],
@@ -71,15 +70,15 @@ export default function Contacts({
     window.history.replaceState(null, "", `/contacts?${p}`);
   }
   async function refresh() {
-    await Promise.all([api(listUrl), api("/api/tags")]);
+    await Promise.all([
+      api(operation("contacts", queryInput(listUrl))),
+      api(operation("tags", {})),
+    ]);
   }
   async function tagContact(contact: Contact, tagId: string, remove: boolean) {
     setBusy(true);
     try {
-      await api("/api/contacts", {
-        method: "POST",
-        body: JSON.stringify({ id: contact.id, tagId, remove }),
-      });
+      await api(operation("setContactTag", { id: contact.id, tagId, remove }));
       await refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -381,10 +380,7 @@ export default function Contacts({
               setBusy(true);
               setError("");
               try {
-                await api("/api/tags", {
-                  method: "POST",
-                  body: JSON.stringify({ name: tagName }),
-                });
+                await api(operation("createTag", { name: tagName }));
                 await refresh();
                 setTagOpen(false);
                 setTagName("");

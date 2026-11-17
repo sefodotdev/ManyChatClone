@@ -18,7 +18,11 @@
     "tunnel": "node --env-file-if-exists=.env.local scripts/tunnel.mjs",
     "convex:dev": "convex dev",
     "convex:codegen:offline": "node --import tsx scripts/codegen-offline.mjs",
-    "migrate:sqlite": "node --env-file-if-exists=.env.local scripts/migrate-sqlite.mjs"
+    "migrate:sqlite": "node --env-file-if-exists=.env.local scripts/migrate-sqlite.mjs",
+    "lint": "eslint app components lib convex",
+    "generate:validators": "node --import tsx scripts/generate-domain-validators.mjs",
+    "check:validators": "node --import tsx scripts/generate-domain-validators.mjs --check",
+    "test:capacity": "node scripts/reporting-capacity.mjs"
   },
   "engines": {
     "node": "24.x"
@@ -37,17 +41,21 @@
     "zod": "^4.1.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.0",
     "@types/node": "^24.0.0",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "convex-test": "^0.0.67",
+    "eslint": "^10.15.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^29.1.1",
     "jsqr": "^1.4.0",
     "prettier": "^3.9.10",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0",
+    "typescript-eslint": "^8.72.2",
     "vitest": "^5.1.0"
   },
   "type": "module"

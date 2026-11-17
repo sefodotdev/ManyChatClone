@@ -107,8 +107,31 @@ try {
   const countResponse = await fetch(`${origin}/api/contacts?count=1`, {
     headers,
   });
+  const selectionResponse = await fetch(`${origin}/api/rpc/currentWorkspace`, {
+    method: "POST",
+    headers,
+    body: "{}",
+  });
+  assert.equal(selectionResponse.status, 200);
+  assert.equal((await selectionResponse.json()).id, "owner");
   assert.equal(countResponse.status, 200);
   assert.deepEqual(await countResponse.json(), { total: 0 });
+  const logsResponse = await fetch(
+    `${origin}/api/operations?view=logs&action=contacts.export`,
+    { headers },
+  );
+  // Export records an audit entry; the legacy logs URL must keep its meaning
+  // through the typed operation adapter instead of returning deliveries.
+  await fetch(`${origin}/api/contacts?format=csv`, { headers });
+  const auditResponse = await fetch(
+    `${origin}/api/operations?view=logs&action=contacts.export`,
+    { headers },
+  );
+  assert.equal(logsResponse.status, 200);
+  assert.equal(auditResponse.status, 200);
+  const audit = await auditResponse.json();
+  assert.ok(audit.logs.some((entry) => entry.action === "contacts.export"));
+  assert.deepEqual(audit.activity, []);
   assert.match(countResponse.headers.get("cache-control"), /no-store/);
   for (const method of ["GET", "POST"]) {
     const mismatched = await fetch(`${origin}/api/settings`, {
@@ -118,8 +141,8 @@ try {
     });
     assert.equal(
       mismatched.status,
-      409,
-      "Cached tabs cannot use a different active workspace",
+      403,
+      "Legacy sessions cannot select an unauthorized workspace",
     );
   }
   const fontResponse = await fetch(`${origin}/fonts/InterVariable.woff2`);
@@ -210,7 +233,7 @@ try {
   assert.match(connect.headers.get("location"), /settings\/channels\?setup=1/);
   assert.deepEqual(
     await (await fetch(`${origin}/api/stats`, { headers })).json(),
-    { sentDm: 0, sentReply: 0, byAutomation: {} },
+    { sentDm: 0, sentReply: 0 },
   );
   assert.equal(
     (await fetch(`${origin}/api/session`, { method: "DELETE", headers }))
@@ -236,6 +259,19 @@ try {
   };
   const alpha = await signup("test-alpha"),
     beta = await signup("test-beta");
+  for (const path of ["/api/settings", "/api/rpc/settings"]) {
+    assert.equal(
+      (
+        await fetch(`${origin}${path}`, {
+          method: path.includes("/rpc/") ? "POST" : "GET",
+          headers: { ...alpha, "X-Workspace-Id": "unrelated-workspace" },
+          ...(path.includes("/rpc/") ? { body: "{}" } : {}),
+        })
+      ).status,
+      403,
+      "Explicit scope requires membership at both web entry points",
+    );
+  }
   const aCreate = await fetch(`${origin}/api/automations`, {
     method: "POST",
     headers: alpha,
@@ -305,6 +341,17 @@ try {
       token: "never-use-this-test-token",
     },
   ]);
+  const invalidChannelAction = await fetch(`${origin}/api/channels`, {
+    method: "POST",
+    headers: alpha,
+    body: JSON.stringify({ id: fakeChannel.id, action: "typo" }),
+  });
+  assert.equal(invalidChannelAction.status, 400);
+  assert.notEqual(
+    (await record("channels", fakeChannel.id)).data.enabled,
+    false,
+    "Unknown legacy commands must not disable an account",
+  );
   await seed("jobs", [
     {
       id: "alpha-delivery",
@@ -499,11 +546,11 @@ try {
     },
   ]);
   assert.equal(
-    (await (await requestJson("/api/contacts", alpha)).json()).total,
+    (await (await requestJson("/api/contacts?count=1", alpha)).json()).total,
     1,
   );
   assert.equal(
-    (await (await requestJson("/api/contacts", beta)).json()).total,
+    (await (await requestJson("/api/contacts?count=1", beta)).json()).total,
     0,
   );
   assert.equal(
@@ -589,7 +636,7 @@ try {
   assert.equal(betaReadiness.evidence.accepted, 0);
   assert.equal(betaReadiness.channels.length, 0);
   assert.equal(
-    (await requestJson("/api/operations?page=bad", alpha)).status,
+    (await requestJson("/api/operations?status=bad", alpha)).status,
     400,
   );
   assert.equal(
@@ -605,7 +652,12 @@ try {
       await requestJson(
         "/api/automations",
         beta,
-        { id: aRule.id, action: "rename", name: "Stolen metadata" },
+        {
+          id: aRule.id,
+          action: "rename",
+          name: "Stolen metadata",
+          expectedVersion: aRule.draftVersion,
+        },
         "PATCH",
       )
     ).status,

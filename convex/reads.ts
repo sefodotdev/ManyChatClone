@@ -1,3 +1,13 @@
+import { hydrateAutomation } from "../lib/automation-document";
+import {
+  reportingReady,
+  total,
+  boundary,
+  flowMetrics,
+  contactCount,
+  queueTotals,
+} from "./report_reads";
+import { unavailable } from "./reporting";
 import type { QueryName, QueryResults } from "../lib/backend-contracts";
 import type { LibraryResult } from "../lib/backend-types";
 import type { Automation, Channel, FlowMetrics, Contact } from "../lib/types";
@@ -101,11 +111,52 @@ export async function contact(s: Store, ws: string, r: Row): Promise<Contact> {
   };
 }
 export async function readiness(s: Store, ws: string) {
-  const jobs = await s.all("jobs", ws),
-    attempts = await s.all("delivery_attempts", ws),
-    reviews = await s.all("delivery_reviews", ws);
+  const ready = await reportingReady(s);
+  const jobs = ready
+      ? []
+      : await s.indexed("jobs", "by_workspace", { workspace: ws }, 129),
+    attempts = ready
+      ? []
+      : await s.indexed(
+          "delivery_attempts",
+          "by_workspace",
+          { workspace: ws },
+          129,
+        ),
+    reviews = ready
+      ? []
+      : await s.indexed(
+          "delivery_reviews",
+          "by_workspace",
+          { workspace: ws },
+          129,
+        );
+  if ([jobs, attempts, reviews].some((rows) => rows.length > 128))
+    unavailable();
   const heartbeat = await s.get("runtime_state", "delivery-worker");
-  const evidence = (channelId?: string) => {
+  const evidence = async (channelId?: string) => {
+    if (ready) {
+      const scope = channelId ? `channel:${channelId}` : "workspace";
+      const [accepted, pending, review, failed, lastCreated, lastAccepted] =
+        await Promise.all([
+          ...["sent", "pending", "review", "failed"].map((status) =>
+            total(s, ws, scope, `status:${status}`),
+          ),
+          boundary(s, ws, scope, "created:sent", "desc"),
+          boundary(s, ws, scope, "accepted-time", "desc"),
+        ]);
+      return {
+        accepted: accepted!,
+        pending: pending!,
+        review: review!,
+        failed: failed!,
+        lastAcceptedAt:
+          lastAccepted == null ? null : new Date(lastAccepted).toISOString(),
+        lastAcceptedJobCreatedAt:
+          lastCreated == null ? null : new Date(lastCreated).toISOString(),
+        receipts: "unavailable" as const,
+      };
+    }
     const rows = jobs.filter((j) => !channelId || j.channelId === channelId),
       ids = new Set(rows.map((j) => j.id));
     return {
@@ -134,7 +185,10 @@ export async function readiness(s: Store, ws: string) {
       receipts: "unavailable" as const,
     };
   };
-  const people = await s.all("contacts", ws);
+  const people = ready
+    ? []
+    : await s.indexed("contacts", "by_workspace", { workspace: ws }, 129);
+  if (people.length > 128) unavailable();
   return {
     fetchedAt: now(),
     worker: {
@@ -143,24 +197,29 @@ export async function readiness(s: Store, ws: string) {
         !!heartbeat && Date.now() - Date.parse(heartbeat.updated) < 120000,
     },
     delivery: deliveryMode(),
-    evidence: evidence(),
-    channels: (await s.all("channels", ws)).map((r) => {
-      const c = r.data as Channel;
-      return {
-        channelId: c.id,
-        enabled: c.enabled !== false,
-        identity: {
-          state: c.health || "unknown",
-          checkedAt: c.checkedAt || null,
-        },
-        webhook: c.subscription || null,
-        messagingPermission: "unverified" as const,
-        contacts: people.filter(
-          (p) => p.platform === c.platform && p.account_id === c.accountId,
-        ).length,
-        evidence: evidence(c.id),
-      };
-    }),
+    evidence: await evidence(),
+    channels: await Promise.all(
+      (await s.all("channels", ws)).map(async (r) => {
+        const c = r.data as Channel;
+        return {
+          channelId: c.id,
+          enabled: c.enabled !== false,
+          identity: {
+            state: c.health || "unknown",
+            checkedAt: c.checkedAt || null,
+          },
+          webhook: c.subscription || null,
+          messagingPermission: "unverified" as const,
+          contacts: ready
+            ? await total(s, ws, `channel:${c.id}`, "contacts")
+            : people.filter(
+                (p) =>
+                  p.platform === c.platform && p.account_id === c.accountId,
+              ).length,
+          evidence: await evidence(c.id),
+        };
+      }),
+    ),
   };
 }
 export function read<N extends QueryName>(
@@ -202,23 +261,27 @@ export async function read(
     const result = {
       sentDm: 0,
       sentReply: 0,
-      byAutomation: {} as Record<string, number>,
     };
-    for (const r of await s.indexed("jobs", "by_workspace_status", {
-      workspace: ws,
-      status: "sent",
-    }))
-      if (r.status === "sent") {
+    if (await reportingReady(s)) {
+      result.sentDm = await total(s, ws, "workspace", "sent:dm");
+      result.sentReply = await total(s, ws, "workspace", "sent:reply");
+    } else {
+      const rows = await s.indexed(
+        "jobs",
+        "by_workspace_status",
+        { workspace: ws, status: "sent" },
+        129,
+      );
+      if (rows.length > 128) unavailable();
+      for (const r of rows)
         if (r.data.action === "dm") {
           result.sentDm++;
-          result.byAutomation[r.automationId] =
-            (result.byAutomation[r.automationId] || 0) + 1;
-        } else result.sentReply++;
-      }
+        } else if (r.data.action === "reply") result.sentReply++;
+    }
     return result;
   }
   if (name === "readiness") return readiness(s, ws);
-  if (name === "contactCount") return (await s.all("contacts", ws)).length;
+  if (name === "contactCount") return contactCount(s, ws);
   if (name === "dashboard")
     return {
       settings: await settings(s, ws),
@@ -233,34 +296,41 @@ export async function read(
     };
   if (name === "folders" || name === "tags") {
     const rows = await s.all(name, ws);
-    const links = name === "tags" ? await s.all("contact_tags", ws) : [];
-    return rows
-      .map((r) => ({
-        id: r.id,
-        name: r.name,
-        ...(name === "tags"
-          ? { usage: links.filter((l) => l.tag_id === r.id).length }
-          : { parentId: ("parentId" in r ? r.parentId : "") || "" }),
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name));
+    const ready = await reportingReady(s);
+    const links =
+      name === "tags" && !ready
+        ? await s.indexed(
+            "contact_tags",
+            "by_workspace",
+            { workspace: ws },
+            129,
+          )
+        : [];
+    if (links.length > 128) unavailable();
+    return (
+      await Promise.all(
+        rows.map(async (r) => ({
+          id: r.id,
+          name: r.name,
+          ...(name === "tags"
+            ? {
+                usage: ready
+                  ? await total(s, ws, `tag:${r.id}`, "usage")
+                  : links.filter((l) => l.tag_id === r.id).length,
+              }
+            : { parentId: ("parentId" in r ? r.parentId : "") || "" }),
+        })),
+      )
+    ).sort((a, b) => a.name.localeCompare(b.name));
   }
   if (name === "automations") {
     if (q.id) {
       const a = await s.get("automations", q.id, ws);
       if (!a) fail("Automation not found.", 404);
-      if (q.record === "1") return { automation: a.data };
+      if (q.record === "1") return { automation: hydrateAutomation(a.data) };
       return {
-        automation: a.data,
-        metrics: metrics(
-          await s.indexed("runs", "by_flow", {
-            workspace: ws,
-            automation_id: q.id,
-          }),
-          await s.indexed("jobs", "by_flow", {
-            workspace: ws,
-            automationId: q.id,
-          }),
-        ),
+        automation: hydrateAutomation(a.data),
+        metrics: await flowMetrics(s, ws, q.id),
         revisions: (
           await s.ctx.db
             .query("revisions")
@@ -269,7 +339,11 @@ export async function read(
             )
             .order("desc")
             .take(50)
-        ).map((r) => ({ id: r.id, data: r.data, created: r.created })),
+        ).map((r) => ({
+          id: r.id,
+          data: hydrateAutomation(r.data),
+          created: r.created,
+        })),
       };
     }
     const all = (await s.all("automations", ws))
@@ -305,20 +379,10 @@ export async function read(
         (trigger === "all" ||
           (a.triggerEnabled !== false) === (trigger === "enabled")),
     );
-    // Name/date ordering needs metrics only for the visible page. Metric ordering
-    // must evaluate all matches and retains the explicit exact-report limit.
+    // Metric ordering reads maintained per-flow totals, independent of job/run history.
     const values: LibraryResult["metrics"] = {};
     const loadMetrics = async (a: Automation) => {
-      const m = metrics(
-        await s.indexed("runs", "by_flow", {
-          workspace: ws,
-          automation_id: a.id,
-        }),
-        await s.indexed("jobs", "by_flow", {
-          workspace: ws,
-          automationId: a.id,
-        }),
-      );
+      const m = await flowMetrics(s, ws, a.id);
       values[a.id] = {
         accepted: m.dmsAccepted,
         runs: m.runs,
@@ -370,25 +434,25 @@ export async function read(
       return {
         contact: await contact(s, ws, r),
         runs: (
-          await s.indexed("runs", "by_contact", {
-            workspace: ws,
-            contact_id: q.id,
-          })
-        )
-          .reverse()
-          .slice(0, 100)
-          .map((r) => ({
-            id: r.id,
-            automationId: r.automation_id,
-            revisionId: r.revision_id,
-            created: r.created,
-            ...(r.outcome ? { outcome: r.outcome } : {}),
-            ...(r.reason ? { reason: r.reason } : {}),
-            ...(r.triggerType ? { triggerType: r.triggerType } : {}),
-          })),
+          await s.ctx.db
+            .query("runs")
+            .withIndex("by_contact", (q2) =>
+              q2.eq("workspace", ws).eq("contact_id", q.id),
+            )
+            .order("desc")
+            .take(100)
+        ).map((r) => ({
+          id: r.id,
+          automationId: r.automation_id,
+          revisionId: r.revision_id,
+          created: r.created,
+          ...(r.outcome ? { outcome: r.outcome } : {}),
+          ...(r.reason ? { reason: r.reason } : {}),
+          ...(r.triggerType ? { triggerType: r.triggerType } : {}),
+        })),
       };
     }
-    if (q.browse === "1") {
+    {
       const needle = (q.search || "").slice(0, 100).toLowerCase();
       const opts = {
         cursor: q.cursor || null,
@@ -437,38 +501,6 @@ export async function read(
         isDone: result.isDone,
       };
     }
-    const page = Number(q.page || 1);
-    if (!Number.isSafeInteger(page) || page < 1 || page > 100000)
-      fail("Invalid page.");
-    let rows = (await s.all("contacts", ws)).sort(
-      (a, b) => b.updated.localeCompare(a.updated) || a.id.localeCompare(b.id),
-    );
-    if (q.export === "1")
-      return {
-        items: await Promise.all(rows.map((r) => contact(s, ws, r))),
-        timezone: (await settings(s, ws)).timezone,
-      };
-    const needle = (q.search || "").slice(0, 100).toLowerCase();
-    rows = rows.filter(
-      (r) =>
-        r.name.toLowerCase().includes(needle) ||
-        r.author_id.toLowerCase().includes(needle),
-    );
-    if (q.tag) {
-      const links = await s.indexed("contact_tags", "by_tag", {
-        workspace: ws,
-        tag_id: q.tag,
-      });
-      const ids = new Set(links.map((l) => l.contact_id));
-      rows = rows.filter((r) => ids.has(r.id));
-    }
-    return {
-      items: await Promise.all(
-        rows.slice((page - 1) * 25, page * 25).map((r) => contact(s, ws, r)),
-      ),
-      total: rows.length,
-      page,
-    };
   }
   if (name === "templates") {
     const installations = (await s.all("template_installations", ws)).reverse();
@@ -527,34 +559,14 @@ export async function read(
       if (e instanceof OperationError) fail(e.message, e.status);
       throw e;
     }
-    if (q.browse === "1") {
+    {
       const opts = {
         cursor: q.cursor || null,
         numItems: f.search ? 500 : 50,
         maximumRowsRead: 500,
         maximumBytesRead: 1_000_000,
       };
-      const queue = [];
-      let queueError: string | undefined;
-      try {
-        for (const status of ["pending", "processing", "review"]) {
-          const jobs = await s.indexed("jobs", "by_workspace_status", {
-            workspace: ws,
-            status,
-          });
-          if (jobs.length)
-            queue.push({
-              status,
-              count: jobs.length,
-              oldest: jobs[0].created,
-              nextDue: Math.min(...jobs.map((j) => j.due)),
-            });
-        }
-      } catch {
-        queue.length = 0;
-        queueError =
-          "Queue totals unavailable: an active outcome exceeds the exact-report limit.";
-      }
+      const queue = await queueTotals(s, ws);
       // Equality and date bounds run in the index before cursor pagination.
       const historyQuery = f.logs
         ? s.ctx.db.query("audit").withIndex("by_workspace", (range) => {
@@ -613,7 +625,6 @@ export async function read(
         cursor: result.continueCursor,
         isDone: result.isDone,
         queue,
-        ...(queueError ? { queueError } : {}),
         worker: {
           lastSeen: heartbeat?.updated || null,
           healthy:
@@ -622,69 +633,6 @@ export async function read(
         fetchedAt: now(),
       };
     }
-    const jobs = await s.all("jobs", ws);
-    let rows: Row[] = f.logs ? await s.all("audit", ws) : jobs;
-    rows = rows.filter((r) => {
-      const j = r.data || {};
-      return (
-        (!f.from || r.created >= f.from) &&
-        (!f.to || r.created < f.to) &&
-        (!f.search ||
-          (f.logs
-            ? `${r.action} ${r.resource}`
-            : `${j.automationName || ""} ${j.username || ""} ${j.comment || ""} ${r.error}`
-          )
-            .toLowerCase()
-            .includes(f.search.toLowerCase())) &&
-        (f.logs
-          ? !f.action || r.action === f.action
-          : (f.status === "all" || r.status === f.status) &&
-            (f.platform === "all" || j.platform === f.platform) &&
-            (!f.automation || j.automationId === f.automation))
-      );
-    });
-    rows.sort(
-      (a, b) =>
-        b.created.localeCompare(a.created) || b._creationTime - a._creationTime,
-    );
-    const total = rows.length,
-      pages = Math.max(1, Math.ceil(total / 50)),
-      page = Math.min(f.page, pages);
-    rows = rows.slice((page - 1) * 50, page * 50);
-    const queue = Array.from(new Set(jobs.map((j) => j.status))).map(
-      (status) => {
-        const set = jobs.filter((j) => j.status === status);
-        return {
-          status,
-          count: set.length,
-          oldest: set.map((j) => j.created).sort()[0],
-          nextDue: Math.min(...set.map((j) => j.due)),
-        };
-      },
-    );
-    const heartbeat = await s.get("runtime_state", "delivery-worker");
-    return {
-      logs: f.logs
-        ? rows.map((r) => ({
-            id: r.id,
-            workspace: r.workspace,
-            action: r.action,
-            resource: r.resource,
-            created: r.created,
-          }))
-        : [],
-      activity: f.logs ? [] : rows.map(deliveryRow),
-      page,
-      pages,
-      total,
-      queue,
-      worker: {
-        lastSeen: heartbeat?.updated || null,
-        healthy:
-          !!heartbeat && Date.now() - Date.parse(heartbeat.updated) < 120000,
-      },
-      fetchedAt: now(),
-    };
   }
   fail("Unknown query.", 404);
 }

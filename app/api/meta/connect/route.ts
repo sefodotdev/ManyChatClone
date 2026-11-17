@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { guard, clerkIdentity } from "@/lib/auth";
+import { authorizeRequest, clerkIdentity } from "@/lib/auth";
 import { setupMissing, appUrl } from "@/lib/security";
 import { callbackUrl } from "@/lib/meta";
+import { workspaceScope } from "@/lib/workspace-scope";
 import { backend, backendError } from "@/lib/backend";
 import { metaLoginParameters } from "@/lib/meta-connection";
 export async function GET(req: Request) {
@@ -32,6 +33,7 @@ export async function GET(req: Request) {
       ),
     );
   }
+  const authorization = accountLevel ? null : await authorizeRequest(req);
   const denied = accountLevel
     ? !(await clerkIdentity())
       ? Response.json(
@@ -39,7 +41,7 @@ export async function GET(req: Request) {
           { status: 401 },
         )
       : null
-    : await guard(req);
+    : authorization?.denied;
   if (denied) return denied;
   // A labeled Instagram choice must never silently start Facebook/Page login.
   // This newer Meta app supports Unified Login, not the older direct IG API.
@@ -67,14 +69,18 @@ export async function GET(req: Request) {
     );
   let state: string;
   try {
-    const result = await backend(
-      accountLevel ? "account.oauth.start" : "oauth.start",
-      "action",
-      {
-        platform,
-        method,
-        ...(accountLevel && reconnectId ? { reconnectId } : {}),
-      },
+    const result = await workspaceScope.run(
+      authorization?.workspace?.id || "",
+      () =>
+        backend(
+          accountLevel ? "account.oauth.start" : "oauth.start",
+          "action",
+          {
+            platform,
+            method,
+            ...(accountLevel && reconnectId ? { reconnectId } : {}),
+          },
+        ),
     );
     if (result.error)
       return Response.json({ error: result.error }, { status: result.status });

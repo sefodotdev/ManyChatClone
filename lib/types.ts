@@ -1,6 +1,9 @@
 import type { CommentGraph } from "./comment-graph";
 export type Platform = "instagram" | "facebook";
 export type Automation = {
+  documentVersion?: 1;
+  channelStopEpoch?: number;
+  draftVersion?: number;
   id: string;
   name: string;
   platform: Platform;
@@ -111,7 +114,6 @@ export type Setup = {
 export type Stats = {
   sentDm: number;
   sentReply: number;
-  byAutomation: Record<string, number>;
 };
 export type DashboardData = {
   readiness?: import("./readiness").WorkspaceReadiness;

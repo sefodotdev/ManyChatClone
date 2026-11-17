@@ -14,9 +14,9 @@ import {
 
 // Raw dispatch remains untrusted here; runtime assertions cover each response.
 // Application callers use the concrete contracts in lib/backend.ts.
-const rawGet = api.api.get as FunctionReference<
+const rawGet = internal.api.get as FunctionReference<
   "query",
-  "public",
+  "internal",
   {
     name: string;
     q?: Record<string, string>;
@@ -24,9 +24,9 @@ const rawGet = api.api.get as FunctionReference<
   },
   any
 >;
-const rawUpdate = api.api.update as FunctionReference<
+const rawUpdate = internal.api.update as FunctionReference<
   "mutation",
-  "public",
+  "internal",
   {
     name: string;
     method: string;
@@ -36,16 +36,7 @@ const rawUpdate = api.api.update as FunctionReference<
   },
   any
 >;
-const modules = {
-  "../convex/account.ts": () => import("../convex/account"),
-  "../convex/_generated/api.js": () => import("../convex/_generated/api"),
-  "../convex/api.ts": () => import("../convex/api"),
-  "../convex/integrations.ts": () => import("../convex/integrations"),
-  "../convex/delivery.ts": () => import("../convex/delivery"),
-  "../convex/send.ts": () => import("../convex/send"),
-  "../convex/migration.ts": () => import("../convex/migration"),
-  "../convex/maintenance.ts": () => import("../convex/maintenance"),
-};
+const modules = import.meta.glob("../convex/**/*.ts");
 const rule = {
   name: "Comment to DM",
   platform: "instagram",
@@ -114,9 +105,28 @@ async function seed() {
   });
   const draft = await save(rule),
     published = await save({ ...draft, intent: "publish" });
-  return { w, draft, published };
+  return {
+    w,
+    draft: { ...draft, draftVersion: published.draftVersion },
+    published,
+  };
 }
-async function jobs() {
+const accountCatalog = (): Promise<any> =>
+  alice().query(api.account.catalog, {});
+function delayWaiting(session: import("../convex/store").Row | null): {
+  due: number;
+  token: string;
+} {
+  const waiting = session?.data.waiting;
+  if (
+    waiting?.type !== "smart_delay" ||
+    typeof waiting.due !== "number" ||
+    typeof waiting.token !== "string"
+  )
+    throw new Error("Expected a persisted smart delay.");
+  return { due: waiting.due, token: waiting.token };
+}
+async function jobs(): Promise<import("../convex/store").Row[]> {
   return t.run((ctx) => ctx.db.query("jobs").collect());
 }
 async function oneClaim() {
@@ -247,7 +257,7 @@ describe("workspace authorization and data parity", () => {
     const detail = await get("automations", { id: published.id });
     expect(detail.revisions).toHaveLength(1);
     expect(detail.revisions[0].data.dm).toBe(rule.dm);
-    expect((await get("contacts")).total).toBe(1);
+    expect(await get("contactCount")).toBe(1);
     expect(detail.metrics.runs).toBe(2);
     expect(detail.metrics.uniqueContacts).toBe(1);
     expect((await get("contacts")).items[0].subscription).toBe("unknown");
@@ -450,7 +460,12 @@ describe("workspace authorization and data parity", () => {
       body: { name: "Folder" },
     });
     const moved = await save(
-      { id: published.id, action: "move", folderId: folder.id },
+      {
+        id: published.id,
+        action: "move",
+        folderId: folder.id,
+        expectedVersion: published.draftVersion,
+      },
       "PATCH",
     );
     expect(moved.folderId).toBe(folder.id);
@@ -471,7 +486,7 @@ describe("workspace authorization and data parity", () => {
       method: "POST",
       body: { id: person.id, tagId: tag.id, remove: false },
     });
-    expect((await get("contacts", { tag: tag.id })).total).toBe(1);
+    expect((await get("contacts", { tag: tag.id })).items).toHaveLength(1);
     await alice().mutation(rawUpdate, {
       name: "settings",
       method: "POST",
@@ -503,7 +518,12 @@ describe("workspace authorization and data parity", () => {
       (await get("folders")).find((f: any) => f.id === child.id).parentId,
     ).toBe(parent.id);
     await save(
-      { id: published.id, action: "move", folderId: child.id },
+      {
+        id: published.id,
+        action: "move",
+        folderId: child.id,
+        expectedVersion: published.draftVersion,
+      },
       "PATCH",
     );
     await alice().mutation(rawUpdate, {
@@ -774,6 +794,45 @@ describe("safe scheduled delivery", () => {
     ]);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+  it("does not let a duplicate action cancel an already authorized provider request after pause", async () => {
+    const { published } = await seed();
+    vi.stubEnv("DELIVERY_MODE", "live");
+    vi.stubEnv("APP_ENVIRONMENT", "production");
+    let release!: (response: Response) => void, started!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const gate = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        started();
+        return gate;
+      }),
+    );
+    const job = await oneClaim();
+    const result = t.action(internal.send.deliver, {
+      id: job.id,
+      attempt: job.attempts,
+    });
+    await waiting;
+    await save({ ...published, intent: "pause" });
+    await t.action(internal.send.deliver, {
+      id: job.id,
+      attempt: job.attempts,
+    });
+    expect((await jobs()).find((row) => row.id === job.id)!.status).toBe(
+      "processing",
+    );
+    release(Response.json({ message_id: "already-authorized-fixture" }));
+    await result;
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect((await jobs()).find((row) => row.id === job.id)!.status).toBe(
+      "sent",
+    );
+  });
   it("retries only explicit safe transient rejection with bounded attempts and backoff", async () => {
     await seed();
     vi.stubEnv("DELIVERY_MODE", "live");
@@ -888,7 +947,7 @@ describe("account channels and one-channel workspaces", () => {
       body: { items },
     });
   const connectAccount = (assetId = "alice:facebook:111") =>
-    alice().action(api.integrations.execute, {
+    alice().action(internal.integrations.execute, {
       name: "account.connect",
       body: { assetId },
     });
@@ -911,7 +970,7 @@ describe("account channels and one-channel workspaces", () => {
   it("can authorize and browse accounts before any workspace exists, with no credentials exposed", async () => {
     await authorize([asset(), asset("instagram", "222")]);
     expect(await alice().query(rawGet, { name: "activeWorkspace" })).toBeNull();
-    const catalog = await alice().query(api.account.catalog, {});
+    const catalog = await accountCatalog();
     expect(catalog.items).toHaveLength(2);
     expect(catalog.items.every((item: any) => !item.connected)).toBe(true);
     expect(catalog.items[0].pictureUrl).toMatch(/^https:/);
@@ -961,11 +1020,11 @@ describe("account channels and one-channel workspaces", () => {
           });
         }),
       );
-      const { state } = await alice().action(api.integrations.execute, {
+      const { state } = await alice().action(internal.integrations.execute, {
         name: "account.oauth.start",
         body: { platform: "instagram" },
       });
-      const result = await alice().action(api.integrations.execute, {
+      const result = await alice().action(internal.integrations.execute, {
         name: "account.oauth.exchange",
         body: { state, code: "one-time-code" },
       });
@@ -975,7 +1034,7 @@ describe("account channels and one-channel workspaces", () => {
         warnings: [],
         chooseAccount: true,
       });
-      const catalog = await alice().query(api.account.catalog, {});
+      const catalog = await accountCatalog();
       expect(catalog.items.map((item: any) => item.pictureUrl)).toEqual(
         ["https://images.example.test/instagram.jpg"].concat(
           count === 2 ? ["https://images.example.test/instagram.jpg"] : [],
@@ -993,7 +1052,7 @@ describe("account channels and one-channel workspaces", () => {
         ),
       ).toBe(false);
       await expect(
-        bob().action(api.integrations.execute, {
+        bob().action(internal.integrations.execute, {
           name: "account.connect",
           body: { assetId: catalog.items[0].assetId },
         }),
@@ -1003,9 +1062,7 @@ describe("account channels and one-channel workspaces", () => {
         await t.run((ctx) => ctx.db.query("workspaces").collect()),
       ).toHaveLength(1);
       expect(
-        (await alice().query(api.account.catalog, {})).items.filter(
-          (item: any) => item.connected,
-        ),
+        (await accountCatalog()).items.filter((item: any) => item.connected),
       ).toHaveLength(1);
       expect(await jobs()).toHaveLength(0);
     },
@@ -1027,9 +1084,7 @@ describe("account channels and one-channel workspaces", () => {
     ]);
     expect(await get("automations")).toEqual([]);
     expect(
-      (await alice().query(api.account.catalog, {})).items.filter(
-        (i: any) => i.connected,
-      ),
+      (await accountCatalog()).items.filter((i: any) => i.connected),
     ).toHaveLength(2);
     const second = (fetch as any).mock.calls[1];
     expect(JSON.parse(second[1].body).subscribed_fields).toEqual([
@@ -1116,11 +1171,11 @@ describe("account channels and one-channel workspaces", () => {
   const reconnect = async (platform: "facebook" | "instagram" = "facebook") => {
     const reconnectId =
       platform === "facebook" ? "facebook:111" : "instagram:222";
-    const { state } = await alice().action(api.integrations.execute, {
+    const { state } = await alice().action(internal.integrations.execute, {
       name: "account.oauth.start",
       body: { platform, reconnectId },
     });
-    return alice().action(api.integrations.execute, {
+    return alice().action(internal.integrations.execute, {
       name: "account.oauth.exchange",
       // The OAuth state, not a return-request identifier, chooses the workspace.
       body: { state, code: "one-time-code", reconnectId: "facebook:333" },
@@ -1165,7 +1220,7 @@ describe("account channels and one-channel workspaces", () => {
       });
       expect((await get("channels"))[0].reconnect).toBeNull();
       expect(
-        (await alice().query(api.account.catalog, {})).items.find(
+        (await accountCatalog()).items.find(
           (item: any) => item.id === selected.channel.id,
         ).reconnect,
       ).toBeUndefined();
@@ -1233,7 +1288,7 @@ describe("account channels and one-channel workspaces", () => {
       },
     });
     provider();
-    await alice().action(api.integrations.execute, {
+    await alice().action(internal.integrations.execute, {
       name: "oauth.select",
       body: { key, pageId: "111" },
     });
@@ -1297,9 +1352,7 @@ describe("account channels and one-channel workspaces", () => {
     await authorize();
     provider();
     const first = await connectAccount();
-    expect(
-      (await alice().query(api.account.catalog, {})).items[0].reconnect.reason,
-    ).toBe("update");
+    expect((await accountCatalog()).items[0].reconnect.reason).toBe("update");
     await authorize([
       {
         ...asset(),
@@ -1314,16 +1367,12 @@ describe("account channels and one-channel workspaces", () => {
       vi.fn(async () => Response.json({ success: false })),
     );
     await expect(connectAccount()).rejects.toThrow(/did not confirm/);
-    expect(
-      (await alice().query(api.account.catalog, {})).items[0].reconnect.reason,
-    ).toBe("update");
+    expect((await accountCatalog()).items[0].reconnect.reason).toBe("update");
     provider();
     const current = await connectAccount();
     expect(current.workspace.id).toBe(first.workspace.id);
     expect(current.channel.connection.revision).toBe(META_CONNECTION_REVISION);
-    expect(
-      (await alice().query(api.account.catalog, {})).items[0].reconnect,
-    ).toBeUndefined();
+    expect((await accountCatalog()).items[0].reconnect).toBeUndefined();
     expect((await bob().query(api.account.catalog, {})).items).toEqual([]);
   });
   it("keeps denied permissions visible even when Meta accepts the Page subscription", async () => {
@@ -1340,9 +1389,9 @@ describe("account channels and one-channel workspaces", () => {
     ]);
     provider();
     await connectAccount();
-    expect(
-      (await alice().query(api.account.catalog, {})).items[0].reconnect.reason,
-    ).toBe("permissions");
+    expect((await accountCatalog()).items[0].reconnect.reason).toBe(
+      "permissions",
+    );
   });
   it("clears only the reconnected workspace even when OAuth refreshes assets for several Pages", async () => {
     const other = asset("facebook", "333", "333");
@@ -1362,7 +1411,7 @@ describe("account channels and one-channel workspaces", () => {
       { ...other, connection },
     ]);
     await connectAccount();
-    const catalog = await alice().query(api.account.catalog, {});
+    const catalog = await accountCatalog();
     expect(
       catalog.items.find((item: any) => item.id === "facebook:111").reconnect,
     ).toBeUndefined();
@@ -1404,7 +1453,7 @@ describe("account channels and one-channel workspaces", () => {
       "fetch",
       vi.fn(async () => Response.json({ id: "111" })),
     );
-    await alice().action(api.integrations.execute, {
+    await alice().action(internal.integrations.execute, {
       name: "channels.check",
       body: { id: "facebook:111" },
     });
@@ -1412,9 +1461,9 @@ describe("account channels and one-channel workspaces", () => {
     expect(checked.health).toBe("healthy");
     expect(checked.connection).toBeUndefined();
     expect(checked.reauthorizationRequired).toBe(true);
-    expect(
-      (await alice().query(api.account.catalog, {})).items[0].reconnect.reason,
-    ).toBe("authorization");
+    expect((await accountCatalog()).items[0].reconnect.reason).toBe(
+      "authorization",
+    );
   });
   it("rejects a different second channel through both legacy connection mutations", async () => {
     await authorize();
@@ -1446,7 +1495,7 @@ describe("account channels and one-channel workspaces", () => {
     provider();
     const first = await connectAccount();
     await expect(
-      bob().action(api.integrations.execute, {
+      bob().action(internal.integrations.execute, {
         name: "account.connect",
         body: { assetId: "alice:facebook:111" },
       }),
@@ -1502,7 +1551,7 @@ describe("account channels and one-channel workspaces", () => {
     ).toHaveLength(1);
   });
   it("keeps account OAuth state user-bound, expiring, and single-use without a workspace", async () => {
-    const { state } = await alice().action(api.integrations.execute, {
+    const { state } = await alice().action(internal.integrations.execute, {
       name: "account.oauth.start",
       body: { platform: "instagram" },
     });
@@ -1524,7 +1573,7 @@ describe("account channels and one-channel workspaces", () => {
         body: { state },
       }),
     ).rejects.toThrow(/expired/);
-    const later = await alice().action(api.integrations.execute, {
+    const later = await alice().action(internal.integrations.execute, {
       name: "account.oauth.start",
       body: {},
     });
@@ -1540,7 +1589,7 @@ describe("account channels and one-channel workspaces", () => {
     await authorize();
     provider();
     await connectAccount();
-    const { state } = await alice().action(api.integrations.execute, {
+    const { state } = await alice().action(internal.integrations.execute, {
       name: "account.oauth.start",
       body: { platform: "facebook", reconnectId: "facebook:111" },
     });
@@ -1551,7 +1600,7 @@ describe("account channels and one-channel workspaces", () => {
       }),
     ).toEqual({ platform: "facebook", reconnectId: "facebook:111" });
     await expect(
-      bob().action(api.integrations.execute, {
+      bob().action(internal.integrations.execute, {
         name: "account.oauth.start",
         body: { platform: "facebook", reconnectId: "facebook:111" },
       }),
@@ -1564,14 +1613,14 @@ describe("webhook, OAuth and reversible import", () => {
     await seed();
     const raw = JSON.stringify({ object: "instagram", entry: [] });
     await expect(
-      t.action(api.integrations.execute, {
+      t.action(internal.integrations.execute, {
         name: "webhook",
         body: { raw, signature: "forged" },
       }),
     ).rejects.toThrow(/signature/);
     const signature = `sha256=${createHmac("sha256", "fixture-secret").update(raw).digest("hex")}`;
     expect(
-      await t.action(api.integrations.execute, {
+      await t.action(internal.integrations.execute, {
         name: "webhook",
         body: { raw, signature },
       }),
@@ -1581,7 +1630,7 @@ describe("webhook, OAuth and reversible import", () => {
   it("OAuth state is workspace scoped and can be consumed only once", async () => {
     await create();
     await create(bob(), "Bob");
-    const { state } = await alice().action(api.integrations.execute, {
+    const { state } = await alice().action(internal.integrations.execute, {
       name: "oauth.start",
       body: { platform: "instagram" },
     });
@@ -1658,15 +1707,15 @@ describe("webhook, OAuth and reversible import", () => {
         throw new Error("Unexpected provider request");
       }),
     );
-    const { state } = await alice().action(api.integrations.execute, {
+    const { state } = await alice().action(internal.integrations.execute, {
       name: "oauth.start",
       body: { platform: "instagram" },
     });
-    const { key } = await alice().action(api.integrations.execute, {
+    const { key } = await alice().action(internal.integrations.execute, {
       name: "oauth.exchange",
       body: { state, code: "one-time-code" },
     });
-    const result = await alice().action(api.integrations.execute, {
+    const result = await alice().action(internal.integrations.execute, {
       name: "oauth.pages",
       body: { key },
     });
@@ -1683,7 +1732,7 @@ describe("webhook, OAuth and reversible import", () => {
       /credential|ciphertext|one-time-code/,
     );
     await expect(
-      bob().action(api.integrations.execute, {
+      bob().action(internal.integrations.execute, {
         name: "oauth.pages",
         body: { key },
       }),
@@ -2332,6 +2381,9 @@ describe("interactive message delivery", () => {
     });
     const widget = {
       ...dynamic,
+      draftVersion: (await get("automations", { id: dynamic.id })).automation
+        .draftVersion,
+      entryTriggers: undefined,
       platform: "facebook",
       channelId: "facebook:123",
     };
@@ -2405,7 +2457,12 @@ describe("interactive message delivery", () => {
         target: "subscription-fallback",
       },
     );
-    const subscribedFlow = await save({ ...widget, intent: "publish" });
+    const subscribedFlow = await save({
+      ...widget,
+      expectedVersion: (await get("automations", { id: widget.id })).automation
+        .draftVersion,
+      intent: "publish",
+    });
     await t.run(async (ctx) => {
       const s = new Store(ctx),
         session = await s.get("message_sessions", first.data.sessionId, w.id);
@@ -2581,7 +2638,7 @@ describe("automation control steps", () => {
     expect(queued[0].data.message.text).toBe("yes-message: test@example.com");
     expect(queued[0].data.sendMode).toBe("within_window");
     const people = await t.run((ctx) => new Store(ctx).all("contacts", w.id));
-    expect(people[0].fields.email).toBe("test@example.com");
+    expect(people[0].fields?.email).toBe("test@example.com");
   });
   it.each([0, 0.99])(
     "chooses exactly one weighted output at %s",
@@ -2699,7 +2756,7 @@ describe("automation control steps", () => {
     let session = await t.run((ctx) =>
       new Store(ctx).get("message_sessions", first.data.sessionId, w.id),
     );
-    expect(session!.data.waiting.due).toBe(Date.parse("2026-11-14T00:00Z"));
+    expect(delayWaiting(session).due).toBe(Date.parse("2026-11-14T00:00Z"));
     // Re-entering the same published date after it has passed must not advance.
     vi.setSystemTime(Date.parse("2026-11-15T00:00Z"));
     await t.run(async (ctx) => {
@@ -2736,12 +2793,12 @@ describe("automation control steps", () => {
     let session = await t.run((ctx) =>
       new Store(ctx).get("message_sessions", first.data.sessionId, w.id),
     );
-    expect(session!.data.waiting.due).toBe(Date.parse("2026-11-14T09:00Z"));
+    expect(delayWaiting(session).due).toBe(Date.parse("2026-11-14T09:00Z"));
     const args = {
       sessionId: session!.id,
       workspace: w.id,
       nodeId: "wait",
-      token: session!.data.waiting.token,
+      token: delayWaiting(session).token,
       eventKey: "resume",
     };
     vi.setSystemTime(Date.parse("2026-11-14T20:00Z"));
@@ -2750,7 +2807,7 @@ describe("automation control steps", () => {
     session = await t.run((ctx) =>
       new Store(ctx).get("message_sessions", first.data.sessionId, w.id),
     );
-    expect(session!.data.waiting.due).toBe(Date.parse("2026-11-15T09:00Z"));
+    expect(delayWaiting(session).due).toBe(Date.parse("2026-11-15T09:00Z"));
     vi.setSystemTime(Date.parse("2026-11-15T09:00Z"));
     await t.mutation(internal.delivery.resumeStep, args);
     expect(
@@ -2781,7 +2838,7 @@ describe("automation control steps", () => {
       sessionId: session!.id,
       workspace: w.id,
       nodeId: "wait",
-      token: session!.data.waiting.token,
+      token: delayWaiting(session).token,
       eventKey: "resume",
     };
     await t.mutation(internal.delivery.resumeStep, args);
@@ -2812,7 +2869,7 @@ describe("automation control steps", () => {
     expect(consenting!.data.variables.last_text_input).toBe("New answer");
     expect(
       (await t.run((ctx) => new Store(ctx).all("contacts", w.id)))[0].fields
-        .subscription_status,
+        ?.subscription_status,
     ).toBe("subscribed");
     await t.mutation(internal.delivery.resumeStep, {
       ...args,
@@ -2853,10 +2910,44 @@ describe("automation control steps", () => {
       sessionId: session!.id,
       workspace: w.id,
       nodeId: "wait",
-      token: session!.data.waiting.token,
+      token: delayWaiting(session).token,
       eventKey: "resume",
     });
     expect(await jobs()).toHaveLength(1);
+  });
+  it("allows a fresh reply after resume to create a new delay in an older conversation", async () => {
+    const delay: AutomationStep = {
+      id: "wait",
+      name: "Wait",
+      type: "smart_delay",
+      duration: 1,
+      unit: "seconds",
+    };
+    const { w, first, flow } = await setup(
+      [delay, condition],
+      [
+        edge("wait", "next", "condition"),
+        edge("condition", "yes", "yes-message"),
+        edge("condition", "no", "no-message"),
+      ],
+    );
+    await save({ ...flow, intent: "pause" });
+    await save({ ...flow, intent: "resume" });
+    await reply("A fresh authorized reply", "after-resume");
+    const session = await t.run((ctx) =>
+      new Store(ctx).get("message_sessions", first.data.sessionId, w.id),
+    );
+    vi.setSystemTime(delayWaiting(session).due + 1);
+    await t.mutation(internal.delivery.resumeStep, {
+      workspace: w.id,
+      sessionId: session!.id,
+      nodeId: "wait",
+      token: delayWaiting(session).token,
+      eventKey: "after-resume",
+    });
+    expect(
+      (await jobs()).filter((job) => job.data.nodeId === "no-message"),
+    ).toHaveLength(1);
   });
   it("adds and removes workspace tags in sequence around a durable delay", async () => {
     const add: AutomationStep = {
@@ -2909,7 +3000,7 @@ describe("automation control steps", () => {
       sessionId: session!.id,
       workspace: w.id,
       nodeId: "wait",
-      token: session!.data.waiting.token,
+      token: delayWaiting(session).token,
       eventKey: "resume",
     });
     expect(
@@ -2979,7 +3070,7 @@ describe("automation control steps", () => {
         edges: [
           { id: "trigger", source: "comment-trigger", target: "private-reply" },
           {
-            id: "public",
+            id: "internal",
             source: "comment-trigger",
             target: "public-response",
           },
@@ -3077,9 +3168,175 @@ describe("automation control steps", () => {
     expect(aiCalls).toBe(1);
     expect(metaCalls).toBe(2);
   });
+  it.each(
+    (["ai", "dynamic"] as const).flatMap((provider) =>
+      [
+        "pause",
+        "pause-resume",
+        "disable",
+        "disconnect",
+        "reconnect",
+        "delivery-disabled",
+        "watchdog",
+      ].map((control) => ({ provider, control })),
+    ),
+  )(
+    "reauthorizes after held $provider content before requesting Meta ($control)",
+    async ({ provider, control }) => {
+      vi.stubEnv("OPENAI_API_KEY", "fixture-ai-key");
+      vi.stubEnv("AI_STEP_MODEL", "configured-model");
+      const ai: AutomationStep = {
+        id: "ai",
+        name: "AI",
+        type: "ai",
+        prompt: "Help",
+        previewReply: "Sample",
+      };
+      const { w, flow } = await setup(
+        [ai, condition],
+        [
+          edge("ai", "next", "condition"),
+          edge("condition", "yes", "yes-message"),
+          edge("condition", "no", "no-message"),
+        ],
+      );
+      await reply();
+      vi.stubEnv("DELIVERY_MODE", "live");
+      vi.stubEnv("APP_ENVIRONMENT", "development");
+      vi.stubEnv("ALLOW_DEVELOPMENT_DELIVERY", "true");
+      await t.mutation(internal.delivery.pump, {});
+      const job = (await jobs()).find((j) => j.data.nodeId === "ai")!;
+      let release!: () => void, started!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const waiting = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      let metaCalls = 0;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url) => {
+          if (String(url).startsWith("https://api.openai.com/")) {
+            started();
+            await gate;
+            return Response.json({
+              choices: [
+                { message: { content: "Held answer" }, finish_reason: "stop" },
+              ],
+            });
+          }
+          metaCalls++;
+          return Response.json({ message_id: "must-not-send" });
+        }),
+      );
+      const dynamicModule = await import("../lib/dynamic-content");
+      const dynamic = vi
+        .spyOn(dynamicModule, "loadDynamicContent")
+        .mockImplementation(async () => {
+          started();
+          await gate;
+          return {
+            id: "dynamic",
+            type: "text",
+            text: "Held answer",
+            buttons: [],
+          };
+        });
+      if (provider === "dynamic")
+        await t.run(async (ctx) => {
+          const s = new Store(ctx),
+            row = (await s.get("jobs", job.id))!;
+          const {
+            aiPrompt: ignoredPrompt,
+            aiInput: ignoredInput,
+            ...data
+          } = row.data;
+          void ignoredPrompt;
+          void ignoredInput;
+          await s.patch(row, {
+            data: {
+              ...data,
+              dynamicUrl: "https://fixture.example.test/content",
+              variables: {},
+              contentBlockId: "dynamic",
+              contentNode: {
+                id: "ai",
+                name: "Dynamic",
+                blocks: [],
+                quickReplies: [],
+              },
+            },
+          });
+        });
+      try {
+        const result = t.action(internal.send.deliver, {
+          id: job.id,
+          attempt: job.attempts,
+        });
+        await Promise.race([
+          waiting,
+          result.then(() => {
+            throw new Error("Send returned before requesting content");
+          }),
+        ]);
+        if (control.startsWith("pause")) {
+          await save({ ...flow, intent: "pause" });
+          if (control === "pause-resume")
+            await save({ ...flow, intent: "resume" });
+        } else if (control === "disable")
+          await alice().mutation(api.workspace.setChannelEnabled, {
+            workspace: w.id,
+            id: flow.channelId,
+            enabled: false,
+          });
+        else if (control === "disconnect")
+          await alice().mutation(api.workspace.disconnectChannel, {
+            workspace: w.id,
+            id: flow.channelId,
+          });
+        else if (control === "reconnect")
+          await t.run(async (ctx) => {
+            const s = new Store(ctx),
+              channel = (await s.get("channels", flow.channelId, w.id))!;
+            await s.patch(channel, {
+              token: encrypt("new-fixture-token"),
+              data: {
+                ...channel.data,
+                connectedAt: new Date(Date.now() + 1000).toISOString(),
+              },
+            });
+          });
+        else if (control === "delivery-disabled")
+          vi.stubEnv("DELIVERY_MODE", "disabled");
+        else {
+          vi.setSystemTime(Date.now() + 120001);
+          await t.mutation(internal.delivery.watchdog, {
+            id: job.id,
+            attempt: job.attempts,
+          });
+        }
+        release();
+        await result;
+        expect(metaCalls).toBe(0);
+        expect((await jobs()).find((row) => row.id === job.id)!.status).toBe(
+          ["delivery-disabled", "watchdog"].includes(control)
+            ? "review"
+            : "cancelled",
+        );
+      } finally {
+        dynamic.mockRestore();
+        release();
+      }
+    },
+  );
   it("starts a same-account automation through a verified recipient without another private reply", async () => {
-    const { w, draft } = await seed();
-    await save({ ...draft, postId: "456", intent: "publish" });
+    const { w, draft: originalDraft } = await seed();
+    const draft = await save({
+      ...originalDraft,
+      postId: "456",
+      intent: "publish",
+    });
     const target = await save({
       ...rule,
       name: "Target",
@@ -3241,7 +3498,7 @@ describe("Instagram Unified Login", () => {
     return calls;
   }
   const startInstagram = async (reconnectId?: string) =>
-    alice().action(api.integrations.execute, {
+    alice().action(internal.integrations.execute, {
       name: "account.oauth.start",
       body: {
         platform: "instagram",
@@ -3250,7 +3507,7 @@ describe("Instagram Unified Login", () => {
       },
     });
   const exchangeInstagram = async (state: string) =>
-    alice().action(api.integrations.execute, {
+    alice().action(internal.integrations.execute, {
       name: "account.oauth.exchange",
       body: {
         state,
@@ -3269,7 +3526,7 @@ describe("Instagram Unified Login", () => {
       warnings: [],
       connected: true,
     });
-    const catalog = await alice().query(api.account.catalog, {});
+    const catalog = await accountCatalog();
     expect(catalog.items.map((i: any) => i.id)).toEqual(["instagram:222"]);
     expect(catalog.items[0].connected).toBe(true);
     expect((await bob().query(api.account.catalog, {})).items).toEqual([]);
@@ -3298,7 +3555,7 @@ describe("Instagram Unified Login", () => {
     await expect(
       exchangeInstagram((await startInstagram()).state),
     ).rejects.toThrow(/select only the Instagram account/);
-    expect((await alice().query(api.account.catalog, {})).items).toEqual([]);
+    expect((await accountCatalog()).items).toEqual([]);
     expect(
       await t.run((ctx) => ctx.db.query("workspaces").collect()),
     ).toHaveLength(0);
@@ -3309,7 +3566,7 @@ describe("Instagram Unified Login", () => {
     await exchangeInstagram((await startInstagram()).state);
     instagramProvider({ ids: ["333"], business: "501" });
     await exchangeInstagram((await startInstagram()).state);
-    const catalog = await alice().query(api.account.catalog, {});
+    const catalog = await accountCatalog();
     expect(catalog.items.map((i: any) => i.id)).toEqual([
       "instagram:222",
       "instagram:333",
@@ -3329,7 +3586,7 @@ describe("Instagram Unified Login", () => {
       await expect(
         exchangeInstagram((await startInstagram()).state),
       ).rejects.toThrow();
-      expect((await alice().query(api.account.catalog, {})).items).toEqual([]);
+      expect((await accountCatalog()).items).toEqual([]);
       expect(await jobs()).toHaveLength(0);
     },
   );
@@ -3337,13 +3594,13 @@ describe("Instagram Unified Login", () => {
     instagramProvider();
     const { state } = await startInstagram();
     await expect(
-      bob().action(api.integrations.execute, {
+      bob().action(internal.integrations.execute, {
         name: "account.oauth.exchange",
         body: { state, code: "fresh-code" },
       }),
     ).rejects.toThrow(/expired/);
     await expect(
-      alice().action(api.integrations.execute, {
+      alice().action(internal.integrations.execute, {
         name: "account.oauth.exchange",
         body: { state, cancelled: true },
       }),
@@ -3371,7 +3628,7 @@ describe("Instagram Unified Login", () => {
       "fetch",
       vi.fn(async () => Response.json({ success: true })),
     );
-    const existing = await alice().action(api.integrations.execute, {
+    const existing = await alice().action(internal.integrations.execute, {
       name: "account.connect",
       body: { assetId: "alice:instagram:222" },
     });
@@ -3387,7 +3644,7 @@ describe("Instagram Unified Login", () => {
     expect((await get("channels"))[0].reconnect.reason).toBe("update");
     instagramProvider();
     await expect(
-      bob().action(api.integrations.execute, {
+      bob().action(internal.integrations.execute, {
         name: "account.oauth.start",
         body: {
           platform: "instagram",
@@ -3405,9 +3662,8 @@ describe("Instagram Unified Login", () => {
     expect(c.pageId).toBe("instagram:222");
     expect(c.connection.method).toBe("instagram_unified");
     expect(
-      (await alice().query(api.account.catalog, {})).items.find(
-        (i: any) => i.id === c.id,
-      ).workspace.id,
+      (await accountCatalog()).items.find((i: any) => i.id === c.id).workspace
+        .id,
     ).toBe(existing.workspace.id);
     expect(
       (await get("automations")).find((a: any) => a.id === draft.id).name,

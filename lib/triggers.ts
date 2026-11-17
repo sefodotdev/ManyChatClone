@@ -332,6 +332,7 @@ export type ContactChange = {
   workspace: string;
   contactId: string;
   eventId: string;
+  stopEpochs?: Record<string, string>;
   origin?: string;
   chain: string[];
   created?: boolean;

@@ -3,6 +3,7 @@ import "@xyflow/react/dist/style.css";
 import Select, { SelectItem } from "./select";
 import {
   memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -464,37 +465,36 @@ function Canvas({
     position: { x: number; y: number };
   } | null>(null);
   const selectorMenu = useRef<HTMLDivElement>(null);
-  function openSelector(
-    source: string,
-    handle: string,
-    drop?: { x: number; y: number },
-  ) {
-    if (readOnly || !workspace.current) return;
-    const bounds = workspace.current.getBoundingClientRect();
-    const port = workspace.current.querySelector<HTMLElement>(
-      `.react-flow__handle.source[data-nodeid="${source}"][data-handleid="${handle}"]`,
-    );
-    if (!port) return;
-    const rect = port.getBoundingClientRect();
-    const point = drop || { x: rect.right + 128, y: rect.top - 12 };
-    selectorOpen.current = true;
-    interacting.current = true;
-    setSelector({
-      source,
-      handle,
-      x: Math.max(
-        12,
-        Math.min(
-          bounds.width - Math.min(244, bounds.width - 24) - 12,
-          point.x - bounds.left,
+  const openSelector = useCallback(
+    (source: string, handle: string, drop?: { x: number; y: number }) => {
+      if (readOnly || !workspace.current) return;
+      const bounds = workspace.current.getBoundingClientRect();
+      const port = workspace.current.querySelector<HTMLElement>(
+        `.react-flow__handle.source[data-nodeid="${source}"][data-handleid="${handle}"]`,
+      );
+      if (!port) return;
+      const rect = port.getBoundingClientRect();
+      const point = drop || { x: rect.right + 128, y: rect.top - 12 };
+      selectorOpen.current = true;
+      interacting.current = true;
+      setSelector({
+        source,
+        handle,
+        x: Math.max(
+          12,
+          Math.min(
+            bounds.width - Math.min(244, bounds.width - 24) - 12,
+            point.x - bounds.left,
+          ),
         ),
-      ),
-      y: Math.max(12, Math.min(bounds.height - 440, point.y - bounds.top)),
-      fromX: rect.x + rect.width / 2 - bounds.left,
-      fromY: rect.y + rect.height / 2 - bounds.top,
-      position: screenToFlowPosition(point, { snapToGrid: true }),
-    });
-  }
+        y: Math.max(12, Math.min(bounds.height - 440, point.y - bounds.top)),
+        fromX: rect.x + rect.width / 2 - bounds.left,
+        fromY: rect.y + rect.height / 2 - bounds.top,
+        position: screenToFlowPosition(point, { snapToGrid: true }),
+      });
+    },
+    [readOnly, screenToFlowPosition],
+  );
   useEffect(() => {
     if (!selector) return;
     selectorMenu.current?.querySelector<HTMLButtonElement>("button")?.focus();
@@ -614,6 +614,7 @@ function Canvas({
       })),
     [
       graph,
+      openSelector,
       a,
       channel,
       selectedNode,
@@ -621,7 +622,6 @@ function Canvas({
       onSelect,
       onNewTrigger,
       onRemovePublic,
-      onAddMessage,
       onRemoveMessage,
       onDuplicateMessage,
       mobile,

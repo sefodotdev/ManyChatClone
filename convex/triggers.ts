@@ -2,6 +2,7 @@ import { internalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { Store } from "./store";
+import { stoppedBefore, stoppedSince } from "./stop_controls";
 import {
   currentFlow,
   live,
@@ -27,6 +28,17 @@ export const contactChanged = internalMutation({
       const flow = currentFlow(row);
       if (
         !live(flow) ||
+        (event.stopEpochs && !Object.hasOwn(event.stopEpochs, flow.id)) ||
+        (await stoppedSince(
+          s,
+          {
+            workspace: event.workspace,
+            automationId: flow.id,
+            channelId: flow.channelId,
+            _creationTime: 0,
+          },
+          event.stopEpochs?.[flow.id],
+        )) ||
         flow.channelId !== `${person.platform}:${person.account_id}`
       )
         continue;
@@ -116,6 +128,11 @@ export const fireDate = internalMutation({
       !person ||
       !flow ||
       !live(flow) ||
+      (await stoppedSince(
+        s,
+        { ...timer, channelId: flow.channelId },
+        timer.stopEpoch,
+      )) ||
       flow.publishedRevisionId !== timer.revisionId ||
       !entryTriggers(flow).some(
         (t) => t.id === timer.triggerId && t.enabled && t.type === "date-time",
@@ -175,7 +192,15 @@ export const sequenceStep = internalMutation({
         .reduce((total, item) => total + item.delaySeconds * 1000, 0);
     if (args.due !== expectedDue) return;
     const row = await s.get("automations", step.automationId, args.workspace);
-    if (row)
+    if (
+      row &&
+      !(await stoppedBefore(s, {
+        workspace: args.workspace,
+        automationId: step.automationId,
+        channelId: currentFlow(row).channelId,
+        _creationTime: membership._creationTime,
+      }))
+    )
       await startWindowFlow(
         s,
         ctx,

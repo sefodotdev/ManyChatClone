@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { convexTest } from "convex-test";
 import { createHmac } from "node:crypto";
 import schema from "../convex/schema";
-import { api } from "../convex/_generated/api";
+import { internal } from "../convex/_generated/api";
 import { enqueueNode } from "../convex/conversation";
 import { Store } from "../convex/store";
 import { encrypt } from "../lib/security";
@@ -38,7 +38,7 @@ const text =
   "{{first_name}}|{{last_name}}|{{full_name}}|{{email}}|{{phone}}|{{last_text_input}}|{{subscribed}}|{{subscription_status}}|{{contact_id}}|{{locale}}|{{timezone}}";
 async function setup(platform: Platform, collection = false, comment = false) {
   const owner = t.withIdentity({ subject: "personalization-owner" });
-  const ws = (await owner.mutation(api.api.update, {
+  const ws = (await owner.mutation(internal.api.update, {
     name: "workspaces",
     method: "POST",
     body: { action: "create", name: "Personalization" },
@@ -57,7 +57,7 @@ async function setup(platform: Platform, collection = false, comment = false) {
       token: encrypt("profile-token"),
     });
   });
-  const flow = (await owner.mutation(api.api.update, {
+  const flow = (await owner.mutation(internal.api.update, {
     name: "automations",
     method: "POST",
     body: {
@@ -150,7 +150,7 @@ async function incoming(
       },
     ],
   });
-  return t.action(api.integrations.execute, {
+  const result = await t.action(internal.integrations.execute, {
     name: "webhook",
     body: {
       raw,
@@ -159,6 +159,10 @@ async function incoming(
         `sha256=${createHmac("sha256", "profile-test-secret").update(raw).digest("hex")}`,
     },
   });
+  await t.action(internal.ingress_enrichment.drain, {
+    channelId: `${platform}:123`,
+  });
+  return result;
 }
 async function contact(
   workspace: string,
@@ -451,7 +455,7 @@ it.each(["instagram", "facebook"] as const)(
         },
       ],
     });
-    await t.action(api.integrations.execute, {
+    await t.action(internal.integrations.execute, {
       name: "webhook",
       body: {
         raw,

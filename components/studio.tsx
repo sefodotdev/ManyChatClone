@@ -1,4 +1,6 @@
 "use client";
+import { automationCommand, type DraftIntent } from "@/lib/automation-commands";
+import { operation, parameter } from "@/lib/operation-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -7,7 +9,6 @@ import type {
   Automation,
   DashboardData,
   Platform,
-  Channel,
   WorkspaceSettings,
 } from "@/lib/types";
 import { Icon, type IconName } from "./icons";
@@ -108,45 +109,45 @@ export default function Studio({
     settingsTab = module === "settings" ? route[1] || "general" : "",
     onboarding = route[2] === "connect" ? (route[3] as Platform) : undefined;
   const authenticated = initial.setup.authenticated;
-  const automationsQuery = useCachedQuery<Automation[]>(
+  const automationsQuery = useCachedQuery(
     authenticated &&
       (module === "home" ||
         module === "automation" ||
         (module === "settings" && settingsTab === "channels"))
-      ? "/api/automations"
+      ? operation("listAutomations", {})
       : null,
     module === "home" || (module === "automation" && !flowId)
       ? LIVE_REFRESH_MS
       : 0,
   );
-  const channelsQuery = useCachedQuery<Channel[]>(
-    authenticated ? "/api/channels" : null,
+  const channelsQuery = useCachedQuery(
+    authenticated ? operation("channels", {}) : null,
     LIVE_REFRESH_MS,
   );
-  const settingsQuery = useCachedQuery<WorkspaceSettings>(
-    authenticated ? "/api/settings" : null,
+  const settingsQuery = useCachedQuery(
+    authenticated ? operation("settings", {}) : null,
   );
-  const readinessQuery = useCachedQuery<DashboardData["readiness"]>(
+  const readinessQuery = useCachedQuery(
     authenticated &&
       (module === "home" ||
         (module === "settings" && ["channels", "access"].includes(settingsTab)))
-      ? "/api/readiness"
+      ? operation("readiness", {})
       : null,
     module === "home" ||
       (module === "settings" && ["channels", "access"].includes(settingsTab))
       ? LIVE_REFRESH_MS
       : 0,
   );
-  const statsQuery = useCachedQuery<DashboardData["stats"]>(
-    authenticated && module === "home" ? "/api/stats" : null,
+  const statsQuery = useCachedQuery(
+    authenticated && module === "home" ? operation("stats", {}) : null,
     LIVE_REFRESH_MS,
   );
-  const activityQuery = useCachedQuery<DashboardData["activity"]>(
-    authenticated && module === "home" ? "/api/activity" : null,
+  const activityQuery = useCachedQuery(
+    authenticated && module === "home" ? operation("activity", {}) : null,
     LIVE_REFRESH_MS,
   );
-  const contactCountQuery = useCachedQuery<{ total: number }>(
-    authenticated && module === "home" ? "/api/contacts?count=1" : null,
+  const contactCountQuery = useCachedQuery(
+    authenticated && module === "home" ? operation("contactCount", {}) : null,
     LIVE_REFRESH_MS,
   );
   const queryError =
@@ -182,17 +183,23 @@ export default function Studio({
     flowId !== "new" &&
     !draft &&
     resolvedFlowId !== flowId;
+  const mutateAutomations = automationsQuery.mutate;
   useEffect(() => {
     if (!loadingFlow || !flowId) return;
     let active = true;
     // History restoration can reuse a server-rendered list from before this draft
     // existed. Resolve the record through its authorized API before calling it missing.
-    api<{ automation: Automation }>(
-      `/api/automations?id=${encodeURIComponent(flowId)}&record=1`,
+    api(
+      operation("automationRecord", {
+        id: parameter(
+          `/api/automations?id=${encodeURIComponent(flowId)}&record=1`,
+          "id",
+        ),
+      }),
     )
       .then(({ automation }) => {
         if (active)
-          void automationsQuery.mutate(
+          void mutateAutomations(
             (current = []) => [
               automation,
               ...current.filter((item) => item.id !== automation.id),
@@ -209,7 +216,7 @@ export default function Studio({
     return () => {
       active = false;
     };
-  }, [flowId, loadingFlow, api, automationsQuery.mutate]);
+  }, [flowId, loadingFlow, api, mutateAutomations]);
   useEffect(() => {
     try {
       const stored = localStorage.getItem(
@@ -230,8 +237,8 @@ export default function Studio({
     // Writes already invalidate their dependents; this only resolves the shared
     // account and automation data required by the action's next screen.
     await Promise.all([
-      api<Automation[]>("/api/automations"),
-      api<Channel[]>("/api/channels"),
+      api(operation("listAutomations", {})),
+      api(operation("channels", {})),
     ]);
   }, [api]);
   useEffect(() => {
@@ -303,14 +310,11 @@ export default function Studio({
   }
   async function save(
     a: Partial<Automation>,
-    intent: string,
+    intent: DraftIntent,
     revisionId?: string,
     quiet = false,
   ) {
-    const result = await api<Automation>("/api/automations", {
-      method: "POST",
-      body: JSON.stringify({ ...a, intent, revisionId }),
-    });
+    const result = await api(automationCommand(a, intent, revisionId));
     await automationsQuery.mutate(
       (current = []) => [result, ...current.filter((x) => x.id !== result.id)],
       { revalidate: false },
@@ -613,17 +617,12 @@ export default function Studio({
               onToggleNavigation={() => setMobile(!mobile)}
               navigationOpen={mobile}
               onManage={async (id, action) => {
-                const result = await api<Automation>(
+                const result =
                   action === "delete"
-                    ? `/api/automations?id=${id}`
-                    : "/api/automations",
-                  {
-                    method: action === "delete" ? "DELETE" : "PATCH",
-                    ...(action === "duplicate"
-                      ? { body: JSON.stringify({ id, action }) }
-                      : {}),
-                  },
-                );
+                    ? await api(
+                        operation("deleteAutomation", { id, permanent: false }),
+                      )
+                    : await api(operation("duplicateAutomation", { id }));
                 dirty.current = false;
                 try {
                   sessionStorage.removeItem(
@@ -633,7 +632,7 @@ export default function Studio({
                 await refresh();
                 go(
                   action === "duplicate"
-                    ? `/automation/${result.id}`
+                    ? `/automation/${"id" in result ? result.id : ""}`
                     : "/automation",
                 );
                 notify(

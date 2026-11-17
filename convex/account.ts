@@ -26,7 +26,9 @@ async function ownedWorkspace(s: Store, userId: string, id: string) {
 
 export const catalog = query({
   args: {},
-  handler: async (ctx): Promise<any> => {
+  handler: async (
+    ctx,
+  ): Promise<import("../lib/account-types").AccountCatalog> => {
     const s = new Store(ctx),
       userId = await user(ctx);
     const memberships = await s.indexed("workspace_memberships", "by_user", {

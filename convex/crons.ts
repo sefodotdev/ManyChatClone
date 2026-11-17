@@ -13,4 +13,10 @@ crons.interval(
   internal.maintenance.expire,
   {},
 );
+crons.interval(
+  "reporting bootstrap",
+  { minutes: 1 },
+  internal.reporting.bootstrap,
+  {},
+);
 export default crons;

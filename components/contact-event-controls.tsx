@@ -1,28 +1,37 @@
 "use client";
+import { operation, parameter } from "@/lib/operation-client";
+import type { Input } from "@/lib/operations";
+import { editableSystemFields } from "@/lib/triggers";
+import type { Contact } from "@/lib/types";
 import { useState } from "react";
-import type { Automation, Contact } from "@/lib/types";
-import { editableSystemFields, type Sequence } from "@/lib/triggers";
 import { useApi, useCachedQuery } from "./data-cache";
-import Select, { SelectItem } from "./select";
 import Modal from "./modal";
+import Select, { SelectItem } from "./select";
 
 export function ContactEventControls({ contact }: { contact: Contact }) {
   const api = useApi();
-  const { data: sequences } = useCachedQuery<Sequence[]>("/api/sequences");
+  const { data: sequences } = useCachedQuery(operation("sequences", {}));
   const [editing, setEditing] = useState(false),
-    [kind, setKind] = useState("custom"),
+    [kind, setKind] = useState<"system" | "custom">("custom"),
     [field, setField] = useState(""),
     [value, setValue] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  async function change(body: Record<string, unknown>) {
+  async function change(
+    body:
+      | ({ action: "set_field" } & Omit<Input<"setContactField">, "id">)
+      | ({ action: "sequence" } & Omit<Input<"setContactSequence">, "id">),
+  ) {
     setBusy(true);
     setError("");
     try {
-      await api("/api/contacts", {
-        method: "POST",
-        body: JSON.stringify({ id: contact.id, ...body }),
-      });
+      const { action, ...input } = body;
+      if (action === "set_field" && "field" in input)
+        await api(operation("setContactField", { id: contact.id, ...input }));
+      else if ("sequenceId" in input)
+        await api(
+          operation("setContactSequence", { id: contact.id, ...input }),
+        );
       return true;
     } catch (error) {
       setError((error as Error).message);
@@ -86,7 +95,7 @@ export function ContactEventControls({ contact }: { contact: Contact }) {
             <Select
               value={kind}
               onValueChange={(next) => {
-                setKind(next);
+                setKind(next === "system" ? "system" : "custom");
                 setField("");
                 setValue("");
               }}
@@ -192,9 +201,10 @@ export function ContactEventControls({ contact }: { contact: Contact }) {
 
 export function SequenceManager({ onClose }: { onClose: () => void }) {
   const api = useApi();
-  const { data: sequences } = useCachedQuery<Sequence[]>("/api/sequences");
-  const { data: automations } =
-    useCachedQuery<Automation[]>("/api/automations");
+  const { data: sequences } = useCachedQuery(operation("sequences", {}));
+  const { data: automations } = useCachedQuery(
+    operation("listAutomations", {}),
+  );
   const choices = (automations || []).filter(
     (a) => a.status === "active" && !a.deletedAt,
   );
@@ -212,9 +222,11 @@ export function SequenceManager({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setError("");
     try {
-      await api(`/api/sequences?id=${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      });
+      await api(
+        operation("deleteSequence", {
+          id: parameter(`/api/sequences?id=${encodeURIComponent(id)}`, "id"),
+        }),
+      );
       if (form.id === id) setForm(empty());
     } catch (error) {
       setError((error as Error).message);
@@ -265,10 +277,7 @@ export function SequenceManager({ onClose }: { onClose: () => void }) {
           setBusy(true);
           setError("");
           try {
-            await api("/api/sequences", {
-              method: "POST",
-              body: JSON.stringify(form),
-            });
+            await api(operation("saveSequence", { sequence: form }));
             setForm(empty());
           } catch (error) {
             setError((error as Error).message);

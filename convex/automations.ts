@@ -1,3 +1,10 @@
+import { sameJson } from "../lib/json-equality";
+import {
+  currentDocument,
+  publishedAutomation as liveAutomation,
+} from "../lib/automation-document";
+export { publishedAutomation as liveAutomation } from "../lib/automation-document";
+import { cancelPending } from "./stop_controls";
 import { commentGraphIssue } from "../lib/comment-graph";
 import { automationSchema } from "../lib/automation";
 import { messageSendMode } from "../lib/message-content";
@@ -6,28 +13,13 @@ import { Store, fail, uuid } from "./store";
 import { entryTriggers, triggersOverlap, triggerIssue } from "../lib/triggers";
 import { internal } from "./_generated/api";
 import type { MutationCtx } from "./_generated/server";
-export function liveAutomation(a: Automation): Automation {
-  return {
-    ...(a.published || a),
-    id: a.id,
-    status: a.status,
-    triggerEnabled: a.triggerEnabled,
-    deletedAt: a.deletedAt,
-    publishedRevisionId: a.publishedRevisionId,
-  };
-}
 export async function cancelFlow(
   s: Store,
   ws: string,
   id: string,
   error: string,
 ) {
-  for (const row of await s.indexed("jobs", "by_flow", {
-    workspace: ws,
-    automationId: id,
-  }))
-    if (row.status === "pending")
-      await s.patch(row, { status: "cancelled", error });
+  await cancelPending(s, { workspace: ws, flowId: id, error });
 }
 export async function save(s: Store, ws: string, input: any) {
   input = await workspaceAutomationInput(s, ws, input);
@@ -42,10 +34,8 @@ export async function save(s: Store, ws: string, input: any) {
   // No awaits inside this transaction: validation and publication share one lock.
 
   try {
-    const all = (await s.all("automations", ws)).map(
-        (r) => r.data as Automation,
-      ),
-      old = all.find((x) => x.id === a.id);
+    const row = a.id ? await s.get("automations", a.id, ws) : null;
+    const old = row?.data as Automation | undefined;
     const reject = (error: string, status: number): never =>
       fail(error, status);
     if (a.id && !old) return reject("Automation not found.", 404);
@@ -68,6 +58,14 @@ export async function save(s: Store, ws: string, input: any) {
       ].includes(intent)
     )
       return reject("Unknown automation action.", 400);
+    // Stop and draft commands never scan retained automation definitions.
+    const all =
+      ["publish", "resume"].includes(intent) ||
+      (intent === "trigger" && a.triggerEnabled)
+        ? (await s.all("automations", ws)).map((r) => r.data as Automation)
+        : [];
+    if (old && ["save", "publish", "revision"].includes(intent))
+      assertDraftVersion(old, input.expectedVersion ?? input.draftVersion);
     if (old?.deletedAt && intent !== "restore")
       return reject("Restore this automation from Trash first.", 409);
     if (a.folderId && !(await s.get("folders", a.folderId, ws)))
@@ -87,6 +85,7 @@ export async function save(s: Store, ws: string, input: any) {
       status: old?.status || "draft",
       createdAt: old?.createdAt || now,
       updatedAt: now,
+      channelStopEpoch: old?.channelStopEpoch,
       published: old?.published,
       publishedRevisionId: old?.publishedRevisionId,
       publishedAt: old?.publishedAt,
@@ -134,6 +133,64 @@ export async function save(s: Store, ws: string, input: any) {
       };
       await workspaceAutomationInput(s, ws, result);
     }
+    // The compatibility adapter accepts a historical text-only edit. Once a
+    // document has nodes, changing those nodes is authoritative; legacy text
+    // edits are converted only when the supplied node document was unchanged.
+    if (
+      old &&
+      (a.dm !== old.dm || a.link !== old.link) &&
+      sameJson(a.messageNodes, old.messageNodes)
+    ) {
+      result.messageNodes = result.messageNodes?.map((node) =>
+        node.id === "private-reply" &&
+        node.blocks.length === 1 &&
+        node.blocks[0].type === "text"
+          ? {
+              ...node,
+              blocks: [
+                {
+                  ...node.blocks[0],
+                  text: `${a.dm}${a.link ? `\n\n${a.link}` : ""}`,
+                },
+              ],
+            }
+          : node,
+      );
+    }
+    if (
+      old &&
+      a.publicReply !== old.publicReply &&
+      sameJson(a.graph, old.graph) &&
+      result.graph
+    ) {
+      const edges = result.graph.edges.filter(
+        (edge) => result.publicReply || edge.target !== "public-response",
+      );
+      if (
+        result.publicReply &&
+        !edges.some((edge) => edge.target === "public-response")
+      )
+        edges.push({
+          id: "comment-trigger:public-response",
+          source: "comment-trigger",
+          target: "public-response",
+        });
+      result.graph = { ...result.graph, edges };
+    }
+    if (
+      old &&
+      input.commentTriggerConfigured === false &&
+      old.commentTriggerConfigured !== false &&
+      sameJson(input.entryTriggers, old.entryTriggers)
+    )
+      result.entryTriggers = [];
+    if (
+      old?.commentTriggerConfigured === false &&
+      input.commentTriggerConfigured === true &&
+      sameJson(input.entryTriggers, old.entryTriggers)
+    )
+      result.entryTriggers = undefined;
+    result = currentDocument(result);
     if (intent === "publish" || intent === "resume") {
       const live = intent === "resume" ? liveAutomation(result) : result;
       const entryIssue = triggerIssue(
@@ -200,11 +257,8 @@ export async function save(s: Store, ws: string, input: any) {
             if (id === live.id) return true;
             if (visited.has(id)) return false;
             visited.add(id);
-            return (
-              all.find((a) => a.id === id)?.published?.steps ||
-              all.find((a) => a.id === id)?.steps ||
-              []
-            ).some(
+            const target = all.find((a) => a.id === id);
+            return (target ? liveAutomation(target).steps || [] : []).some(
               (s) => s.type === "start_automation" && reaches(s.automationId),
             );
           };
@@ -278,6 +332,12 @@ export async function save(s: Store, ws: string, input: any) {
           `Pause “${conflict.name}” first. Its post selection overlaps this automation.`,
           409,
         );
+      const channelFence = await s.get(
+        "stop_fences",
+        JSON.stringify([ws, "channel", live.channelId]),
+        ws,
+      );
+      result.channelStopEpoch = channelFence?.cutoff || 0;
       if (intent === "publish" || !result.published) {
         const revisionId = uuid();
         const snapshot = {
@@ -328,6 +388,9 @@ export async function save(s: Store, ws: string, input: any) {
           409,
         );
     }
+    result.draftVersion =
+      (old?.draftVersion || 0) +
+      (!old || ["save", "publish", "revision"].includes(intent) ? 1 : 0);
     await s.put("automations", { id: result.id, workspace: ws, data: result });
     if (
       ["publish", "resume"].includes(intent) &&
@@ -388,4 +451,12 @@ export async function workspaceAutomationInput(
   if (input?.platform && input.platform !== actualPlatform)
     fail("This automation must use the workspace's channel.", 409);
   return { ...input, channelId, platform: actualPlatform };
+}
+
+export function assertDraftVersion(old: Automation, expected: unknown) {
+  if (!Number.isSafeInteger(expected) || expected !== (old.draftVersion || 0))
+    fail(
+      "This draft changed in another tab. Your local edits are preserved. Reload the saved draft and reconcile before saving or publishing.",
+      409,
+    );
 }

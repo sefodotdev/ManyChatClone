@@ -1,20 +1,21 @@
 "use client";
-import PageHeading from "./page-heading";
-import { useState } from "react";
+import { accountProfile } from "@/lib/account-profile";
+import type { AccountChannel } from "@/lib/account-types";
+import { LIVE_REFRESH_MS } from "@/lib/client-cache";
+import { operation } from "@/lib/operation-client";
+import type { Platform } from "@/lib/types";
+import { useUser } from "@clerk/nextjs";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useUser } from "@clerk/nextjs";
-import { accountProfile } from "@/lib/account-profile";
-import type { AccountCatalog, AccountChannel } from "@/lib/account-types";
-import type { Platform } from "@/lib/types";
-import { Icon } from "./icons";
-import ChannelAvatar from "./channel-avatar";
-import ProfileMenu from "./profile-menu";
+import { useState } from "react";
 import AppHeader from "./app-header";
-import { LIVE_REFRESH_MS } from "@/lib/client-cache";
+import ChannelAvatar from "./channel-avatar";
 import { useApi, useCachedQuery } from "./data-cache";
-import InstagramConnection from "./instagram-connection";
 import FacebookConnection from "./facebook-connection";
+import { Icon } from "./icons";
+import InstagramConnection from "./instagram-connection";
+import PageHeading from "./page-heading";
+import ProfileMenu from "./profile-menu";
 
 type AccountManagerProps = {
   creating: boolean;
@@ -61,8 +62,8 @@ function AccountCatalogManager({
   const [search, setSearch] = useState(""),
     [busy, setBusy] = useState(""),
     [error, setError] = useState("");
-  const catalogQuery = useCachedQuery<AccountCatalog>(
-    "/api/account/channels",
+  const catalogQuery = useCachedQuery(
+    operation("account", {}),
     LIVE_REFRESH_MS,
   );
   const catalog = catalogQuery.data ?? {
@@ -87,15 +88,9 @@ function AccountCatalogManager({
     setError("");
     try {
       if (!creating && item.connected && item.workspace)
-        await api("/api/workspaces", {
-          method: "POST",
-          body: JSON.stringify({ action: "switch", id: item.workspace.id }),
-        });
+        await api(operation("switchWorkspace", { id: item.workspace.id }));
       else if (item.assetId)
-        await api("/api/account/channels", {
-          method: "POST",
-          body: JSON.stringify({ assetId: item.assetId }),
-        });
+        await api(operation("connectAccount", { assetId: item.assetId }));
       else throw new Error("Authorize this account with Meta first.");
       window.location.assign("/");
     } catch (err) {
@@ -382,10 +377,7 @@ function AccountCatalogManager({
                   onClick={async () => {
                     setBusy(w.id);
                     try {
-                      await api("/api/workspaces", {
-                        method: "POST",
-                        body: JSON.stringify({ action: "switch", id: w.id }),
-                      });
+                      await api(operation("switchWorkspace", { id: w.id }));
                       window.location.assign("/");
                     } catch (err) {
                       setError((err as Error).message);

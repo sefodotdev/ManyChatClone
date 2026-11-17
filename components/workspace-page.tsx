@@ -40,7 +40,6 @@ export default async function Page() {
           stats: {
             sentDm: 0,
             sentReply: 0,
-            byAutomation: {},
           },
           automations: [],
           channels: shell?.channels || [],

@@ -1,3 +1,6 @@
+import { publishedAutomation } from "../lib/automation-document";
+import { stopEpoch, stoppedSince, stoppedBefore } from "./stop_controls";
+import { contactEvents } from "./contact_events";
 import type { MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { Store, now, uuid, type Row } from "./store";
@@ -15,14 +18,7 @@ import { messageNodes } from "../lib/message-content";
 import { enqueueNode } from "./conversation";
 
 export function currentFlow(row: Row): Automation {
-  return {
-    ...(row.data.published || row.data),
-    id: row.id,
-    status: row.data.status,
-    deletedAt: row.data.deletedAt,
-    triggerEnabled: row.data.triggerEnabled,
-    publishedRevisionId: row.data.publishedRevisionId,
-  };
+  return publishedAutomation(row.data);
 }
 export const live = (flow: Automation) =>
   flow.status === "active" && !flow.deletedAt && flow.triggerEnabled !== false;
@@ -42,6 +38,15 @@ export async function startWindowFlow(
     person.workspace === undefined ||
     chain.includes(flow.id) ||
     chain.length >= 20
+  )
+    return false;
+  if (
+    await stoppedBefore(s, {
+      workspace: person.workspace,
+      automationId: flow.id,
+      channelId: flow.channelId,
+      _creationTime: Infinity,
+    })
   )
     return false;
   const channel = await s.get("channels", flow.channelId, person.workspace);
@@ -132,7 +137,7 @@ export async function startWindowFlow(
         commentId: "",
         comment: text,
         username: person.name,
-        action: "dm",
+        action: "dm" as const,
         eventTime: lastInteraction,
         triggerType: type,
       },
@@ -192,9 +197,9 @@ export async function messagingContact(
         : old?.last_interaction || 0,
     updated: now(),
   };
-  if (old) await s.patch(old, value);
+  if (old) await contactEvents(s).change(old, value);
   else
-    await s.insert("contacts", {
+    await contactEvents(s).create({
       id,
       ...scoped,
       author_id: e.senderId,
@@ -239,20 +244,20 @@ export async function bindMessagingRecipient(
       workspace: person.workspace,
       contact_id: duplicate.id,
     }))
-      await ctx.db.patch(run._id, { contact_id: person.id });
+      await s.patch(run, { contact_id: person.id });
     for (const tag of await s.indexed("contact_tags", "by_contact", {
       workspace: person.workspace,
       contact_id: duplicate.id,
     })) {
       const id = JSON.stringify([person.workspace, person.id, tag.tag_id]);
       if (!(await s.get("contact_tags", id, person.workspace)))
-        await ctx.db.insert("contact_tags", {
+        await s.insert("contact_tags", {
           id,
           workspace: person.workspace,
           contact_id: person.id,
           tag_id: tag.tag_id,
         });
-      await ctx.db.delete(tag._id);
+      await s.remove(tag);
     }
     const existing = await s.indexed("sequence_memberships", "by_contact", {
       workspace: person.workspace,
@@ -264,14 +269,14 @@ export async function bindMessagingRecipient(
       { workspace: person.workspace, contact_id: duplicate.id },
     )) {
       if (existing.some((row) => row.sequence_id === membership.sequence_id))
-        await ctx.db.delete(membership._id);
-      else await ctx.db.patch(membership._id, { contact_id: person.id });
+        await s.remove(membership);
+      else await s.patch(membership, { contact_id: person.id });
     }
     for (const timer of await s.indexed("trigger_schedules", "by_contact", {
       workspace: person.workspace,
       contactId: duplicate.id,
     }))
-      await ctx.db.delete(timer._id);
+      await s.remove(timer);
     for (const session of await s.indexed("message_sessions", "by_recipient", {
       channelId,
       recipientId,
@@ -280,19 +285,19 @@ export async function bindMessagingRecipient(
         session.workspace === person.workspace &&
         session.data.contactId === duplicate.id
       )
-        await ctx.db.patch(session._id, {
+        await s.patch(session, {
           data: {
             ...session.data,
             contactId: person.id,
             variables: { ...session.data.variables, contact_id: person.id },
           },
         });
-    await ctx.db.delete(duplicate._id);
+    await s.remove(duplicate);
   }
   const { _id: ignoredId, _creationTime: ignoredCreation, ...fields } = merged;
   void ignoredId;
   void ignoredCreation;
-  await s.patch(person, fields);
+  await contactEvents(s).change(person, fields);
   for (const row of await s.all("automations", person.workspace)) {
     const flow = currentFlow(row);
     if (live(flow) && flow.channelId === channelId)
@@ -330,7 +335,7 @@ export async function routeMessaging(
           Object.keys(fields).length < 100
         ) {
           const custom_fields = { ...fields, [trigger.payloadField]: e.ref };
-          await s.patch(person, {
+          await contactEvents(s).change(person, {
             custom_fields,
             updated: now(),
           });
@@ -362,6 +367,14 @@ export async function scheduleContactDate(
 ) {
   const id = JSON.stringify([person.workspace, flow.id, t.id, person.id]);
   const old = await s.get("trigger_schedules", id, person.workspace);
+  const epoch = await stopEpoch(s, person.workspace, flow.id, flow.channelId);
+  const stopped =
+    old &&
+    (await stoppedSince(
+      s,
+      { ...old, channelId: flow.channelId },
+      old.stopEpoch,
+    ));
   let due: number | null = null;
   try {
     due = triggerDate(t, person.custom_fields || {});
@@ -371,6 +384,7 @@ export async function scheduleContactDate(
   const revisionId = flow.publishedRevisionId || `legacy:${flow.id}`;
   if (
     old?.due === due &&
+    !stopped &&
     old.revisionId === revisionId &&
     old.status !== "cancelled"
   )
@@ -387,6 +401,7 @@ export async function scheduleContactDate(
   const token = uuid();
   await s.put("trigger_schedules", {
     id,
+    stopEpoch: epoch,
     workspace: person.workspace,
     automationId: flow.id,
     revisionId,
@@ -408,10 +423,10 @@ export async function emitContactChange(
   table: string,
   before: Row | null,
   after: Row | null,
+  context: { chain: string[]; origin?: string },
 ) {
   const row = after || before;
-  if (s.suppressContactEvents || !row?.workspace || s.eventChain.length >= 20)
-    return;
+  if (!row?.workspace || context.chain.length >= 20) return;
   if (!["contacts", "contact_tags", "sequence_memberships"].includes(table))
     return;
   const flows = (await s.all("automations", row.workspace))
@@ -468,8 +483,16 @@ export async function emitContactChange(
     workspace: row.workspace,
     contactId: table === "contacts" ? row.id : row.contact_id,
     eventId: uuid(),
-    ...(s.eventOrigin ? { origin: s.eventOrigin } : {}),
-    chain: s.eventChain,
+    stopEpochs: Object.fromEntries(
+      await Promise.all(
+        flows.map(async (flow) => [
+          flow.id,
+          await stopEpoch(s, row.workspace, flow.id, flow.channelId),
+        ]),
+      ),
+    ),
+    ...(context.origin ? { origin: context.origin } : {}),
+    chain: context.chain,
     ...(table === "contacts"
       ? { created: !before, fields, customFields }
       : table === "contact_tags"

@@ -1,66 +1,62 @@
 "use client";
-import Select, { SelectItem } from "./select";
-import { formatDate, outcomeLabel } from "@/lib/format";
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useReducer,
-  useMemo,
-} from "react";
-import Link from "next/link";
-import type { Automation, Channel, Media, FlowMetrics } from "@/lib/types";
-import { automationSchema, renderMessage } from "@/lib/automation";
-import { useApi, useCachedQuery } from "./data-cache";
-import { Icon } from "./icons";
-import Modal from "./modal";
-import FlowCanvas from "./flow-canvas";
-import InlineNodeName from "./inline-node-name";
-import EditorOverflow from "./editor-overflow";
-import NodeInspector, { useMobileNodeEditor } from "./node-inspector";
+import { displayedAutomation } from "@/lib/automation-document";
+import { stepSummary } from "@/lib/automation-steps";
+import { commentGraphIssue, type CommentGraph } from "@/lib/comment-graph";
 import {
   draftContent,
   draftHistoryReducer,
   type DraftHistory,
 } from "@/lib/draft-history";
-import { commentGraphIssue, type CommentGraph } from "@/lib/comment-graph";
-import { commentFlow, evaluateCommentFlow } from "@/lib/flow";
-type Intent = "save" | "publish" | "pause" | "resume" | "trigger" | "revision";
-type KeywordDraft = { value: string; editing: number | null; error: string };
-const emptyKeywordDraft: KeywordDraft = { value: "", editing: null, error: "" };
-type Revision = { id: string; created: string; data: Automation };
-import { commentDraft } from "@/lib/templates";
-import { publicationIssues } from "@/lib/publication";
-import { bindWorkspaceChannel } from "@/lib/workspace-channel";
-import ChannelAvatar from "./channel-avatar";
-import MessageComposer from "./message-composer";
-import VariableTextarea from "./variable-textarea";
-import { messageNodes, nodeSummary, nodeButtons } from "@/lib/message-content";
+import { commentFlow } from "@/lib/flow";
+import { formatDate, outcomeLabel } from "@/lib/format";
+import { messageNodes, nodeButtons, nodeSummary } from "@/lib/message-content";
 import {
   addMessage,
-  removeMessage,
-  duplicateMessage,
   addStep,
+  duplicateMessage,
+  removeMessage,
 } from "@/lib/message-editing";
-import ConversationPreview from "./conversation-preview";
-import StepSettings from "./step-settings";
-import TriggerPicker from "./trigger-picker";
-import TriggerOverview from "./trigger-overview";
-import TriggerSettings from "./trigger-settings";
+import { operation, parameter } from "@/lib/operation-client";
+import { commentDraft } from "@/lib/templates";
 import { triggerChoice, triggerName } from "@/lib/trigger-catalog";
 import {
-  entryTriggers,
   commentEntry,
-  hasWindowEntry,
+  entryTriggers,
   hasCommentEntry,
+  hasWindowEntry,
   newEntryTrigger,
   triggerSummary,
   type EntryTrigger,
   type TriggerType,
 } from "@/lib/triggers";
-import { stepSummary } from "@/lib/automation-steps";
+import type { Automation, Channel } from "@/lib/types";
+import Link from "next/link";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import ChannelAvatar from "./channel-avatar";
+import { useApi, useCachedQuery } from "./data-cache";
+import { useEditorMedia } from "./editor-media";
+import EditorOverflow from "./editor-overflow";
+import {
+  useDraftPersistence,
+  type Intent,
+  type KeywordDraft,
+} from "./editor-persistence";
+import EditorPreview from "./editor-preview";
+import EditorPublication from "./editor-publication";
+import FlowCanvas from "./flow-canvas";
+import { Icon } from "./icons";
+import InlineNodeName from "./inline-node-name";
+import MessageComposer from "./message-composer";
+import Modal from "./modal";
+import NodeInspector, { useMobileNodeEditor } from "./node-inspector";
+import Select, { SelectItem } from "./select";
+import StepSettings from "./step-settings";
+import TriggerOverview from "./trigger-overview";
+import TriggerPicker from "./trigger-picker";
+import TriggerSettings from "./trigger-settings";
+import VariableTextarea from "./variable-textarea";
+const emptyKeywordDraft: KeywordDraft = { value: "", editing: null, error: "" };
+type Revision = { id: string; created: string; data: Automation };
 export const newAutomation = commentDraft;
 export default function Editor({
   initial,
@@ -101,40 +97,41 @@ export default function Editor({
     null,
   );
   const workspaceChannel = channels.length === 1 ? channels[0] : undefined;
-  const initialDocument = bindWorkspaceChannel(
-    { ...newAutomation, ...initial },
+  const [published, setPublished] = useState(false);
+  const {
+    documentHistory,
+    dispatch,
+    form,
+    savedContent,
+    hasEdited,
+    setForm,
+    autosaving,
+    autosaveError,
+    keywordDrafts,
+    setKeywordDrafts,
+    setDirty,
+    saving,
+    setSaving,
+    recovery,
+    setRecovery,
+    error,
+    setError,
+    specific,
+    setSpecific,
+    autosaveValid,
+    dirty,
+    restoreRecovery,
+    save,
+  } = useDraftPersistence({
+    initial,
     workspaceChannel,
-  );
-  const [documentHistory, dispatch] = useReducer(
-    draftHistoryReducer,
-    initialHistory || {
-      present: initialDocument,
-      past: [],
-      future: [],
-    },
-  );
-  const form = useMemo(
-    () => bindWorkspaceChannel(documentHistory.present, workspaceChannel),
-    [documentHistory.present, workspaceChannel],
-  );
-  useEffect(() => {
-    onHistoryChange?.(documentHistory);
-  }, [documentHistory, onHistoryChange]);
-  const savedContent = useRef(JSON.stringify(draftContent(initialDocument)));
-  const latestForm = useRef(form),
-    hasEdited = useRef(false),
-    autoRequest = useRef<Promise<Automation> | null>(null),
-    failedAutosave = useRef(""),
-    savedId = useRef(initial.id);
-  const [autosaving, setAutosaving] = useState(false),
-    [autosaveError, setAutosaveError] = useState("");
-  useEffect(() => {
-    latestForm.current = form;
-  }, [form]);
-  const setForm = (
-    value:
-      Partial<Automation> | ((a: Partial<Automation>) => Partial<Automation>),
-  ) => dispatch({ type: "replace", value });
+    onSave,
+    onDirty,
+    draftStorageKey,
+    initialHistory,
+    onHistoryChange,
+    published,
+  });
   const [builderView, setBuilderView] = useState<"flow" | "basic">("flow"),
     [step, setStep] = useState(0),
     [triggerEditing, setTriggerEditing] = useState(false),
@@ -149,20 +146,7 @@ export default function Editor({
       "draft",
     ),
     [postSearch, setPostSearch] = useState(""),
-    [keywordDrafts, setKeywordDrafts] = useState<Record<string, KeywordDraft>>(
-      {},
-    ),
     [resultsOpen, setResultsOpen] = useState(false),
-    [documentDirty, setDirty] = useState(!initial.id),
-    [saving, setSaving] = useState(false),
-    [recovery, setRecovery] = useState<Partial<Automation> | null>(null),
-    [storageReady, setStorageReady] = useState(false),
-    [error, setError] = useState(""),
-    [morePosts, setMorePosts] = useState<Media[]>([]),
-    [moreAfter, setAfter] = useState<string | null | undefined>(undefined),
-    [loadingMorePosts, setLoadingPosts] = useState(false),
-    [morePostError, setPostError] = useState(""),
-    [specific, setSpecific] = useState(!!initialDocument.postId),
     [comment, setComment] = useState("Please send the LINK"),
     [testPost, setTestPost] = useState(initial.postId || ""),
     [nested, setNested] = useState(false),
@@ -170,31 +154,24 @@ export default function Editor({
     [previewVariant, setPreviewVariant] = useState(0),
     [result, setResult] = useState<string | null>(null),
     [history, setHistory] = useState<Revision[] | null>(null),
-    [published, setPublished] = useState(false),
     [revisionPreview, setRevisionPreview] = useState<Revision | null>(null);
-  const mediaQuery = useCachedQuery<{ data: Media[]; after: string | null }>(
-    form.channelId
-      ? `/api/channels?media=${encodeURIComponent(form.channelId)}`
-      : null,
+  const { posts, after, loadingPosts, postError, loadMore } = useEditorMedia(
+    form.channelId,
   );
-  const posts = [
-    ...(mediaQuery.data?.data ?? []),
-    ...morePosts.filter(
-      (post) => !mediaQuery.data?.data.some((item) => item.id === post.id),
-    ),
-  ];
-  const after =
-    moreAfter === undefined ? (mediaQuery.data?.after ?? null) : moreAfter;
-  const loadingPosts =
-    loadingMorePosts || (!mediaQuery.data && mediaQuery.isLoading);
-  const postError = morePostError || mediaQuery.error?.message;
-  const metricsQuery = useCachedQuery<{ metrics: FlowMetrics }>(
-    initial.id ? `/api/automations?id=${encodeURIComponent(initial.id)}` : null,
+  const metricsQuery = useCachedQuery(
+    initial.id
+      ? operation("automationDetail", {
+          id: parameter(
+            `/api/automations?id=${encodeURIComponent(initial.id)}`,
+            "id",
+          ),
+        })
+      : null,
   );
   const metrics = metricsQuery.data?.metrics;
   useEffect(() => {
     if (metricsQuery.error) setError(metricsQuery.error.message);
-  }, [metricsQuery.error]);
+  }, [metricsQuery.error, setError]);
   useEffect(() => {
     if (!previewOpen) return;
     const previous = document.activeElement as HTMLElement | null;
@@ -209,77 +186,24 @@ export default function Editor({
     };
   }, [previewOpen]);
   const inspectorVisible = inspectorOpen && (!mobile || inspectorRequested);
+  const displayed = displayedAutomation(form, published);
   const selectedTrigger =
-    entryTriggers(published ? form.published || form : form).find(
-      (t) => t.id === selectedTriggerId,
-    ) || entryTriggers(published ? form.published || form : form)[0];
+    entryTriggers(displayed).find((t) => t.id === selectedTriggerId) ||
+    entryTriggers(displayed)[0];
   const inspectorMessage =
-    step >= 2
-      ? messageNodes(published ? form.published || form : form)[step - 2]
-      : undefined;
-  const inspectorStep =
-    step >= 100
-      ? (published ? form.published || form : form).steps?.[step - 100]
-      : undefined;
-  const dirty =
-    documentDirty ||
-    Object.values(keywordDrafts).some(
-      (draft) => !!draft.value.trim() || draft.editing !== null,
-    );
-  const recoveryKeywords = useRef<Record<string, KeywordDraft>>({});
-  const previousStorageKey = useRef(draftStorageKey);
-  useEffect(() => {
-    try {
-      if (previousStorageKey.current !== draftStorageKey) {
-        sessionStorage.removeItem(previousStorageKey.current);
-        previousStorageKey.current = draftStorageKey;
-      }
-      const stored = sessionStorage.getItem(draftStorageKey);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed && typeof parsed === "object" && parsed.version === 1) {
-          setRecovery(parsed.draft);
-          recoveryKeywords.current = parsed.keywordDrafts || {};
-        }
-      }
-    } catch {
-      /* Local storage may be disabled; server drafts still work. */
-    }
-    setStorageReady(true);
-  }, [draftStorageKey]);
-  useEffect(() => {
-    if (!storageReady || recovery) return;
-    try {
-      if (!dirty) {
-        sessionStorage.removeItem(draftStorageKey);
-        return;
-      }
-      const { published, publishedRevisionId, publishedAt, status, ...draft } =
-        form;
-      void published;
-      void publishedRevisionId;
-      void publishedAt;
-      void status;
-      sessionStorage.setItem(
-        draftStorageKey,
-        JSON.stringify({ version: 1, draft, keywordDrafts }),
-      );
-    } catch {
-      /* Server save status remains independent of browser storage. */
-    }
-  }, [form, dirty, draftStorageKey, storageReady, recovery, keywordDrafts]);
-  const mediaGeneration = useRef(0),
-    platform = form.platform || "instagram",
+    step >= 2 ? messageNodes(displayed)[step - 2] : undefined;
+  const inspectorStep = step >= 100 ? displayed.steps?.[step - 100] : undefined;
+  const platform = form.platform || "instagram",
     channel = channels.find((c) => c.id === form.channelId),
     selectedPost = posts.find((p) => p.id === form.postId);
   const variants = form.replyVariants?.length
     ? form.replyVariants
     : [form.publicReply || ""];
   const controlsLocked = saving || published;
-  const previewDocument =
-    previewSource === "published"
-      ? { ...(form.published || form), triggerEnabled: form.triggerEnabled }
-      : form;
+  const previewDocument = displayedAutomation(
+    form,
+    previewSource === "published",
+  );
   const previewChannel = channels.find(
     (c) => c.id === previewDocument.channelId,
   );
@@ -289,36 +213,18 @@ export default function Editor({
   const setKeywordDraft = useCallback(
     (label: string, draft: KeywordDraft) =>
       setKeywordDrafts((previous) => ({ ...previous, [label]: draft })),
-    [],
+    [setKeywordDrafts],
   );
-  useEffect(() => {
-    onDirty(dirty);
-    const unload = (e: BeforeUnloadEvent) => {
-      if (dirty) e.preventDefault();
-    };
-    window.addEventListener("beforeunload", unload);
-    return () => {
-      onDirty(false);
-      window.removeEventListener("beforeunload", unload);
-    };
-  }, [dirty, onDirty]);
-  useEffect(() => {
-    mediaGeneration.current++;
-    setMorePosts([]);
-    setAfter(undefined);
-    setPostError("");
-    setLoadingPosts(false);
-    return () => {
-      mediaGeneration.current++;
-    };
-  }, [form.channelId]);
-  const update = useCallback((patch: Partial<Automation>) => {
-    hasEdited.current = true;
-    dispatch({ type: "edit", patch });
-    setDirty(true);
-    setResult(null);
-    setError("");
-  }, []);
+  const update = useCallback(
+    (patch: Partial<Automation>) => {
+      hasEdited.current = true;
+      dispatch({ type: "edit", patch });
+      setDirty(true);
+      setResult(null);
+      setError("");
+    },
+    [dispatch, hasEdited, setDirty, setError],
+  );
   function updateEntries(triggers: EntryTrigger[]) {
     const next = { ...form, entryTriggers: triggers };
     const privateMode = hasCommentEntry(next) || !hasWindowEntry(next);
@@ -373,7 +279,17 @@ export default function Editor({
       setResult(null);
       setError("");
     },
-    [documentHistory, saving, published],
+    [
+      documentHistory,
+      saving,
+      published,
+      dispatch,
+      hasEdited,
+      savedContent,
+      setDirty,
+      setError,
+      setSpecific,
+    ],
   );
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
@@ -411,160 +327,9 @@ export default function Editor({
     [update],
   );
 
-  async function save(intent: Intent, revisionId?: string) {
-    setSaving(true);
-    setError("");
-    try {
-      if (
-        ["save", "publish"].includes(intent) &&
-        Object.values(keywordDrafts).some(
-          (draft) => !!draft.value.trim() || draft.editing !== null,
-        )
-      )
-        throw new Error(
-          "Finish adding or editing keywords before saving. Use Add/Update or Cancel in the keyword editor.",
-        );
-      if (specific && !form.postId && ["save", "publish"].includes(intent))
-        throw new Error("Select a publication or enter its Meta post ID.");
-      if (intent === "publish") {
-        const issue = commentGraphIssue(form);
-        if (issue) throw new Error(issue);
-      }
-      const parsed = automationSchema.safeParse(form);
-      if (!parsed.success)
-        throw new Error(
-          parsed.error.issues
-            .map((i) => `${i.path.join(".")}: ${i.message}`)
-            .join("\n"),
-        );
-      await autoRequest.current;
-      const saved = await onSave(
-        { ...form, id: form.id || savedId.current },
-        intent,
-        revisionId,
-      );
-      savedId.current = saved.id;
-      failedAutosave.current = "";
-      setAutosaveError("");
-      try {
-        sessionStorage.removeItem(draftStorageKey);
-      } catch {}
-      setForm(saved);
-      savedContent.current = JSON.stringify(draftContent(saved));
-      setDirty(false);
-      setSpecific(!!saved.postId);
-      return true;
-    } catch (e) {
-      setError((e as Error).message);
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  }
-  async function loadMore() {
-    if (!after || !form.channelId) return;
-    const generation = mediaGeneration.current;
-    setLoadingPosts(true);
-    setPostError("");
-    try {
-      const r = await api<{ data: Media[]; after: string | null }>(
-        `/api/channels?media=${encodeURIComponent(form.channelId)}&after=${encodeURIComponent(after)}`,
-      );
-      if (generation === mediaGeneration.current) {
-        setMorePosts((p) => [
-          ...p,
-          ...r.data.filter((x) => !p.some((y) => y.id === x.id)),
-        ]);
-        setAfter(r.after);
-      }
-    } catch (e) {
-      if (generation === mediaGeneration.current)
-        setPostError((e as Error).message);
-    } finally {
-      if (generation === mediaGeneration.current) setLoadingPosts(false);
-    }
-  }
   function setVariants(items: string[]) {
     update({ replyVariants: items, publicReply: items[0] || "" });
   }
-  const unfinishedKeywords = Object.values(keywordDrafts).some(
-    (draft) => !!draft.value.trim() || draft.editing !== null,
-  );
-  const autosaveValid =
-    automationSchema.safeParse(form).success &&
-    !(specific && !form.postId) &&
-    !unfinishedKeywords;
-  useEffect(() => {
-    if (
-      !storageReady ||
-      recovery ||
-      saving ||
-      autosaving ||
-      published ||
-      !documentDirty ||
-      !hasEdited.current ||
-      !autosaveValid
-    )
-      return;
-    const fingerprint = JSON.stringify(draftContent(form));
-    if (fingerprint === failedAutosave.current) return;
-    const timer = setTimeout(() => {
-      const snapshot = form;
-      setAutosaving(true);
-      setAutosaveError("");
-      const request = onSave(
-        { ...snapshot, id: snapshot.id || savedId.current },
-        "save",
-        undefined,
-        true,
-      );
-      autoRequest.current = request;
-      void request
-        .then((saved) => {
-          savedId.current = saved.id;
-          savedContent.current = JSON.stringify(
-            draftContent({ ...saved, ...draftContent(snapshot) }),
-          );
-          const unchanged =
-            JSON.stringify(draftContent(latestForm.current)) === fingerprint;
-          // Retain editable whitespace as well as newer edits. A server-normalized
-          // response must not remove the space a person just typed between words.
-          setForm((current) => ({ ...saved, ...draftContent(current) }));
-          if (unchanged) {
-            setDirty(false);
-            try {
-              sessionStorage.removeItem(draftStorageKey);
-            } catch {}
-          } else {
-            // The next pass saves the edits made while this request was in flight.
-            setDirty(true);
-          }
-          failedAutosave.current = "";
-        })
-        .catch((error: unknown) => {
-          failedAutosave.current = fingerprint;
-          setAutosaveError(
-            (error as Error).message || "Changes could not be saved.",
-          );
-        })
-        .finally(() => {
-          autoRequest.current = null;
-          setAutosaving(false);
-        });
-    }, 700);
-    return () => clearTimeout(timer);
-  }, [
-    form,
-    documentDirty,
-    autosaveValid,
-    storageReady,
-    recovery,
-    saving,
-    autosaving,
-    published,
-    draftStorageKey,
-    onSave,
-  ]);
 
   async function manage(action: "duplicate" | "delete") {
     if (!form.id) return;
@@ -793,8 +558,10 @@ export default function Editor({
                   icon: "clock",
                   disabled: !form.id || writeBusy,
                   onSelect: () => {
-                    api<{ revisions: Revision[] }>(
-                      `/api/automations?id=${form.id}`,
+                    api(
+                      operation("automationDetail", {
+                        id: parameter(`/api/automations?id=${form.id}`, "id"),
+                      }),
                     )
                       .then((result) => setHistory(result.revisions))
                       .catch((e) => setError(e.message));
@@ -914,8 +681,8 @@ export default function Editor({
               <Icon name="automation" />
               <strong>When...</strong>
               <span>
-                {entryTriggers(published ? form.published || form : form).length
-                  ? `${entryTriggers(published ? form.published || form : form).length} configured trigger(s)`
+                {entryTriggers(displayed).length
+                  ? `${entryTriggers(displayed).length} configured trigger(s)`
                   : "Add a trigger"}
               </span>
             </button>
@@ -934,17 +701,12 @@ export default function Editor({
                 </strong>
                 <span>
                   {index === 1
-                    ? (published ? form.published || form : form).publicReply ||
-                      "No public response configured"
-                    : nodeSummary(
-                        messageNodes(
-                          published ? form.published || form : form,
-                        )[0],
-                      )}
+                    ? displayed.publicReply || "No public response configured"
+                    : nodeSummary(messageNodes(displayed)[0])}
                 </span>
               </button>
             ))}
-            {messageNodes(published ? form.published || form : form)
+            {messageNodes(displayed)
               .filter((n) => n.id !== "private-reply")
               .map((n, i) => (
                 <button
@@ -957,33 +719,31 @@ export default function Editor({
                   <span>{nodeSummary(n)}</span>
                 </button>
               ))}
-            {(published ? form.published || form : form).steps?.map(
-              (node, i) => (
-                <button
-                  key={node.id}
-                  className={`basic-step ${step === 100 + i ? "selected" : ""}`}
-                  onClick={() => selectNode(100 + i)}
-                >
-                  <Icon name="flow" />
-                  <strong>{node.name}</strong>
-                  <span>{stepSummary(node)}</span>
-                </button>
-              ),
-            )}
+            {displayed.steps?.map((node, i) => (
+              <button
+                key={node.id}
+                className={`basic-step ${step === 100 + i ? "selected" : ""}`}
+                onClick={() => selectNode(100 + i)}
+              >
+                <Icon name="flow" />
+                <strong>{node.name}</strong>
+                <span>{stepSummary(node)}</span>
+              </button>
+            ))}
             <p className="field-hint">
               Public and private responses start independently from a matching
               comment. Layout and connections are shared with Flow builder.
             </p>
-            {commentGraphIssue(published ? form.published || form : form) && (
+            {commentGraphIssue(displayed) && (
               <p className="error-inline">
-                {commentGraphIssue(published ? form.published || form : form)}{" "}
-                Open Flow builder to repair connections.
+                {commentGraphIssue(displayed)} Open Flow builder to repair
+                connections.
               </p>
             )}
           </section>
         ) : (
           <FlowCanvas
-            a={published ? form.published || form : form}
+            a={displayed}
             channels={channels}
             readOnly={published || saving}
             onSelect={selectNode}
@@ -1169,7 +929,7 @@ export default function Editor({
             {step === 0 && !triggerEditing ? (
               <div className="builder-form trigger-inspector-body">
                 <TriggerOverview
-                  a={published ? form.published || form : form}
+                  a={displayed}
                   disabled={controlsLocked}
                   onAdd={() => setTriggerPickerOpen(true)}
                   onToggle={(id) =>
@@ -1203,7 +963,7 @@ export default function Editor({
                   Live content is read-only. Return to the draft to make
                   changes.
                 </p>
-                <Definition a={form.published || form} />
+                <Definition a={displayedAutomation(form, true)} />
                 <p className="field-hint">
                   Revision: {form.publishedRevisionId}
                 </p>
@@ -1747,249 +1507,30 @@ export default function Editor({
           />
         )}
         {previewOpen && (
-          <aside
-            id="automation-preview"
-            className="automation-preview-panel"
-            aria-label="Automation preview"
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setPreviewOpen(false);
-            }}
-          >
-            <div className="automation-preview-toolbar">
-              <div
-                className="preview-tabs"
-                role="tablist"
-                aria-label="Automation preview mode"
-              >
-                {(["preview", "test"] as const).map((tab) => (
-                  <button
-                    type="button"
-                    role="tab"
-                    key={tab}
-                    id={`preview-tab-${tab}`}
-                    aria-selected={previewTab === tab}
-                    aria-controls={`preview-pane-${tab}`}
-                    tabIndex={previewTab === tab ? 0 : -1}
-                    onClick={() => setPreviewTab(tab)}
-                    onKeyDown={(event) => {
-                      if (
-                        ["ArrowLeft", "ArrowRight", "Home", "End"].includes(
-                          event.key,
-                        )
-                      ) {
-                        event.preventDefault();
-                        const next =
-                          event.key === "Home"
-                            ? "preview"
-                            : event.key === "End"
-                              ? "test"
-                              : tab === "preview"
-                                ? "test"
-                                : "preview";
-                        setPreviewTab(next);
-                        document.getElementById(`preview-tab-${next}`)?.focus();
-                      }
-                    }}
-                  >
-                    {tab === "preview" ? "Preview" : "Test"}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="Close preview"
-                onClick={() => setPreviewOpen(false)}
-              >
-                <Icon name="close" size={18} />
-              </button>
-            </div>
-            <div className="preview-source-control">
-              <label className="field-label" htmlFor="preview-source">
-                Content to preview
-              </label>
-              <Select
-                id="preview-source"
-                value={previewSource}
-                onValueChange={(value) => {
-                  setPreviewSource(value as "draft" | "published");
-                  setResult(null);
-                }}
-              >
-                <SelectItem value="draft">Working draft</SelectItem>
-                <SelectItem value="published" disabled={!form.published}>
-                  Published revision
-                </SelectItem>
-              </Select>
-            </div>
-            <div
-              className="automation-preview-content"
-              id="preview-pane-preview"
-              role="tabpanel"
-              aria-labelledby="preview-tab-preview"
-              hidden={previewTab !== "preview"}
-            >
-              <ConversationPreview
-                key={JSON.stringify([
-                  previewSource,
-                  previewDocument.messageNodes,
-                  previewDocument.dm,
-                  previewDocument.link,
-                  previewDocument.graph?.edges,
-                  previewDocument.firstNameFallback,
-                  testName,
-                  comment,
-                ])}
-                a={previewDocument}
-                timezone={timezone}
-                firstName={testName}
-                comment={comment}
-                channel={previewChannel}
-              />
-              {previewDocument.publicReply && (
-                <details className="public-preview">
-                  <summary>Public reply</summary>
-                  <small>
-                    Public reply · variant{" "}
-                    {Math.min(previewVariant, previewVariants.length - 1) + 1}{" "}
-                    of {previewVariants.length}
-                  </small>
-                  <Select
-                    aria-label="Preview public reply variant"
-                    value={Math.min(previewVariant, previewVariants.length - 1)}
-                    onValueChange={(value) => setPreviewVariant(Number(value))}
-                  >
-                    {previewVariants.map((_, i) => (
-                      <SelectItem key={i} value={i}>
-                        Variant {i + 1}
-                      </SelectItem>
-                    ))}
-                  </Select>
-                  <p>
-                    {renderMessage(
-                      previewVariants[
-                        Math.min(previewVariant, previewVariants.length - 1)
-                      ],
-                      testName,
-                      previewDocument.firstNameFallback,
-                    )}
-                  </p>
-                </details>
-              )}
-            </div>
-            <div
-              className="automation-test-content"
-              id="preview-pane-test"
-              role="tabpanel"
-              aria-labelledby="preview-tab-test"
-              hidden={previewTab !== "test"}
-            >
-              <div className="test-panel">
-                <h3>
-                  Test{" "}
-                  {previewSource === "draft"
-                    ? "the draft"
-                    : "the published revision"}
-                </h3>
-                <label className="field-label" htmlFor="test-comment">
-                  Comment text
-                </label>
-                <textarea
-                  id="test-comment"
-                  rows={2}
-                  maxLength={1000}
-                  value={comment}
-                  onChange={(e) => {
-                    setComment(e.target.value);
-                    setResult(null);
-                  }}
-                />
-                <label className="field-label" htmlFor="test-post">
-                  Comment’s post ID
-                </label>
-                <input
-                  id="test-post"
-                  value={testPost}
-                  onChange={(e) => {
-                    setTestPost(e.target.value);
-                    setResult(null);
-                  }}
-                />
-                <label className="check-field">
-                  <input
-                    type="checkbox"
-                    checked={nested}
-                    onChange={(e) => {
-                      setNested(e.target.checked);
-                      setResult(null);
-                    }}
-                  />
-                  Reply to another comment
-                </label>
-                <label className="field-label" htmlFor="test-name">
-                  Simulated verified first name (optional)
-                </label>
-                <input
-                  id="test-name"
-                  maxLength={60}
-                  value={testName}
-                  onChange={(e) => {
-                    setTestName(e.target.value);
-                    setResult(null);
-                  }}
-                />
-                <button
-                  className="button secondary full"
-                  disabled={!comment.trim()}
-                  onClick={() => {
-                    const parsed = automationSchema.safeParse(previewDocument);
-                    if (!parsed.success) {
-                      setResult(
-                        parsed.error.issues.map((i) => i.message).join(" "),
-                      );
-                      return;
-                    }
-                    setResult(
-                      !previewChannel
-                        ? "No connected account selected."
-                        : previewChannel.enabled === false
-                          ? "This workspace's account is disabled."
-                          : evaluateCommentFlow(
-                              {
-                                ...parsed.data,
-                                status: "active",
-                              } as Automation,
-                              {
-                                id: "preview",
-                                accountId: previewChannel.accountId,
-                                platform:
-                                  previewDocument.platform || "instagram",
-                                postId: testPost,
-                                text: comment,
-                                username: "preview",
-                                authorId: "preview",
-                                timestamp: Date.now(),
-                                parentId: nested ? "parent" : undefined,
-                              },
-                            ).reason ||
-                            "Matched. This configuration would enqueue one private reply and the enabled public response.",
-                    );
-                  }}
-                >
-                  Run local test
-                </button>
-                {result && (
-                  <p className="info-note" role="status">
-                    {result}
-                  </p>
-                )}
-                <small>
-                  Tests evaluate the chosen content as live. They create no
-                  contacts, runs, jobs or metrics.
-                </small>
-              </div>
-            </div>
-          </aside>
+          <EditorPreview
+            setPreviewOpen={setPreviewOpen}
+            previewTab={previewTab}
+            setPreviewTab={setPreviewTab}
+            previewSource={previewSource}
+            setPreviewSource={setPreviewSource}
+            setResult={setResult}
+            form={form}
+            previewDocument={previewDocument}
+            testName={testName}
+            comment={comment}
+            timezone={timezone}
+            previewChannel={previewChannel}
+            previewVariant={previewVariant}
+            previewVariants={previewVariants}
+            setPreviewVariant={setPreviewVariant}
+            setComment={setComment}
+            testPost={testPost}
+            setTestPost={setTestPost}
+            nested={nested}
+            setNested={setNested}
+            setTestName={setTestName}
+            result={result}
+          />
         )}
       </div>
       {confirmation && (
@@ -2034,77 +1575,16 @@ export default function Editor({
         </Modal>
       )}
       {publishReview && (
-        <Modal
-          title="Review publication"
-          subtitle="Publishing creates one immutable live revision. Saving a draft does not publish it."
-          onClose={() => {
-            if (!saving) setPublishReview(false);
-          }}
-        >
-          <p>
-            <strong>{form.name}</strong> ·{" "}
-            {channel?.name || "Workspace account disconnected"} ·{" "}
-            {form.postId ? `Post ${form.postId}` : "All posts"}
-          </p>
-          <p>
-            {form.triggerEnabled === false
-              ? "The entry trigger is disabled. Publication will not enable it."
-              : "Matching new comments may create independent public/private deliveries when the worker runs."}
-          </p>
-          {publicationIssues(form, channels).length ? (
-            <>
-              <h3>Resolve before publishing</h3>
-              <ul className="affected-list">
-                {publicationIssues(form, channels).map((issue, index) => (
-                  <li key={index}>
-                    <button
-                      className="text-button"
-                      onClick={() => {
-                        setPublishReview(false);
-                        selectNode(issue.step);
-                      }}
-                    >
-                      {issue.message} · Open step
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <div className="info-note">
-              <Icon name="info" />
-              <p>
-                Local checks passed. The server rechecks account ownership,
-                enabled state, graph validity and overlapping live triggers
-                before publication. Provider permissions and recipient delivery
-                are separate evidence.
-              </p>
-            </div>
-          )}
-          {error && (
-            <p className="error-inline" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="modal-buttons">
-            <button
-              className="button secondary"
-              disabled={saving}
-              onClick={() => setPublishReview(false)}
-            >
-              Keep editing
-            </button>
-            <button
-              className="button primary"
-              disabled={saving || publicationIssues(form, channels).length > 0}
-              onClick={async () => {
-                if (await save("publish")) setPublishReview(false);
-              }}
-            >
-              {saving ? "Publishing…" : "Publish revision"}
-            </button>
-          </div>
-        </Modal>
+        <EditorPublication
+          saving={saving}
+          setPublishReview={setPublishReview}
+          form={form}
+          channel={channel}
+          channels={channels}
+          selectNode={selectNode}
+          error={error}
+          save={save}
+        />
       )}
       {metrics && resultsOpen && (
         <Modal
@@ -2159,11 +1639,7 @@ export default function Editor({
             <button
               className="button primary"
               onClick={() => {
-                hasEdited.current = true;
-                setForm((f) => ({ ...f, ...recovery }));
-                setKeywordDrafts(recoveryKeywords.current);
-                setDirty(true);
-                setRecovery(null);
+                restoreRecovery();
               }}
             >
               Recover draft

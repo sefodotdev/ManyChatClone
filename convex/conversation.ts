@@ -1,6 +1,9 @@
-import type { MutationCtx } from "./_generated/server";
-import { internal } from "./_generated/api";
-import { Store, now, type Row } from "./store";
+import { stoppedBefore, stopEpoch } from "./stop_controls";
+import {
+  hydrateAutomation,
+  publishedAutomation,
+} from "../lib/automation-document";
+import { type AutomationStep } from "../lib/automation-steps";
 import {
   branchTarget,
   collectionValue,
@@ -12,19 +15,18 @@ import {
   type ContentBlock,
   type MessageNode,
 } from "../lib/message-content";
-import {
-  chooseBranch,
-  conditionMatches,
-  type AutomationStep,
-} from "../lib/automation-steps";
-import type { Automation } from "../lib/types";
-import { scheduledDelay, validTimezone } from "../lib/step-scheduling";
 import { nameVariables, renderVariables } from "../lib/message-variables";
 import type { MessagingEvent } from "../lib/messaging-events";
+import { decideStep } from "../lib/step-decisions";
+import { scheduledDelay, validTimezone } from "../lib/step-scheduling";
+import { internal } from "./_generated/api";
+import type { MutationCtx } from "./_generated/server";
+import { contactEvents } from "./contact_events";
+import { Store, now, type Row } from "./store";
 import {
+  bindMessagingRecipient,
   messagingContact,
   routeMessaging,
-  bindMessagingRecipient,
 } from "./trigger_runtime";
 
 export async function enqueueNode(
@@ -49,7 +51,7 @@ export async function enqueueNode(
         subscription_status: contact.subscription,
       },
     };
-  s.eventChain = d.eventChain || [];
+  contactEvents(s).chain = d.eventChain || [];
   const count = (d.executedSteps || 0) + 1;
   if (count > 100) {
     await s.patch(session, {
@@ -124,6 +126,7 @@ export async function enqueueNode(
       workspace: session.workspace,
       data: {
         ...d.base,
+        payloadVersion: 1,
         action: "dm",
         sendMode,
         nodeId,
@@ -197,9 +200,10 @@ async function executeStep(
     ready: false,
     waiting: null,
   };
-  let handle = "next";
-  if (step.type === "condition")
-    handle = conditionMatches(step, d.variables) ? "yes" : "no";
+  let { handle } = decideStep(step, d.variables, {
+    random: Math.random(),
+    firstNameFallback: d.flow.firstNameFallback,
+  });
   if (step.type === "randomizer") {
     const contact = d.contactId
       ? await s.get("contacts", d.contactId, session.workspace)
@@ -209,12 +213,12 @@ async function executeStep(
       step.randomEveryTime === false
         ? contact?.randomizerChoices?.[key]
         : undefined;
-    handle =
-      previous && step.branches.some((b) => b.id === previous)
-        ? previous
-        : chooseBranch(step, Math.random());
+    handle = decideStep(step, d.variables, {
+      random: Math.random(),
+      previousChoice: previous,
+    }).handle;
     if (contact && step.randomEveryTime === false && handle !== previous)
-      await s.patch(contact, {
+      await contactEvents(s).change(contact, {
         randomizerChoices: { ...contact.randomizerChoices, [key]: handle },
       });
   }
@@ -222,17 +226,12 @@ async function executeStep(
     const contact = d.contactId
       ? await s.get("contacts", d.contactId, session.workspace)
       : null;
-    const variables = { ...d.variables };
+    const { values: variables } = decideStep(step, d.variables, {
+      random: 0,
+      firstNameFallback: d.flow.firstNameFallback,
+    });
     for (const action of step.actions) {
-      if (action.type === "set_field") {
-        variables[action.field] = renderVariables(
-          action.value,
-          variables,
-          d.flow.firstNameFallback,
-        );
-        if (action.field === "full_name")
-          Object.assign(variables, nameVariables(variables.full_name));
-      } else if (contact) {
+      if (action.type !== "set_field" && contact) {
         if (!(await s.get("tags", action.tagId, session.workspace))) {
           await s.patch(session, {
             data: { ...d, stepError: "The action's tag no longer exists." },
@@ -245,9 +244,11 @@ async function executeStep(
           action.tagId,
         ]);
         if (action.type === "remove_tag")
-          await s.remove(await s.get("contact_tags", id, session.workspace));
+          await contactEvents(s).removeTag(
+            await s.get("contact_tags", id, session.workspace),
+          );
         else
-          await s.put("contact_tags", {
+          await contactEvents(s).applyTag({
             id,
             workspace: session.workspace,
             contact_id: contact.id,
@@ -257,7 +258,7 @@ async function executeStep(
     }
     d = { ...d, variables };
     if (contact)
-      await s.patch(contact, {
+      await contactEvents(s).change(contact, {
         fields: variables,
         ...(variables.full_name ? { name: variables.full_name } : {}),
         updated: now(),
@@ -269,16 +270,7 @@ async function executeStep(
       step.automationId,
       session.workspace,
     );
-    const target: Automation | undefined = row
-      ? {
-          ...(row.data.published || row.data),
-          id: row.id,
-          status: row.data.status,
-          triggerEnabled: row.data.triggerEnabled,
-          deletedAt: row.data.deletedAt,
-          publishedRevisionId: row.data.publishedRevisionId,
-        }
-      : undefined;
+    const target = row ? publishedAutomation(row.data) : undefined;
     if (
       !target ||
       target.status !== "active" ||
@@ -373,6 +365,12 @@ async function executeStep(
       ...d,
       waiting: {
         type: "smart_delay",
+        stopEpoch: await stopEpoch(
+          s,
+          session.workspace,
+          d.flow.id,
+          session.channelId,
+        ),
         token,
         due,
         sendHours: step.sendHours || null,
@@ -409,7 +407,19 @@ export async function deliveredNode(
   job: Row,
   recipientId?: string,
 ) {
-  if (!job.data.sessionId) return;
+  if (
+    !job.data.sessionId ||
+    (await stoppedBefore(
+      s,
+      job as {
+        workspace: string;
+        automationId: string;
+        channelId: string;
+        _creationTime: number;
+      },
+    ))
+  )
+    return;
   let session = await s.get(
     "message_sessions",
     job.data.sessionId,
@@ -438,7 +448,7 @@ export async function deliveredNode(
   });
   // Interactive messages keep their buttons available. Their Next Step is a
   // fallback after a contact reply; collection continues after a validated answer.
-  const delivered = messageNodes(d.flow).find(
+  const delivered = messageNodes(hydrateAutomation(d.flow)).find(
     (node) => node.id === job.data.nodeId,
   );
   if (
@@ -450,7 +460,7 @@ export async function deliveredNode(
   )
     return;
   const target = branchTarget(
-    d.flow,
+    hydrateAutomation(d.flow),
     job.data.nodeId,
     job.data.nodeId === "private-reply" ? "response" : "next",
   );
@@ -468,7 +478,7 @@ export async function ingestInteraction(
   ctx: MutationCtx,
   e: MessagingEvent,
 ) {
-  s.eventChain = [];
+  contactEvents(s).chain = [];
   if (
     Date.now() - e.timestamp > 24 * 3600000 ||
     e.timestamp > Date.now() + 300000
@@ -479,7 +489,7 @@ export async function ingestInteraction(
   const eventKey = `message:${e.platform}:${e.accountId}:${e.id}`;
   if (await s.get("events", eventKey)) return;
   await s.insert("events", { id: eventKey, created: Date.now() });
-  s.eventOrigin = eventKey;
+  contactEvents(s).origin = eventKey;
   const prior = (
     await s.indexed("message_sessions", "by_recipient", {
       channelId: c.id,
@@ -500,11 +510,12 @@ export async function ingestInteraction(
     (prior.data.waiting ||
       !prior.data.ready ||
       branchTarget(
-        prior.data.flow,
+        hydrateAutomation(prior.data.flow),
         prior.data.currentNodeId,
         prior.data.currentNodeId === "private-reply" ? "response" : "next",
       ));
-  if (continuing) s.eventChain = prior.data.eventChain || [prior.data.flow.id];
+  if (continuing)
+    contactEvents(s).chain = prior.data.eventChain || [prior.data.flow.id];
   const person = await messagingContact(s, e, c);
   if (
     person &&
@@ -520,7 +531,7 @@ export async function ingestInteraction(
       messaging_id: e.senderId,
     });
     for (const person of people)
-      await s.patch(person, {
+      await contactEvents(s).change(person, {
         subscription: e.optinStatus,
         fields: {
           ...person.fields,
@@ -583,7 +594,9 @@ export async function ingestInteraction(
       : {}),
     ...(e.text ? { last_text_input: e.text } : {}),
   };
-  const node = messageNodes(d.flow).find((n) => n.id === d.currentNodeId);
+  const node = messageNodes(hydrateAutomation(d.flow)).find(
+    (n) => n.id === d.currentNodeId,
+  );
   if (!node) {
     if (
       d.flow.steps?.some((step: AutomationStep) => step.id === d.currentNodeId)
@@ -598,7 +611,7 @@ export async function ingestInteraction(
         updated: Date.now(),
       });
       if (contact)
-        await s.patch(contact, {
+        await contactEvents(s).change(contact, {
           fields: { ...contact.fields, ...variables },
           updated: now(),
         });
@@ -665,6 +678,7 @@ export async function ingestInteraction(
         workspace: c.workspace,
         data: {
           ...d.base,
+          payloadVersion: 1,
           action: "dm",
           sendMode: "within_window",
           nodeId: node.id,
@@ -710,7 +724,7 @@ export async function ingestInteraction(
     ...captured,
   };
   if (contact)
-    await s.patch(contact, {
+    await contactEvents(s).change(contact, {
       fields: variables,
       ...(captured.full_name || e.variables?.full_name
         ? { name: captured.full_name || e.variables?.full_name }

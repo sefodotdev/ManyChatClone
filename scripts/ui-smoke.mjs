@@ -9,6 +9,16 @@ import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import { verifyControlSteps } from "./control-steps-check.mjs";
 import { verifyReconnectBanner } from "./reconnect-banner-check.mjs";
+function draftRequest(request) {
+  const body = request.postDataJSON();
+  return new URL(request.url()).pathname === "/api/rpc/saveDraft"
+    ? {
+        ...body.document,
+        intent: "save",
+        expectedVersion: body.expectedVersion,
+      }
+    : body;
+}
 const portServer = createServer();
 await new Promise((resolve) => portServer.listen(0, "127.0.0.1", resolve));
 const port = portServer.address().port;
@@ -37,6 +47,7 @@ const child = spawn(process.execPath, ["scripts/run.mjs", "start"], {
 });
 let output = "",
   browser;
+const automationTrace = [];
 for (const stream of [child.stdout, child.stderr])
   stream.on("data", (data) => {
     output = (output + data).slice(-10000);
@@ -87,6 +98,33 @@ try {
   const page = await context.newPage(),
     pageErrors = [];
   page.on("pageerror", (e) => pageErrors.push(e.message));
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/rpc/saveDraft") {
+      const body = request.postDataJSON();
+      automationTrace.push({
+        phase: "request",
+        version: body.expectedVersion,
+        reply: body.document.publicReply,
+        edges: body.document.graph?.edges.map((edge) => edge.id),
+      });
+    }
+  });
+  page.on("response", async (response) => {
+    if (
+      new URL(response.url()).pathname === "/api/rpc/saveDraft" &&
+      response.ok()
+    ) {
+      try {
+        const body = await response.json();
+        automationTrace.push({
+          phase: "response",
+          version: body.draftVersion,
+          reply: body.publicReply,
+          edges: body.graph?.edges.map((edge) => edge.id),
+        });
+      } catch {}
+    }
+  });
   const nodeIds = {
     "Comment trigger": "comment-trigger",
     "Public response": "public-response",
@@ -223,8 +261,8 @@ try {
   const holdFirstDraft = async (route) => {
     if (
       route.request().method() === "POST" &&
-      !route.request().postDataJSON().id &&
-      route.request().postDataJSON().intent === "save" &&
+      !draftRequest(route.request()).id &&
+      draftRequest(route.request()).intent === "save" &&
       !heldFirstDraft
     ) {
       heldFirstDraft = true;
@@ -232,13 +270,13 @@ try {
     }
     await route.fallback();
   };
-  await page.route("**/api/automations", holdFirstDraft);
+  await page.route("**/api/rpc/saveDraft", holdFirstDraft);
   const firstDraftRequest = page.waitForRequest(
     (request) =>
       request.method() === "POST" &&
-      new URL(request.url()).pathname === "/api/automations" &&
-      !request.postDataJSON().id &&
-      request.postDataJSON().intent === "save",
+      new URL(request.url()).pathname === "/api/rpc/saveDraft" &&
+      !draftRequest(request).id &&
+      draftRequest(request).intent === "save",
   );
   await page
     .getByRole("button", { name: "New automation", exact: true })
@@ -347,7 +385,7 @@ try {
       ),
     )
     .toBe(0);
-  await page.unroute("**/api/automations", holdFirstDraft);
+  await page.unroute("**/api/rpc/saveDraft", holdFirstDraft);
 
   await page
     .getByRole("button", { name: "Add reply variant", exact: true })
@@ -1515,7 +1553,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const richSaveResponse = page.waitForResponse(
     (response) =>
-      new URL(response.url()).pathname === "/api/automations" &&
+      new URL(response.url()).pathname === "/api/rpc/saveDraft" &&
       response.request().method() === "POST",
   );
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
@@ -1671,7 +1709,7 @@ try {
   );
   const copySaveResponse = page.waitForResponse(
     (response) =>
-      new URL(response.url()).pathname === "/api/automations" &&
+      new URL(response.url()).pathname === "/api/rpc/saveDraft" &&
       response.request().method() === "POST",
   );
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
@@ -1726,7 +1764,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const nameSave = page.waitForResponse(
     (response) =>
-      new URL(response.url()).pathname === "/api/automations" &&
+      new URL(response.url()).pathname === "/api/rpc/saveDraft" &&
       response.request().method() === "POST",
   );
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
@@ -1751,18 +1789,18 @@ try {
   const delaySave = async (route) => {
     if (
       route.request().method() === "POST" &&
-      route.request().postDataJSON().dm === "Autosave first {{first_name}}"
+      draftRequest(route.request()).dm === "Autosave first {{first_name}}"
     ) {
       await heldAutosave;
     }
     await route.fallback();
   };
-  await page.route("**/api/automations", delaySave);
+  await page.route("**/api/rpc/saveDraft", delaySave);
   const firstAutoRequest = page.waitForRequest(
     (request) =>
       request.method() === "POST" &&
-      new URL(request.url()).pathname === "/api/automations" &&
-      request.postDataJSON().dm === "Autosave first {{first_name}}",
+      new URL(request.url()).pathname === "/api/rpc/saveDraft" &&
+      draftRequest(request).dm === "Autosave first {{first_name}}",
   );
   await page
     .getByLabel("Private reply text", { exact: true })
@@ -1790,7 +1828,7 @@ try {
   ).toHaveAttribute("data-value", "Autosave latest {{first_name}} next");
   await expect(page.locator(".save-state")).toHaveText("Saved");
 
-  await page.unroute("**/api/automations", delaySave);
+  await page.unroute("**/api/rpc/saveDraft", delaySave);
   // Failed saves retain editable local content and expose a manual retry.
   const failSave = async (route) => {
     if (route.request().method() === "POST")
@@ -1800,7 +1838,7 @@ try {
       });
     await route.fallback();
   };
-  await page.route("**/api/automations", failSave);
+  await page.route("**/api/rpc/saveDraft", failSave);
   await page
     .getByLabel("Private reply text", { exact: true })
     .fill("Retry retained draft {{first_name}}");
@@ -1808,7 +1846,7 @@ try {
   await expect(
     page.getByLabel("Private reply text", { exact: true }),
   ).toHaveAttribute("data-value", "Retry retained draft {{first_name}}");
-  await page.unroute("**/api/automations", failSave);
+  await page.unroute("**/api/rpc/saveDraft", failSave);
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page.locator(".save-state")).toHaveText("Saved");
   await page.reload();
@@ -3024,6 +3062,24 @@ try {
     "UI smoke passed: default node canvas, drag/layout persistence, add/remove response nodes, keyboard edge deletion, handle reconnection, publication validation, live/draft separation, preview isolation, recovery/history, contacts/settings, responsive fit and keyboard dialogs, catalog installation, full-history URL filtering and evidence-based review resolution.",
   );
 } catch (error) {
+  try {
+    const current = browser?.contexts()[0]?.pages()[0];
+    if (current)
+      console.error(
+        "UI smoke diagnostics:",
+        JSON.stringify({
+          url: current.url(),
+          warnings: await current.locator(".flow-warning").allTextContents(),
+          edges: await current
+            .locator(".react-flow__edge")
+            .evaluateAll((edges) =>
+              edges.map((edge) => edge.getAttribute("data-id")),
+            ),
+          saves: automationTrace.slice(-12),
+          errors: await current.locator(".error-inline").allTextContents(),
+        }),
+      );
+  } catch {}
   if (process.env.UI_ARTIFACT_DIR) {
     try {
       await browser

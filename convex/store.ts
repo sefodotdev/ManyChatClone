@@ -1,3 +1,4 @@
+import { reconcileRecord, reportTables } from "./reporting";
 import type {
   WithoutSystemFields,
   WithOptionalSystemFields,
@@ -5,7 +6,6 @@ import type {
 import { ConvexError } from "convex/values";
 import type { QueryCtx, MutationCtx } from "./_generated/server";
 import type { DataModel, Doc, TableNames } from "./_generated/dataModel";
-import { emitContactChange } from "./trigger_runtime";
 
 // Flexible JSON payloads preserve the application's stable public IDs and historical
 // revisions. Indexed ownership fields are validated separately by the schema.
@@ -17,16 +17,32 @@ export const clean = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 export const now = () => new Date().toISOString();
 export const uuid = () => crypto.randomUUID();
 
+// UTF-8 needs at most three bytes per UTF-16 code unit. This conservative
+// estimate bounds variable historical JSON payloads without another paginated
+// query (a transaction may already paginate a different collection).
+export const rowBytes = (row: unknown) => JSON.stringify(row).length * 3;
+export async function boundedRows<T>(
+  query: AsyncIterable<T>,
+  limit = 64,
+  budget = 1_000_000,
+): Promise<T[]> {
+  const rows: T[] = [];
+  let bytes = 0;
+  for await (const row of query) {
+    rows.push(row);
+    bytes += rowBytes(row);
+    if (rows.length >= limit || bytes >= budget) break;
+  }
+  return rows;
+}
+
 export class Store {
-  eventChain: string[] = [];
-  eventOrigin?: string;
-  suppressContactEvents = false;
   private reader: QueryCtx["db"];
   constructor(public ctx: QueryCtx | MutationCtx) {
     this.reader = ctx.db;
   }
   async indexed<
-    T extends TableNames,
+    T extends Exclude<TableNames, "report_state">,
     I extends keyof DataModel[T]["indexes"] & string,
   >(
     table: T,
@@ -57,7 +73,7 @@ export class Store {
       );
     return rows;
   }
-  async get<T extends TableNames>(
+  async get<T extends Exclude<TableNames, "report_state">>(
     table: T,
     id: string,
     workspace?: string,
@@ -80,6 +96,8 @@ export class Store {
   async all<
     T extends Exclude<
       TableNames,
+      | "report_state"
+      | "ingress_lanes"
       | "events"
       | "workspaces"
       | "account_pending"
@@ -109,7 +127,7 @@ export class Store {
   private writer() {
     return this.ctx.db as MutationCtx["db"];
   }
-  async put<T extends TableNames>(
+  async put<T extends Exclude<TableNames, "report_state">>(
     table: T,
     value: WithoutSystemFields<Doc<T>>,
   ) {
@@ -126,46 +144,38 @@ export class Store {
         clean(value) as WithOptionalSystemFields<Doc<T>>,
       );
     else await this.writer().insert(table, clean(value));
-    await emitContactChange(this, table, old, value);
+    await reconcileRecord(this.ctx as MutationCtx, table, value.id, value);
   }
-  async insert<T extends TableNames>(
+  async insert<T extends Exclude<TableNames, "report_state">>(
     table: T,
     value: WithoutSystemFields<Doc<T>>,
   ) {
     if (await this.get(table, value.id)) fail("Record already exists.", 409);
     await this.writer().insert(table, clean(value));
-    await emitContactChange(this, table, null, value);
+    await reconcileRecord(this.ctx as MutationCtx, table, value.id, value);
   }
   async patch(row: Row, value: Row) {
-    const before = await this.reader.get(row._id);
     await this.writer().patch(row._id, clean(value));
-    const table =
-      row.author_id !== undefined && row.account_id !== undefined
-        ? "contacts"
-        : row.tag_id !== undefined && row.contact_id !== undefined
-          ? "contact_tags"
-          : row.sequence_id !== undefined && row.contact_id !== undefined
-            ? "sequence_memberships"
-            : "";
-    if (before && table)
-      await emitContactChange(this, table, before, {
-        ...before,
-        ...clean(value),
-      });
+    await this.report(row);
   }
   async remove(row: Row | null) {
     if (row) {
       await this.writer().delete(row._id);
-      const table =
-        row.author_id !== undefined && row.account_id !== undefined
-          ? "contacts"
-          : row.tag_id !== undefined && row.contact_id !== undefined
-            ? "contact_tags"
-            : row.sequence_id !== undefined && row.contact_id !== undefined
-              ? "sequence_memberships"
-              : "";
-      if (table) await emitContactChange(this, table, row, null);
+      await this.report(row);
     }
+  }
+
+  private async report(row: Row) {
+    for (const table of reportTables)
+      if (this.reader.normalizeId(table, row._id)) {
+        await reconcileRecord(
+          this.ctx as MutationCtx,
+          table,
+          row.id,
+          await this.reader.get(row._id),
+        );
+        break;
+      }
   }
   async audit(workspace: string, action: string, resource: string) {
     await this.insert("audit", {
@@ -225,7 +235,28 @@ export async function activeWorkspace(
 export async function requireWorkspace(
   ctx: QueryCtx | MutationCtx,
   credential?: Credential,
+  expectedWorkspace?: string,
 ) {
+  if (expectedWorkspace) {
+    const identity = await ctx.auth.getUserIdentity();
+    const s = new Store(ctx);
+    if (identity) {
+      const member = await ctx.db
+        .query("workspace_memberships")
+        .withIndex("by_user_workspace", (q) =>
+          q.eq("user_id", identity.subject).eq("workspace", expectedWorkspace),
+        )
+        .unique();
+      if (!member) fail("Workspace access changed. Reload to continue.", 403);
+      const row = await s.get("workspaces", expectedWorkspace);
+      if (!row) fail("Workspace not found.", 404);
+      return publicWorkspace(row);
+    }
+    const legacy = await activeWorkspace(ctx, credential);
+    if (!legacy || legacy.id !== expectedWorkspace)
+      fail("Workspace access changed. Reload to continue.", 403);
+    return legacy;
+  }
   const w = await activeWorkspace(ctx, credential);
   if (!w) fail("Sign in to your workspace to continue.", 401);
   return w;

@@ -1,8 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
 import { useClerk } from "@clerk/nextjs";
-import { api } from "./shared";
+import { useEffect, useState } from "react";
 import { Icon } from "./icons";
+import { signOutWorkspace } from "./shared";
 type Props = {
   provider?: "clerk" | "legacy";
   slug?: string;
@@ -49,7 +49,7 @@ function ClerkLogout(props: Props) {
         if (busy || !props.beforeSignOut()) return;
         setBusy(true);
         try {
-          await api("/api/session", { method: "DELETE" });
+          await signOutWorkspace();
           clearDrafts(props.slug);
           let navigating = false;
           const finish = () => {
@@ -82,7 +82,7 @@ export default function AccountSignOut(props: Props) {
       onClick={async () => {
         if (!props.beforeSignOut()) return;
         try {
-          await api("/api/session", { method: "DELETE" });
+          await signOutWorkspace();
           clearDrafts(props.slug);
           location.reload();
         } catch (err) {

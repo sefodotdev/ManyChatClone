@@ -2,6 +2,9 @@ import type { Automation } from "./types";
 export function draftContent(a: Partial<Automation>): Partial<Automation> {
   const {
     id,
+    draftVersion,
+    channelStopEpoch,
+    documentVersion,
     status,
     published,
     publishedRevisionId,
@@ -13,6 +16,9 @@ export function draftContent(a: Partial<Automation>): Partial<Automation> {
     ...content
   } = a;
   void id;
+  void draftVersion;
+  void channelStopEpoch;
+  void documentVersion;
   void status;
   void published;
   void publishedRevisionId;

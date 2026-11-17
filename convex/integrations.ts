@@ -1,7 +1,6 @@
 "use node";
-import { nameVariables } from "../lib/message-variables";
 import { extractMessaging } from "../lib/messaging-events";
-import { action } from "./_generated/server";
+import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { randomBytes, createHmac } from "node:crypto";
@@ -34,18 +33,25 @@ import {
 const credential = v.optional(
   v.object({ gateway: v.string(), session: v.string() }),
 );
-export const execute = action({
-  args: { name: v.string(), body: v.any(), credential },
+export const execute = internalAction({
+  args: {
+    workspace: v.optional(v.string()),
+    name: v.string(),
+    body: v.any(),
+    credential,
+  },
   handler: async (ctx, a): Promise<any> => {
     const b = a.body;
     const read = (kind: string, id?: string): Promise<any> =>
       ctx.runQuery(internal.api.integrationRead, {
+        ...(a.workspace ? { workspace: a.workspace } : {}),
         kind,
         ...(id ? { id } : {}),
         ...(a.credential ? { credential: a.credential } : {}),
       });
     const update = (kind: string, body: any): Promise<any> =>
       ctx.runMutation(internal.api.integrationUpdate, {
+        ...(a.workspace ? { workspace: a.workspace } : {}),
         kind,
         body: clean(body),
         ...(a.credential ? { credential: a.credential } : {}),
@@ -244,62 +250,13 @@ export const execute = action({
       }
       // Bound each transaction while accepting the complete verified batch.
       // If a later chunk fails, Meta's replay is safe through event deduplication.
+      for (let offset = 0; offset < messages.length; offset += 50)
+        await ctx.runMutation(internal.ingress.receive, {
+          events: messages.slice(offset, offset + 50),
+        });
       for (let offset = 0; offset < events.length; offset += 50)
         await ctx.runMutation(internal.delivery.ingest, {
           events: events.slice(offset, offset + 50),
-        });
-      for (const event of messages) {
-        if (
-          !/^\d+$/u.test(event.senderId) ||
-          event.optinStatus ||
-          event.opensWindow === false ||
-          Date.now() - event.timestamp > 24 * 3600000 ||
-          event.timestamp > Date.now() + 300000
-        )
-          continue;
-        try {
-          const context = await ctx.runQuery(internal.delivery.profileContext, {
-            platform: event.platform,
-            accountId: event.accountId,
-            senderId: event.senderId,
-            eventId: event.id,
-          });
-          if (!context) continue;
-          const fields =
-            event.platform === "instagram"
-              ? "name,username"
-              : "first_name,last_name" +
-                (process.env.META_USER_LOCALE_ENABLED === "true"
-                  ? ",locale"
-                  : "");
-          const profile = await graph<Record<string, unknown>>(
-            `${event.senderId}?fields=${fields}`,
-            decrypt(context.token),
-          );
-          const field = (key: string, max = 100) =>
-            typeof profile[key] === "string"
-              ? (profile[key] as string).slice(0, max).trim()
-              : "";
-          const fullName =
-            field("name") ||
-            [field("first_name"), field("last_name")].filter(Boolean).join(" ");
-          event.variables = Object.fromEntries(
-            Object.entries({
-              ...nameVariables(fullName),
-              ...(field("first_name")
-                ? { first_name: field("first_name") }
-                : {}),
-              ...(field("last_name") ? { last_name: field("last_name") } : {}),
-              ...(field("locale", 30) ? { locale: field("locale", 30) } : {}),
-            }).filter(([, value]) => !!value),
-          );
-        } catch {
-          /* Missing profile permissions do not prevent a conversation. */
-        }
-      }
-      for (let offset = 0; offset < messages.length; offset += 50)
-        await ctx.runMutation(internal.delivery.interact, {
-          events: messages.slice(offset, offset + 50),
         });
       return { received: true };
     }
@@ -429,11 +386,45 @@ export const execute = action({
           `${c.accountId}/${c.platform === "instagram" ? "media?fields=id,caption,media_url,thumbnail_url,permalink,timestamp&limit=30" : "posts?fields=id,message,full_picture,permalink_url,created_time&limit=30"}${b.after ? `&after=${encodeURIComponent(b.after)}` : ""}`,
           token,
         );
+        if (!Array.isArray(result.data))
+          fail("Meta returned an invalid publications response.", 502);
+        const media = result.data.map((item: Record<string, unknown>) => {
+          if (!item || typeof item.id !== "string")
+            fail("Meta returned a publication without an ID.", 502);
+          const value: Record<string, string> & { id: string } = {
+            id: item.id,
+          };
+          for (const key of [
+            "caption",
+            "message",
+            "media_url",
+            "thumbnail_url",
+            "permalink",
+            "full_picture",
+            "permalink_url",
+            "timestamp",
+            "created_time",
+          ]) {
+            if (item[key] != null && typeof item[key] !== "string")
+              fail("Meta returned invalid publication metadata.", 502);
+            if (typeof item[key] === "string") value[key] = item[key];
+          }
+          return value;
+        });
+        const after = result.paging?.next
+          ? result.paging?.cursors?.after
+          : null;
+        if (result.paging?.next && typeof after !== "string")
+          fail("Meta did not return the next publications cursor.", 502);
+        const latest = await read("channel", String(b.id || ""));
+        if (latest.data.connectedAt !== c.connectedAt)
+          fail(
+            "Connection changed while loading publications. Reload and try again.",
+            409,
+          );
         return {
-          data: result.data,
-          after: result.paging?.next
-            ? result.paging.cursors?.after || null
-            : null,
+          data: media,
+          after,
         };
       }
       let reauthorizationRequired = false;

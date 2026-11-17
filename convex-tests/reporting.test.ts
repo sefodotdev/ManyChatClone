@@ -4,18 +4,18 @@ import type { Workspace } from "../lib/backend-contracts";
 import type { ContactsPage } from "../lib/backend-types";
 import { convexTest } from "convex-test";
 import schema from "../convex/schema";
-import { api } from "../convex/_generated/api";
+import { internal } from "../convex/_generated/api";
 import { Store } from "../convex/store";
 
-const rawGet = api.api.get as FunctionReference<
+const rawGet = internal.api.get as FunctionReference<
   "query",
-  "public",
+  "internal",
   { name: string; q?: Record<string, string> },
   any
 >;
-const createWorkspace = api.api.update as FunctionReference<
+const createWorkspace = internal.api.update as FunctionReference<
   "mutation",
-  "public",
+  "internal",
   {
     name: "workspaces";
     method: string;
@@ -23,13 +23,16 @@ const createWorkspace = api.api.update as FunctionReference<
   },
   Workspace
 >;
-const modules = {
-  "../convex/_generated/api.js": () => import("../convex/_generated/api"),
-  "../convex/api.ts": () => import("../convex/api"),
-};
-afterEach(() => vi.unstubAllEnvs());
+const modules = import.meta.glob("../convex/**/*.ts");
 
-it("shell and cursor history survive retained collections above the exact-report guard", async () => {
+afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+it("bounded backfill makes exact reports independent of retained histories above 10000 rows", async () => {
+  vi.useFakeTimers();
   vi.stubEnv("AUTH_PROVIDER", "clerk");
   const t = convexTest(schema, modules),
     alice = t.withIdentity({ subject: "report-owner" });
@@ -84,8 +87,8 @@ it("shell and cursor history survive retained collections above the exact-report
   });
   const read = (name: string, q: Record<string, string> = {}) =>
     alice.query(rawGet, { name, q });
-  await expect(read("contactCount")).rejects.toThrow("10,000");
-  await expect(read("stats")).rejects.toThrow("10,000");
+  await expect(read("contactCount")).rejects.toThrow("being reconciled");
+  await expect(read("stats")).rejects.toThrow("being reconciled");
   await expect(read("shell")).resolves.toMatchObject({
     settings: { name: "Reporting fixture" },
     channels: [],
@@ -116,10 +119,19 @@ it("shell and cursor history survive retained collections above the exact-report
   ]);
   expect(history.isDone).toBe(true);
   expect(history.queue).toEqual([]);
+  const batch = await t.mutation(internal.reporting.backfill, {
+    table: 0,
+    cursor: null,
+  });
+  expect(batch.count).toBe(64);
+  expect(batch.done).toBe(false);
+  expect(batch.cursor).toBeTruthy();
+  // Full 10001-row reconciliation runs against the actual indexed local
+  // backend in scripts/reporting-capacity.mjs; convex-test emulates indexes.
   const logs = await read("operations", { browse: "1", view: "logs" });
   expect(logs.logs[0].action).toBe("workspace.create");
   expect(JSON.stringify(logs)).not.toContain("other-tenant");
-}, 30000);
+}, 120000);
 
 it("empty filtered cursor pages expose continuation and tag queries stay workspace scoped", async () => {
   vi.stubEnv("AUTH_PROVIDER", "clerk");

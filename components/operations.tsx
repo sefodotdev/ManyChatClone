@@ -1,13 +1,6 @@
 "use client";
-import PageHeading from "./page-heading";
-import { useCursorNavigation } from "./cursor-navigation";
-import Select, { SelectItem } from "./select";
-import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
-import type { Activity, Channel } from "@/lib/types";
-import type { DeliveryDetail, OperationsPage } from "@/lib/backend-types";
-import { messageSendModeLabel } from "@/lib/message-content";
+import type { DeliveryDetail } from "@/lib/backend-types";
+import { LIVE_REFRESH_MS } from "@/lib/client-cache";
 import {
   dayBoundary,
   formatDate,
@@ -15,12 +8,19 @@ import {
   outcomeLabel,
   plural,
 } from "@/lib/format";
-import { PlatformIcon } from "./shared";
+import { messageSendModeLabel } from "@/lib/message-content";
+import { operation, parameter, queryInput } from "@/lib/operation-client";
+import type { Activity, Channel } from "@/lib/types";
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useCursorNavigation } from "./cursor-navigation";
 import { useApi, useCachedQuery } from "./data-cache";
 import { Icon } from "./icons";
 import Modal from "./modal";
-import { LIVE_REFRESH_MS } from "@/lib/client-cache";
-type OperationsData = OperationsPage;
+import PageHeading from "./page-heading";
+import Select, { SelectItem } from "./select";
+import { PlatformIcon } from "./shared";
 type Detail = DeliveryDetail;
 function deliveryLabel(row: Activity) {
   return row.action === "reply"
@@ -48,8 +48,8 @@ export default function Operations({
   query.set("view", logsOnly ? "logs" : "deliveries");
   const queryString = query.toString();
   const pages = useCursorNavigation();
-  const history = useCachedQuery<OperationsData>(
-    `/api/operations?${queryString}`,
+  const history = useCachedQuery(
+    operation("operations", queryInput(`/api/operations?${queryString}`)),
     LIVE_REFRESH_MS,
   );
   const [filterError, setError] = useState("");
@@ -58,7 +58,7 @@ export default function Operations({
   const [detailError, setDetailError] = useState(""),
     [detail, setDetail] = useState<Detail | null>(null),
     [note, setNote] = useState(""),
-    [outcome, setOutcome] = useState("cancelled"),
+    [outcome, setOutcome] = useState<"sent" | "cancelled">("cancelled"),
     [busy, setBusy] = useState(false),
     [selected, setSelected] = useState<string[]>([]),
     [cancel, setCancel] = useState<string[] | null>(null);
@@ -84,8 +84,13 @@ export default function Operations({
     setNote("");
     setOutcome("cancelled");
     try {
-      const d = await api<Detail>(
-        `/api/operations?id=${encodeURIComponent(row.id)}`,
+      const d = await api(
+        operation("deliveryDetail", {
+          id: parameter(
+            `/api/operations?id=${encodeURIComponent(row.id)}`,
+            "id",
+          ),
+        }),
       );
       if (request === detailRequest.current) setDetail(d);
     } catch (e) {
@@ -546,14 +551,13 @@ export default function Operations({
                 setBusy(true);
                 setDetailError("");
                 try {
-                  await api("/api/operations", {
-                    method: "POST",
-                    body: JSON.stringify({
+                  await api(
+                    operation("resolveDelivery", {
                       id: detail.delivery.id,
                       note,
                       outcome,
                     }),
-                  });
+                  );
                   await inspect(detail.delivery);
                 } catch (e) {
                   setDetailError((e as Error).message);
@@ -575,7 +579,9 @@ export default function Operations({
               <Select
                 id="review-outcome"
                 value={outcome}
-                onValueChange={(value) => setOutcome(value)}
+                onValueChange={(value) =>
+                  setOutcome(value === "sent" ? "sent" : "cancelled")
+                }
               >
                 <SelectItem value="cancelled">
                   Close without counting a send
@@ -636,10 +642,7 @@ export default function Operations({
                 setBusy(true);
                 setDetailError("");
                 try {
-                  await api("/api/operations", {
-                    method: "POST",
-                    body: JSON.stringify({ action: "cancel", ids: cancel }),
-                  });
+                  await api(operation("cancelDelivery", { ids: cancel }));
                   setCancel(null);
                   setDetail(null);
                   setSelected([]);

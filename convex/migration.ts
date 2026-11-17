@@ -23,6 +23,8 @@ export const tables = [
   "audit",
   "jobs",
   "events",
+  "inbox",
+  "stop_fences",
   "delivery_attempts",
   "delivery_reviews",
   "template_installations",
@@ -38,7 +40,10 @@ export const record = internalQuery({
   handler: async (ctx, a) => {
     if (!tables.includes(a.table as (typeof tables)[number]))
       fail("Invalid migration table.");
-    return new Store(ctx).get(a.table as TableNames, a.id);
+    return new Store(ctx).get(
+      a.table as Exclude<TableNames, "report_state">,
+      a.id,
+    );
   },
 });
 export const page = internalQuery({
@@ -47,8 +52,13 @@ export const page = internalQuery({
     if (!tables.includes(a.table as (typeof tables)[number]))
       fail("Invalid migration table.");
     return ctx.db
-      .query(a.table as TableNames)
-      .paginate({ cursor: a.cursor || null, numItems: 100 });
+      .query(a.table as Exclude<TableNames, "report_state">)
+      .paginate({
+        cursor: a.cursor || null,
+        numItems: 100,
+        maximumBytesRead: 1_000_000,
+        maximumRowsRead: 100,
+      });
   },
 });
 export const importBatch = internalMutation({
@@ -74,7 +84,6 @@ export const importBatch = internalMutation({
       fail("Invalid migration batch.");
     const s = new Store(ctx),
       old = await s.get("migration_batches", a.batch);
-    s.suppressContactEvents = true;
     if (old) {
       if (old.digest !== a.digest) fail("Migration batch digest changed.", 409);
       return { imported: old.count, resumed: true };
@@ -99,7 +108,7 @@ export const importBatch = internalMutation({
       // Invalidate one-time OAuth material instead of resurrecting an old grant.
       if (a.table === "pending" || a.table === "account_pending")
         row.expires = Math.min(row.expires, Date.now() - 1);
-      await s.insert(a.table as TableNames, row);
+      await s.insert(a.table as Exclude<TableNames, "report_state">, row);
     }
     await s.insert("migration_batches", {
       id: a.batch,

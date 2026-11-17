@@ -1,24 +1,26 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Automation, Channel } from "@/lib/types";
+import { automationTarget } from "@/lib/automation-document";
 import {
   branchTarget,
   collectionValue,
   messageNodes,
+  messageSendMode,
   nodeButtons,
   type MessageButton,
   type MessageNode,
-  messageSendMode,
 } from "@/lib/message-content";
-import { chooseBranch, conditionMatches } from "@/lib/automation-steps";
-import { scheduledDelay } from "@/lib/step-scheduling";
-import { useCachedQuery } from "./data-cache";
 import {
   nameVariables,
   renderVariables,
   type VariableValues,
 } from "@/lib/message-variables";
+import { operation } from "@/lib/operation-client";
+import { decideStep } from "@/lib/step-decisions";
+import { scheduledDelay } from "@/lib/step-scheduling";
+import type { Automation, Channel } from "@/lib/types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ChannelAvatar from "./channel-avatar";
+import { useCachedQuery } from "./data-cache";
 import { Icon } from "./icons";
 
 type Turn = {
@@ -99,9 +101,9 @@ export default function ConversationPreview({
   channel?: Channel;
   timezone?: string;
 }) {
-  const { data: automations } = useCachedQuery<Automation[]>(
+  const { data: automations } = useCachedQuery(
     a.steps?.some((s) => s.type === "start_automation")
-      ? "/api/automations"
+      ? operation("listAutomations", {})
       : null,
   );
   const initialValues: VariableValues = {
@@ -267,45 +269,26 @@ export default function ConversationPreview({
       };
     const due = controlDeadline.current.due;
     const execute = () => {
-      let values = { ...current.values },
-        handle = "next";
-      if (control.type === "condition")
-        handle = conditionMatches(control, values) ? "yes" : "no";
-      if (control.type === "randomizer") {
-        const key = `${currentFlow.id || "draft"}:${control.id}`;
-        const previous =
-          control.randomEveryTime === false
-            ? randomizerChoices.current[key]
-            : undefined;
-        handle =
-          previous && control.branches.some((b) => b.id === previous)
-            ? previous
-            : chooseBranch(control, Math.random());
-        if (control.randomEveryTime === false)
-          randomizerChoices.current[key] = handle;
-      }
-      if (control.type === "actions")
-        for (const action of control.actions)
-          if (action.type === "set_field") {
-            values[action.field] = renderVariables(
-              action.value,
-              values,
-              currentFlow.firstNameFallback,
-            );
-            if (action.field === "full_name")
-              values = { ...values, ...nameVariables(values.full_name) };
-          }
+      const key = `${currentFlow.id || "draft"}:${control.id}`;
+      const previousChoice =
+        control.type === "randomizer" && control.randomEveryTime === false
+          ? randomizerChoices.current[key]
+          : undefined;
+      const { values, handle } = decideStep(control, current.values, {
+        random: Math.random(),
+        previousChoice,
+        firstNameFallback: currentFlow.firstNameFallback,
+      });
+      if (control.type === "randomizer" && control.randomEveryTime === false)
+        randomizerChoices.current[key] = handle;
       if (control.type === "start_automation") {
-        const target = automations?.find(
-          (flow) =>
-            flow.id === control.automationId &&
-            !flow.deletedAt &&
-            flow.status === "active" &&
-            flow.triggerEnabled !== false &&
-            (flow.published || flow).channelId === currentFlow.channelId,
+        const target = automationTarget(
+          automations || [],
+          control.automationId,
+          currentFlow.channelId || "",
         );
         if (target) {
-          const flow = target.published || target;
+          const flow = target;
           advance("private-reply", undefined, values, {
             ...flow,
             messageNodes: messageNodes(flow).map((n) =>

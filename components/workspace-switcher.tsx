@@ -1,8 +1,9 @@
 "use client";
+import { operation } from "@/lib/operation-client";
 import { useState } from "react";
 import Link from "next/link";
 import { useApi, useCachedQuery } from "./data-cache";
-import type { IdentityWorkspace } from "@/lib/identity";
+
 import ChannelAvatar from "./channel-avatar";
 export default function WorkspaceSwitcher({
   destination,
@@ -18,10 +19,7 @@ export default function WorkspaceSwitcher({
     data,
     error: loadError,
     refresh,
-  } = useCachedQuery<{
-    items: IdentityWorkspace[];
-    active: IdentityWorkspace | null;
-  }>("/api/workspaces");
+  } = useCachedQuery(operation("identity", {}));
   const [search, setSearch] = useState(""),
     [busy, setBusy] = useState(false),
     [actionError, setError] = useState("");
@@ -70,10 +68,7 @@ export default function WorkspaceSwitcher({
                 setBusy(true);
                 setError("");
                 try {
-                  await api("/api/workspaces", {
-                    method: "POST",
-                    body: JSON.stringify({ action: "switch", id: w.id }),
-                  });
+                  await api(operation("switchWorkspace", { id: w.id }));
                   window.location.assign(destination);
                 } catch (e) {
                   setError((e as Error).message);

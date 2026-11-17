@@ -1,8 +1,9 @@
 "use client";
+import { operation } from "@/lib/operation-client";
 import Select, { SelectItem } from "./select";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Automation, Channel } from "@/lib/types";
+import type { Channel } from "@/lib/types";
 import WorkspaceAccount from "./workspace-account";
 import { templates } from "@/lib/templates";
 import { renderMessage } from "@/lib/automation";
@@ -56,19 +57,15 @@ export default function TemplateCatalog({
             setError("");
             let installedId: string | null = null;
             try {
-              const result = await api<{ automation: Automation }>(
-                "/api/templates",
-                {
-                  method: "POST",
-                  body: JSON.stringify({
-                    templateId: chosen.id,
-                    platform,
-                    name,
-                    keyword,
-                    link,
-                    channelId,
-                  }),
-                },
+              const result = await api(
+                operation("installTemplate", {
+                  templateId: chosen.id,
+                  platform,
+                  name,
+                  keyword,
+                  link,
+                  channelId,
+                }),
               );
               installedId = result.automation.id;
               await onInstalled(installedId);

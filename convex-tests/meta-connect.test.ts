@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/auth", () => ({
   clerkIdentity: mocks.identity,
-  guard: mocks.guard,
+  authorizeRequest: mocks.guard,
 }));
 vi.mock("@/lib/backend", () => ({
   backend: mocks.backend,
@@ -16,7 +16,10 @@ import { GET } from "../app/api/meta/connect/route";
 
 beforeEach(() => {
   mocks.identity.mockResolvedValue("new-user");
-  mocks.guard.mockResolvedValue(null);
+  mocks.guard.mockResolvedValue({
+    workspace: { id: "scope-a", name: "A", slug: "a" },
+    denied: null,
+  });
   mocks.backend.mockResolvedValue({ state: "identity-owned-state" });
   for (const [key, value] of Object.entries({
     AUTH_PROVIDER: "clerk",
@@ -107,4 +110,17 @@ it("requires an explicit Facebook choice when Unified Login is unconfigured", as
     platform: "instagram",
     method: "facebook",
   });
+});
+
+it("binds legacy OAuth state creation to the workspace authorized by the first guard", async () => {
+  const { workspaceScope } = await import("../lib/workspace-scope");
+  mocks.backend.mockImplementation(async () => {
+    expect(workspaceScope.getStore()).toBe("scope-a");
+    return { state: "scoped-state" };
+  });
+  const res = await GET(
+    new Request("https://app.example.test/api/meta/connect?platform=instagram"),
+  );
+  expect(res.status).toBe(307);
+  expect(mocks.guard).toHaveBeenCalledOnce();
 });

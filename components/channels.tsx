@@ -1,16 +1,17 @@
 "use client";
-import PageHeading from "./page-heading";
-import { useState } from "react";
-import Link from "next/link";
 import { formatDate, plural } from "@/lib/format";
+import { reconnectHref } from "@/lib/meta-connection";
+import { operation } from "@/lib/operations";
 import type { WorkspaceReadiness } from "@/lib/readiness";
-import { DeliveryEvidence, ReadinessSummary } from "./readiness";
-import type { Automation, Channel, Setup, Platform } from "@/lib/types";
+import type { Automation, Channel, Platform, Setup } from "@/lib/types";
+import Link from "next/link";
+import { useState } from "react";
+import ChannelAvatar from "./channel-avatar";
 import { useApi } from "./data-cache";
 import { Icon } from "./icons";
 import Modal from "./modal";
-import ChannelAvatar from "./channel-avatar";
-import { reconnectHref } from "@/lib/meta-connection";
+import PageHeading from "./page-heading";
+import { DeliveryEvidence, ReadinessSummary } from "./readiness";
 
 export default function Channels({
   channels,
@@ -51,17 +52,17 @@ export default function Channels({
     setBusy(true);
     setError("");
     try {
-      await api(
-        action === "remove"
-          ? `/api/channels?id=${encodeURIComponent(channel.id)}`
-          : "/api/channels",
-        {
-          method: action === "remove" ? "DELETE" : "POST",
-          ...(action !== "remove"
-            ? { body: JSON.stringify({ id: channel.id, action }) }
-            : {}),
-        },
-      );
+      if (action === "remove")
+        await api(operation("disconnectChannel", { id: channel.id }));
+      else if (action === "check")
+        await api(operation("checkChannel", { id: channel.id }));
+      else
+        await api(
+          operation("setChannelEnabled", {
+            id: channel.id,
+            enabled: action === "enable",
+          }),
+        );
       await refresh();
       setConfirm(null);
       notify(

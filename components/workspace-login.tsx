@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { Setup } from "@/lib/types";
-import { api } from "./shared";
+import { signInWorkspace } from "./shared";
 import AppHeader, { AppBrand } from "./app-header";
 import { Icon } from "./icons";
 export default function WorkspaceLogin({ setup }: { setup: Setup }) {
@@ -39,13 +39,10 @@ export default function WorkspaceLogin({ setup }: { setup: Setup }) {
             setBusy(true);
             setError("");
             try {
-              await api("/api/session", {
-                method: "POST",
-                body: JSON.stringify({
-                  mode: register ? "register" : "login",
-                  workspace,
-                  password,
-                }),
+              await signInWorkspace({
+                mode: register ? "register" : "login",
+                workspace,
+                password,
               });
               location.reload();
             } catch (e) {
@@ -87,7 +84,7 @@ export default function WorkspaceLogin({ setup }: { setup: Setup }) {
               spellCheck={false}
               required
               maxLength={40}
-              pattern="[a-z0-9][a-z0-9-]{2,39}"
+              pattern="[a-z0-9](?:[a-z0-9]|-){2,39}"
               placeholder="e.g. your-studio"
               value={workspace}
               onChange={(e) => setWorkspace(e.target.value.toLowerCase())}

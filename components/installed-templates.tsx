@@ -1,15 +1,15 @@
 "use client";
-import PageHeading from "./page-heading";
-import Link from "next/link";
-import type { InstalledTemplate } from "@/lib/backend-types";
 import { formatDate } from "@/lib/format";
+import { operation } from "@/lib/operation-client";
+import Link from "next/link";
 import { useCachedQuery } from "./data-cache";
+import PageHeading from "./page-heading";
 export default function InstalledTemplates({ timezone }: { timezone: string }) {
   const {
     data: items,
     error,
     refresh,
-  } = useCachedQuery<InstalledTemplate[]>("/api/templates");
+  } = useCachedQuery(operation("installedTemplates", {}));
   return (
     <section className="module-content">
       <PageHeading>

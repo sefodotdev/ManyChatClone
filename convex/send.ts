@@ -57,6 +57,16 @@ export const deliver = internalAction({
         });
         prepared.data.message = message;
       }
+      // Optional content I/O may outlive a stop, reconnect, window or lease.
+      // Recheck the immutable job and all delivery gates immediately before Meta.
+      const confirmed = await ctx.runMutation(internal.delivery.prepare, {
+        ...a,
+        claim: prepared.claim,
+        connectedAt: prepared.connectedAt,
+      });
+      if (!confirmed) return;
+      prepared.data = confirmed.data;
+      token = decrypt(confirmed.token);
       const req = deliveryRequest(prepared.data);
       dispatched = true;
       const result = await graph<{

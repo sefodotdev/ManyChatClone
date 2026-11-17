@@ -1,10 +1,11 @@
 "use client";
-import { useRef, useState } from "react";
+import type { AccountChannel } from "@/lib/account-types";
+import { LIVE_REFRESH_MS } from "@/lib/client-cache";
+import { operation } from "@/lib/operation-client";
+import type { Platform } from "@/lib/types";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import type { Platform } from "@/lib/types";
-import type { AccountCatalog, AccountChannel } from "@/lib/account-types";
-import { LIVE_REFRESH_MS } from "@/lib/client-cache";
+import { useRef, useState } from "react";
 import { AppBrand } from "./app-header";
 import ChannelAvatar from "./channel-avatar";
 import { useApi, useCachedQuery } from "./data-cache";
@@ -138,8 +139,8 @@ export default function FacebookConnection({
   const provider = instagram ? "Instagram" : "Facebook";
   const authorization = `/api/meta/connect?account=1&platform=${platform}${instagram ? "&method=facebook" : ""}${reconnect ? `&reconnect=${encodeURIComponent(reconnect)}` : ""}`;
   const api = useApi();
-  const catalogQuery = useCachedQuery<AccountCatalog>(
-    "/api/account/channels",
+  const catalogQuery = useCachedQuery(
+    operation("account", {}),
     LIVE_REFRESH_MS,
   );
   const pages = (catalogQuery.data?.items ?? []).filter(
@@ -174,15 +175,9 @@ export default function FacebookConnection({
     setError("");
     try {
       if (page.connected && page.workspace)
-        await api("/api/workspaces", {
-          method: "POST",
-          body: JSON.stringify({ action: "switch", id: page.workspace.id }),
-        });
+        await api(operation("switchWorkspace", { id: page.workspace.id }));
       else if (page.assetId)
-        await api("/api/account/channels", {
-          method: "POST",
-          body: JSON.stringify({ assetId: page.assetId }),
-        });
+        await api(operation("connectAccount", { assetId: page.assetId }));
       else throw new Error("Update Meta permissions to connect this account.");
       window.location.assign("/");
     } catch (err) {

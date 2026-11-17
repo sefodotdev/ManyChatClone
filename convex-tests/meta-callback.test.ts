@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   backend: vi.fn(),
   identity: vi.fn(),
+  workspace: vi.fn(),
   cookies: new Map<string, string>(),
 }));
 vi.mock("next/headers", () => ({
@@ -12,7 +13,7 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("@/lib/auth", () => ({
   clerkIdentity: mocks.identity,
-  authorized: mocks.identity,
+  currentWorkspace: mocks.workspace,
 }));
 vi.mock("@/lib/backend", () => ({
   backend: mocks.backend,
@@ -30,6 +31,7 @@ beforeEach(() => {
   mocks.cookies.set("mc_account_oauth", "1");
   mocks.cookies.set("mc_oauth_platform", "instagram");
   mocks.identity.mockResolvedValue("alice");
+  mocks.workspace.mockResolvedValue({ id: "scope-a", name: "A", slug: "a" });
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -83,4 +85,18 @@ it("returns failures to Instagram onboarding and clears the expired OAuth contex
   expect(target.searchParams.get("platform")).toBe("instagram");
   expect(target.searchParams.get("error")).toMatch(/cancelled/);
   expect(res.headers.get("set-cookie")).toContain("mc_oauth_platform=;");
+});
+
+it("retains the selected workspace through legacy callback exchange", async () => {
+  const { workspaceScope } = await import("../lib/workspace-scope");
+  mocks.cookies.delete("mc_account_oauth");
+  mocks.backend.mockImplementation(async () => {
+    expect(workspaceScope.getStore()).toBe("scope-a");
+    return { key: "scoped-pages" };
+  });
+  const res = await callback();
+  expect(res.headers.get("location")).toBe(
+    "https://app.example.test/settings/channels?choose=1",
+  );
+  expect(mocks.workspace).toHaveBeenCalledOnce();
 });

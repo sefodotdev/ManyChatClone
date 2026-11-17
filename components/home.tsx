@@ -1,4 +1,5 @@
 "use client";
+import { publishedAutomation } from "@/lib/automation-document";
 import PageHeading from "./page-heading";
 import Link from "next/link";
 import type { DashboardData } from "@/lib/types";
@@ -26,7 +27,7 @@ export default function Home({
         a.triggerEnabled !== false &&
         data.channels.some(
           (c) =>
-            c.id === (a.published || a).channelId &&
+            c.id === publishedAutomation(a).channelId &&
             c.enabled !== false &&
             c.health !== "error",
         ),
