@@ -7,6 +7,7 @@
 - Do not reuse other teams/deploy keys. Use `node scripts/convex-cli.mjs ... --env-file <dedicated-target>` so CLI-generated configuration cannot alter `.env.local`. Keep production and preview deployments separate. Live delivery requires `DELIVERY_MODE=live` and either `APP_ENVIRONMENT=production` or the explicitly authorized development opt-in (`APP_ENVIRONMENT=development` and `ALLOW_DEVELOPMENT_DELIVERY=true`).
 - Never place Meta tokens or secrets in client code. Keep local previews separate from real delivery counts. Do not automatically retry uncertain message deliveries.
 - Validate relevant changes with `npm test`, `npm run typecheck`, and `npm run build`. After a build, `npm run smoke` tests the protected production API with temporary credentials and storage.
+- For changes to account/workspace access, drafts/publication, canvas editing, contacts/library, or delivery inspection, use `.agents/skills/verify-comment-studio/SKILL.md` to select the relevant verification journey. Generated project skills belong in `.agents/skills/`; real delivery remains disabled for local verification.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

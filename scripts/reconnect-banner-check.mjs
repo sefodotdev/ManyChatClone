@@ -158,7 +158,7 @@ export async function verifyReconnectBanner({
   await expect(banner).toHaveCount(0);
   await save({ ...updated, reauthorizationRequired: true });
   await page.reload();
-  await expect(banner).toContainText("restore access");
+  await expect(banner).toContainText("restore account access");
   await save(updated);
   await page.reload();
   await expect(banner).toHaveCount(0);

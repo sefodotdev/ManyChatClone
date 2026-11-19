@@ -1,0 +1,17 @@
+- dialog "Selected node settings":
+  - text: When...
+  - button "Close node settings"
+  - region "Automation triggers":
+    - button "Post or Reel Comments User comments on your Post or Reel GUIDE · All posts":
+      - text: Post or Reel Comments
+      - strong: User comments on your Post or Reel
+      - text: GUIDE · All posts
+    - button "Remove comment trigger"
+    - button "+ New Trigger"
+    - heading "Then..." [level=2]
+    - button "Instagram Send Message":
+      - strong: Instagram
+      - text: Send Message
+    - button "Disconnect Initial private reply"
+  - button "Done"
+  - text: Changes are kept in your draft. Publish when ready.

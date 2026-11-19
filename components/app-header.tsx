@@ -52,6 +52,7 @@ export default function AppHeader({
             className="icon-button mobile-menu"
             aria-label="Toggle navigation"
             aria-expanded={navigationOpen}
+            aria-controls="workspace-navigation"
             disabled={!navigationReady}
             onClick={onToggleNavigation}
           >

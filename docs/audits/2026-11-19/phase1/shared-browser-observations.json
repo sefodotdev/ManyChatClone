@@ -1,0 +1,33 @@
+{
+  "mode": "T3 shared-browser inspection; fabricated fixture",
+  "viewports": [
+    {
+      "width": 390,
+      "height": 844
+    },
+    {
+      "width": 1440,
+      "height": 1000
+    }
+  ],
+  "mobileDrawerEscape": {
+    "expanded": "false",
+    "focused": "Toggle navigation",
+    "mainInert": false
+  },
+  "gridMenu": "Pointer activation left the menu expanded; rows44px tall and within viewport.",
+  "localTest": "Matched. This comment would start the automation.",
+  "finalReadiness": {
+    "accepted": 0,
+    "delivery": {
+      "enabled": false,
+      "environment": "test",
+      "developmentTesting": false
+    }
+  },
+  "cleanup": {
+    "tabClosed": true,
+    "fixtureControllerStopped": true,
+    "privateSessionFileRemoved": true
+  }
+}

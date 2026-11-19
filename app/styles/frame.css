@@ -491,3 +491,62 @@
     min-height: 40px;
   }
 }
+
+.mobile-navigation-close,
+.navigation-scrim {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .app-shell .sidebar {
+    top: 0;
+    height: 100dvh;
+    width: min(280px, calc(100vw - 56px));
+  }
+  .sidebar.mobile-open .brand-button {
+    padding-right: 44px;
+  }
+  .mobile-navigation-close {
+    display: inline-flex;
+    position: absolute;
+    top: 11px;
+    right: 8px;
+    z-index: 1;
+    width: var(--control-touch);
+    height: var(--control-touch);
+  }
+  .navigation-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 29;
+    background: var(--overlay-backdrop);
+    cursor: default;
+  }
+}
+
+/* Ordinary utilities share touch hit areas; specialized editor geometry stays local. */
+@media (max-width: 760px), (pointer: coarse) {
+  .app-shell:not(.is-editing-automation)
+    :is(.icon-button, .text-button, .back-link),
+  .account-shell :is(.icon-button, .text-button, .back-link),
+  .modal > .modal-top > .icon-button {
+    min-width: var(--control-touch);
+    min-height: var(--control-touch);
+  }
+  .app-shell:not(.is-editing-automation) .check-field,
+  .account-shell .check-field,
+  .modal .check-field {
+    min-height: var(--control-touch);
+  }
+  .reconnect-banner-action,
+  .reconnect-banner-close {
+    min-height: var(--control-touch);
+  }
+  .reconnect-banner-close {
+    min-width: var(--control-touch);
+  }
+  .reconnect-banner {
+    grid-template-columns: 32px minmax(0, 1fr) var(--control-touch);
+  }
+}

@@ -380,6 +380,7 @@ export default function Editor({
             className="icon-button editor-navigation-toggle"
             aria-label="Toggle navigation"
             aria-expanded={navigationOpen}
+            aria-controls="workspace-navigation"
             onClick={onToggleNavigation}
           >
             <Icon name="list" />

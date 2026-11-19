@@ -1,0 +1,59 @@
+- main:
+  - button "My automations": Automations
+  - textbox "Automation name": Reference automation
+  - button "Rename automation"
+  - text: Draft
+  - group "Editor tools":
+    - status "Saved":
+      - button "Save draft": Saved
+    - group "Edit history":
+      - button "Undo" [disabled]
+      - button "Redo" [disabled]
+    - button "Preview" [expanded]
+  - group "Save and publish":
+    - button "Publish"
+    - button "More automation actions"
+  - region "Comment automation flow":
+    - text: Comment automation 2 steps
+    - button "Add step"
+    - application:
+      - img:
+        - group "Edge from comment-trigger to private-reply"
+      - group "Comment trigger":
+        - article:
+          - strong: When...
+          - text: User comments on your Post or Reel GUIDE · All posts Reference fixture account · All posts
+          - button "+ New Trigger"
+          - text: Then
+      - group "Initial private reply":
+        - article:
+          - text: Instagram
+          - strong: Private reply
+          - text: Send as a Private Reply Here is the requested guide. Next Step
+          - button "Add message from After contact replies"
+      - img
+      - link "React Flow attribution":
+        - /url: https://reactflow.dev?utm_source=attribution
+        - text: React Flow
+    - text: Drag nodes to arrange · scroll to zoom
+    - button "Zoom out": −
+    - text: 92%
+    - button "Zoom in"
+    - button "Fit flow to screen"
+    - button "Auto-arrange nodes"
+  - complementary "Automation preview":
+    - tablist "Automation preview mode":
+      - tab "Preview" [selected]
+      - tab "Test"
+    - button "Close preview"
+    - text: Content to preview
+    - combobox "Content to preview": Working draft
+    - tabpanel "Preview":
+      - strong: Reference fixture account
+      - text: Business chat
+      - log "Preview conversation": Here is the requested guide.
+      - textbox "Preview message":
+        - /placeholder: Message…
+      - button "Send preview message" [disabled]
+      - button "Restart preview": Restart
+      - paragraph: Interactive preview · No messages are sent

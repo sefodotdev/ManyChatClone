@@ -9,6 +9,7 @@ import { Icon } from "./icons";
 import { PlatformIcon } from "./shared";
 import { ReadinessSummary } from "./readiness";
 import { plural } from "@/lib/format";
+import AccountStatusBadge from "./account-status-badge";
 
 function AccountGreeting() {
   const { user } = useUser();
@@ -175,13 +176,7 @@ export default function Home({
                   <strong>{c.name}</strong>
                   <small>{c.username}</small>
                 </div>
-                <span className="status draft">
-                  {c.enabled === false
-                    ? "Disabled"
-                    : c.health === "error"
-                      ? "Needs attention"
-                      : "Connected"}
-                </span>
+                <AccountStatusBadge channel={c} />
               </div>
             ))
           ) : (

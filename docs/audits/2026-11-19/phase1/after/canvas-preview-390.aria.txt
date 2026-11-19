@@ -1,0 +1,32 @@
+- main:
+  - button "Toggle navigation"
+  - button "My automations": Automations
+  - textbox "Automation name": Reference automation
+  - button "Rename automation"
+  - text: Draft
+  - group "Editor tools":
+    - status "Saved"
+    - group "Edit history":
+      - button "Undo" [disabled]
+      - button "Redo" [disabled]
+    - button "Preview" [expanded]
+  - group "Save and publish":
+    - button "Save draft"
+    - button "Publish"
+    - button "More automation actions"
+  - complementary "Automation preview":
+    - tablist "Automation preview mode":
+      - tab "Preview" [selected]
+      - tab "Test"
+    - button "Close preview"
+    - text: Content to preview
+    - combobox "Content to preview": Working draft
+    - tabpanel "Preview":
+      - strong: Reference fixture account
+      - text: Business chat
+      - log "Preview conversation": Here is the requested guide.
+      - textbox "Preview message":
+        - /placeholder: Message…
+      - button "Send preview message" [disabled]
+      - button "Restart preview": Restart
+      - paragraph: Interactive preview · No messages are sent

@@ -181,7 +181,7 @@ try {
     .getByRole("textbox", { name: "Workspace password", exact: true })
     .fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Welcome My" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome" })).toBeVisible();
   await verifyReconnectBanner({ page, backend, channel, origin });
   await expect(page.locator("body")).toHaveCSS("font-family", /InterVariable/);
   await page
@@ -225,7 +225,7 @@ try {
   );
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome My", exact: true }),
+    page.getByRole("heading", { name: "Welcome", exact: true }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Automation", exact: true }).click();
   await expect(
@@ -245,7 +245,7 @@ try {
   await page
     .getByRole("button", { name: "Create folder", exact: true })
     .click();
-  const modal = page.getByRole("dialog");
+  const modal = page.getByRole("dialog").and(page.locator("dialog"));
   const previewPanel = page.getByRole("complementary", {
     name: "Automation preview",
     exact: true,
@@ -278,6 +278,8 @@ try {
       !draftRequest(request).id &&
       draftRequest(request).intent === "save",
   );
+  // Preserve the original assertion failure if cleanup closes this pending listener.
+  void firstDraftRequest.catch(() => {});
   await page
     .getByRole("button", { name: "New automation", exact: true })
     .click();
@@ -304,6 +306,7 @@ try {
   await page
     .locator('.react-flow__node[data-id="comment-trigger"] .node-card')
     .hover();
+  await page.locator('.react-flow__node[data-id="comment-trigger"]').focus();
   await expect(
     page.getByRole("button", {
       name: "Duplicate Comment trigger",
@@ -346,16 +349,16 @@ try {
   await previewPanel
     .getByRole("textbox", { name: "Comment text", exact: true })
     .fill("LINK STOP");
-  await previewPanel.getByRole("button", { name: "Run local test" }).click();
+  await previewPanel.getByRole("button", { name: "Test automation" }).click();
   await expect(
     previewPanel.getByText("Excluded keyword matched: STOP.", { exact: true }),
   ).toBeVisible();
   await previewPanel
     .getByRole("textbox", { name: "Comment text", exact: true })
     .fill("LINK");
-  await previewPanel.getByRole("button", { name: "Run local test" }).click();
+  await previewPanel.getByRole("button", { name: "Test automation" }).click();
   await expect(
-    previewPanel.getByText(/Matched. This configuration would enqueue/),
+    previewPanel.getByText(/Matched. This comment would start the automation./),
   ).toBeVisible();
   await previewPanel.getByRole("button", { name: "Close preview" }).click();
   assert.equal((await backend.rows("jobs")).length, 0);
@@ -1088,7 +1091,7 @@ try {
     .getByRole("link", { name: "Delivery activity", exact: true })
     .click();
   await page
-    .getByRole("textbox", { name: "Search retained history", exact: true })
+    .getByRole("textbox", { name: "Search this page", exact: true })
     .fill("Old searchable");
   const outcomeFilter = page.getByRole("combobox", {
     name: "Delivery outcome",
@@ -1147,9 +1150,7 @@ try {
     "Narrow screen has horizontal page overflow",
   );
   await page.getByRole("link", { name: "Home", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Welcome Regression" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome" })).toBeVisible();
   // Facebook workspaces also inherit their account without any channel picker.
   const registered = await page.request.post(`${origin}/api/session`, {
     data: { mode: "register", workspace: "facebook-ui", password },
@@ -1593,7 +1594,7 @@ try {
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   await previewPanel.getByRole("tab", { name: "Test", exact: true }).click();
   await previewPanel
-    .getByLabel("Simulated verified first name (optional)", { exact: true })
+    .getByLabel("Sample first name (optional)", { exact: true })
     .fill("Jules");
   await previewPanel.getByRole("tab", { name: "Preview", exact: true }).click();
   await expect(previewPanel.locator(".message-bubble").first()).toHaveText(
@@ -2300,7 +2301,7 @@ try {
     const node = page.locator(
       '.react-flow__node[data-id="composer-message"] .node-card',
     );
-    await node.click();
+    await node.locator(".node-heading").click();
     if (page.viewportSize().width <= 760)
       await page
         .getByRole("button", { name: "Edit Compose message", exact: true })

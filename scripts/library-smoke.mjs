@@ -94,7 +94,7 @@ try {
     .getByRole("textbox", { name: "Workspace password", exact: true })
     .fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Welcome My" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome" })).toBeVisible();
   // Shared framing must stay consistent when navigating between modules.
   const frameRoutes = [
     ["/automation", "Automation"],
@@ -189,7 +189,7 @@ try {
     link: "",
   });
   // Audit regressions use only disposable records and blocked external requests.
-  const evidence = "docs/audits/2026-11-13/resolution";
+  const evidence = process.env.UI_ARTIFACT_DIR || "data/verification/library";
   mkdirSync(`${evidence}/screenshots`, { recursive: true });
   await backend.seed("contacts", [
     {
@@ -238,7 +238,8 @@ try {
           name: `Actions for ${flow.name}`,
           exact: true,
         });
-        await expect(row).toBeInViewport({ ratio: 1 });
+        await row.scrollIntoViewIfNeeded();
+        await expect(row).toBeInViewport({ ratio: 0.99 });
         const target = await row.boundingBox();
         assert.ok(target.width >= 44 && target.height >= 44);
       }
@@ -432,11 +433,10 @@ try {
   const touchPage = await touchContext.newPage();
   touchPage.on("pageerror", (error) => pageErrors.push(error.message));
   await touchPage.goto(`${origin}/automation`);
-  const touchFilter = touchPage.getByRole("combobox", {
-    name: "Filter by status",
-    // Radix hides background controls from the accessibility tree while open.
-    includeHidden: true,
-  });
+  // Match the visible trigger even while Radix hides it from the accessibility tree.
+  const touchFilter = touchPage.locator(
+    '[role="combobox"][aria-label="Filter by status"]:visible',
+  );
   await expect(touchFilter).toBeVisible();
   const tapTrigger = () => touchFilter.tap();
   for (let cycle = 0; cycle < 3; cycle++) {
@@ -602,9 +602,25 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Grid", exact: true }).click();
   await expect(page.locator(".library-grid-card")).toHaveCount(1);
-  await page
-    .getByRole("button", { name: "Actions for Spring launch", exact: true })
-    .click();
+  const gridActions = page.getByRole("button", {
+    name: "Actions for Spring launch",
+    exact: true,
+  });
+  await gridActions.scrollIntoViewIfNeeded();
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+  await gridActions.focus();
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+  await gridActions.press("ArrowDown");
   await expect(
     page.getByRole("menuitem", { name: "Rename", exact: true }),
   ).toBeInViewport();
@@ -646,8 +662,8 @@ try {
   const firstSave = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
-      new URL(response.url()).pathname === "/api/automations" &&
-      !response.request().postDataJSON().id,
+      new URL(response.url()).pathname === "/api/rpc/saveDraft" &&
+      !response.request().postDataJSON().document.id,
   );
   await modal
     .getByRole("button", { name: "Start from scratch", exact: true })

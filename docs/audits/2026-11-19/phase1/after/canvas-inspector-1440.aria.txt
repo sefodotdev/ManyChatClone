@@ -1,0 +1,60 @@
+- main:
+  - button "My automations": Automations
+  - textbox "Automation name": Reference automation
+  - button "Rename automation"
+  - text: Draft
+  - group "Editor tools":
+    - status "Saved":
+      - button "Save draft": Saved
+    - group "Edit history":
+      - button "Undo" [disabled]
+      - button "Redo" [disabled]
+    - button "Preview"
+  - group "Save and publish":
+    - button "Publish"
+    - button "More automation actions"
+  - region "Comment automation flow":
+    - text: Comment automation 2 steps
+    - button "Add step"
+    - application:
+      - img:
+        - group "Edge from comment-trigger to private-reply"
+      - group "Comment trigger":
+        - article:
+          - strong: When...
+          - text: User comments on your Post or Reel GUIDE · All posts Reference fixture account · All posts
+          - button "+ New Trigger"
+          - text: Then
+      - group "Initial private reply":
+        - article:
+          - text: Instagram
+          - strong: Private reply
+          - text: Send as a Private Reply Here is the requested guide. Next Step
+          - button "Add message from After contact replies"
+      - img
+      - link "React Flow attribution":
+        - /url: https://reactflow.dev?utm_source=attribution
+        - text: React Flow
+    - text: Drag nodes to arrange · scroll to zoom
+    - button "Zoom out": −
+    - text: 95%
+    - button "Zoom in"
+    - button "Fit flow to screen"
+    - button "Auto-arrange nodes"
+  - complementary "Selected node settings":
+    - text: When...
+    - button "Close node settings"
+    - region "Automation triggers":
+      - button "Post or Reel Comments User comments on your Post or Reel GUIDE · All posts":
+        - text: Post or Reel Comments
+        - strong: User comments on your Post or Reel
+        - text: GUIDE · All posts
+      - button "Remove comment trigger"
+      - button "+ New Trigger"
+      - heading "Then..." [level=2]
+      - button "Instagram Send Message":
+        - strong: Instagram
+        - text: Send Message
+      - button "Disconnect Initial private reply"
+    - button "Done"
+    - text: Changes are kept in your draft. Publish when ready.

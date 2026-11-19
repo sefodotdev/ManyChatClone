@@ -50,7 +50,11 @@ export default function EditorOverflow({
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
     const closeOnScroll = (event: Event) => {
-      if (!menu.current?.contains(event.target as Node)) setOpen(false);
+      if (
+        !(event.target instanceof Node) ||
+        !menu.current?.contains(event.target)
+      )
+        setOpen(false);
     };
     window.addEventListener("resize", closeOnScroll);
     document.addEventListener("scroll", closeOnScroll, true);

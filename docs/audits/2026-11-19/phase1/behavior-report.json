@@ -1,0 +1,76 @@
+{
+  "mode": "verification",
+  "result": "passed",
+  "build": "nC2QoKThsnjqHKWtgHDSi",
+  "captures": [
+    {
+      "name": "targets-tag-mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 17,
+        "y": 295.25,
+        "width": 356,
+        "height": 253.5
+      },
+      "sha256": "18dbc115b9aa430f0a55d9b352a2d5b2651f24dfdbe223bb7e240263ec1567ea"
+    },
+    {
+      "name": "home-status-mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 1851.71875
+      },
+      "sha256": "eb0f2fb99a2b37239909fedca26d1181fbfa5167c507289b11f266fe9bea26d3"
+    },
+    {
+      "name": "account-status-mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 978.1875
+      },
+      "sha256": "4bfff18ff1abcf968dbe79820e00425595a2c182caa226a69c4d8b98b65d425c"
+    }
+  ],
+  "checks": [
+    "Doctor: authenticated scope, anonymous401, delivery disabled in test, zero accepted",
+    "Mobile drawer with banner=true: close, Escape, scrim, focus trap/return, nested help, current-route link",
+    "Mobile drawer with banner=false: close, Escape, scrim, focus trap/return, nested help, current-route link",
+    "Automation menu closes on viewport resize without a DOM-target exception",
+    "Library and Settings have no document overflow across required320/390/761/768/820/1024/1280 widths; mobile fields, checkbox label, save feedback",
+    "Home and Account settings agree for unchecked fixture; sending availability remains independent",
+    "Editor navigation dismissal preserves edits; declined unsaved-draft route confirmation preserves URL and drawer",
+    "No jobs, delivery attempts, runs, or accepted sends; delivery remains disabled"
+  ],
+  "comparison": [],
+  "cleanup": {
+    "serverStopped": true,
+    "backendScratchRemoved": true,
+    "envFilesUnchanged": true
+  },
+  "pid": 540257,
+  "delivery": {
+    "developmentTesting": false,
+    "enabled": false,
+    "environment": "test"
+  },
+  "unverified": [
+    "Physical iOS/Android input",
+    "Live Clerk/Meta authorization and provider readiness"
+  ],
+  "pageErrors": []
+}

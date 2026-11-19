@@ -1,0 +1,233 @@
+{
+  "mode": "verification",
+  "result": "failed",
+  "build": "crrJw-vQl5w4RdhOQT8IM",
+  "captures": [
+    {
+      "name": "library-list-1440",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "dimensions": {
+        "x": 216,
+        "y": 66.1875,
+        "width": 1224,
+        "height": 934
+      },
+      "sha256": "7d0654480fa4f4806d9570f10e0d3f85e36b07d37464226ed920ed3e5c4f6cf1"
+    },
+    {
+      "name": "library-list-menu-1440",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "dimensions": {
+        "x": 216,
+        "y": 66.1875,
+        "width": 1224,
+        "height": 934
+      },
+      "sha256": "9e095941cea777f59d8c3f330001c466ca8b98e8fa80c314751a50d9611227ca"
+    },
+    {
+      "name": "library-grid-1440",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "dimensions": {
+        "x": 216,
+        "y": 66.1875,
+        "width": 1224,
+        "height": 934
+      },
+      "sha256": "a50d7564b109b2e244e1f41b8773c3d02e7ae302d54f310ff1fcc4817f6d6a53"
+    },
+    {
+      "name": "library-grid-menu-1440",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "dimensions": {
+        "x": 216,
+        "y": 66.1875,
+        "width": 1224,
+        "height": 934
+      },
+      "sha256": "05695742d4a91253fc0832a7bd9c7603175c22e46cc23625da5d757316cbafd0"
+    },
+    {
+      "name": "canvas-inspector-1440",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "dimensions": {
+        "x": 216,
+        "y": 68.1875,
+        "width": 1224,
+        "height": 931.8125
+      },
+      "sha256": "47fe63d855e0603026777bdc662f5b4140ab00747f40c140379be6773e940823"
+    },
+    {
+      "name": "canvas-preview-1440",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "dimensions": {
+        "x": 216,
+        "y": 68.1875,
+        "width": 1224,
+        "height": 931.8125
+      },
+      "sha256": "b96f3878d8c5b2fd6e38bee34eb7e1a40823661fb35a9639f1960d8e3e57c19f"
+    },
+    {
+      "name": "library-list-390",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 0.1875,
+        "width": 390,
+        "height": 869
+      },
+      "sha256": "dafaea90412963b1f9cf25d5768c6edf747202861282c2eefeb106114911b0ee"
+    },
+    {
+      "name": "library-list-menu-390",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 0.1875,
+        "width": 390,
+        "height": 869
+      },
+      "sha256": "ceaec4527eeedca70cdd2d8b6ad8a9d42eda2a4c80dbfdcf829f9f2885fc3445"
+    },
+    {
+      "name": "library-grid-390",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 60.1875,
+        "width": 390,
+        "height": 784
+      },
+      "sha256": "aa4e1302e0ed44634336bd4a78a3fa50074f3626e18c1b1d96fafbbc1bef0e67"
+    },
+    {
+      "name": "library-grid-menu-390",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 60.1875,
+        "width": 390,
+        "height": 784
+      },
+      "sha256": "721aa96771af4bddeecc176345e818bfac336dcc276b1668086780fd04f1ed3e"
+    },
+    {
+      "name": "canvas-inspector-390",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844
+      },
+      "sha256": "832cda3ea4426986e1ead55b1278e95b021d3aa6256e52fc7012bc847404843f"
+    },
+    {
+      "name": "canvas-preview-390",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 134.1875,
+        "width": 390,
+        "height": 709.8125
+      },
+      "sha256": "1ffd5bf6cbe0cd2745b13c6e184cb07075a932a81151ef96fe1305bea7046e7b"
+    },
+    {
+      "name": "navigation-banner-mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 1063.1875
+      },
+      "sha256": "e3a52e9223df1d858d6a86c7dd141b347a63f63d43b85009bb603ddeb2a04eb7"
+    },
+    {
+      "name": "library-no-banner-mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 869
+      },
+      "sha256": "2473d3f0240249c7c9e09d029903e8dedede6256158327cb394711d542703c7e"
+    },
+    {
+      "name": "navigation-no-banner-mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": -60,
+        "width": 390,
+        "height": 929
+      },
+      "sha256": "a61283aaacfe3735167b964cfc056cb1e517cd44146ac277b1855d4b423c14f3"
+    }
+  ],
+  "checks": [
+    "Doctor: authenticated scope, anonymous401, delivery disabled in test, zero accepted"
+  ],
+  "comparison": [],
+  "cleanup": {
+    "serverStopped": true,
+    "backendScratchRemoved": true,
+    "envFilesUnchanged": true
+  },
+  "pid": 531234,
+  "delivery": {
+    "developmentTesting": false,
+    "enabled": false,
+    "environment": "test"
+  },
+  "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  getByRole('button', { name: 'Toggle navigation', exact: true })\nExpected: \"false\"\nReceived: \"true\"\nTimeout:  5000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" getByRole('button', { name: 'Toggle navigation', exact: true }) with timeout 5000ms\n  - waiting for getByRole('button', { name: 'Toggle navigation', exact: true })\n    14 × locator resolved to <button aria-expanded=\"true\" aria-label=\"Toggle navigation\" class=\"icon-button mobile-menu\" aria-controls=\"workspace-navigation\">…</button>\n       - unexpected value \"true\"\n\n    at captureRawStack (/home/seif/dev/AppsClone/ManyChatClone/node_modules/playwright-core/lib/coreBundle.js:9551:17)\n    at callMatcherAsStep (/home/seif/dev/AppsClone/ManyChatClone/node_modules/playwright/lib/matchers/expect.js:13342:57)\n    at Object.toHaveAttribute (/home/seif/dev/AppsClone/ManyChatClone/node_modules/playwright/lib/matchers/expect.js:13334:23)\n    at verifyFoundations (/home/seif/dev/AppsClone/ManyChatClone/scripts/foundations-check.mjs:84:26)\n    at async file:///home/seif/dev/AppsClone/ManyChatClone/scripts/foundations-smoke.mjs:344:5"
+}

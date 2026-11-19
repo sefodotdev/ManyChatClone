@@ -1,5 +1,6 @@
 "use client";
 import { formatDate, plural } from "@/lib/format";
+import { accountStatus } from "@/lib/account-status";
 import { reconnectHref } from "@/lib/meta-connection";
 import { operation } from "@/lib/operations";
 import type { WorkspaceReadiness } from "@/lib/readiness";
@@ -12,6 +13,7 @@ import { Icon } from "./icons";
 import Modal from "./modal";
 import PageHeading from "./page-heading";
 import { ReadinessSummary } from "./readiness";
+import AccountStatusBadge from "./account-status-badge";
 
 export default function Channels({
   channels,
@@ -127,17 +129,7 @@ export default function Channels({
                   · Account {channel.accountId}
                 </small>
               </div>
-              <span
-                className={`status ${channel.enabled === false ? "paused" : channel.health === "error" ? "failed" : "draft"}`}
-              >
-                {channel.enabled === false
-                  ? "Disabled"
-                  : channel.health === "healthy"
-                    ? "Connected"
-                    : channel.health === "error"
-                      ? "Needs attention"
-                      : "Not checked"}
-              </span>
+              <AccountStatusBadge channel={channel} />
             </div>
             {channel.health === "error" && channel.healthMessage && (
               <p className="field-hint">{channel.healthMessage}</p>
@@ -184,11 +176,7 @@ export default function Channels({
               </button>
             </div>
             <div className="connection-evidence">
-              {!channel.subscription && (
-                <p className="field-hint">
-                  Reconnect this account to receive new comments and messages.
-                </p>
-              )}
+              <p className="field-hint">{accountStatus(channel).detail}</p>
               <p className="field-hint">
                 {plural(affected(channel), "associated automation")}
               </p>

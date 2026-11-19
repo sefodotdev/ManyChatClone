@@ -1,0 +1,63 @@
+- main:
+  - complementary "Automation navigation":
+    - link "My Automations":
+      - /url: /automation
+    - button "Templates"
+    - link "Delivery activity":
+      - /url: /activity
+  - heading "My Automations" [level=1]
+  - button "New automation"
+  - textbox "Search automations":
+    - /placeholder: Search all Automations
+  - combobox "Filter by status": Any status
+  - combobox "Filter by trigger state": Any Trigger states
+  - link "Seasonal campaigns":
+    - /url: /automation?folder=reference-folder
+  - button "Rename Seasonal campaigns"
+  - button "Create folder": New Folder
+  - link "Trash":
+    - /url: /automation?trash=1
+  - combobox "Sort automations": Recently modified
+  - button "Grid": View as grid
+  - table:
+    - rowgroup:
+      - row "Select this page Name ▴ ▾ Runs DMs accepted Modified ▴ ▾ Actions":
+        - columnheader "Select this page":
+          - checkbox "Select this page"
+        - columnheader "Name ▴ ▾":
+          - button "Name ▴ ▾"
+        - columnheader "Runs":
+          - button "Runs"
+        - columnheader "DMs accepted":
+          - button "DMs accepted"
+        - columnheader "Modified ▴ ▾":
+          - button "Modified ▴ ▾"
+        - columnheader "Actions"
+    - rowgroup:
+      - row "Select Seasonal collection Draft Seasonal collection User comments on any Post or Reel Off 0 0 contacts 0 Just now Actions for Seasonal collection":
+        - cell "Select Seasonal collection":
+          - checkbox "Select Seasonal collection"
+        - cell "Draft Seasonal collection User comments on any Post or Reel Off":
+          - text: Draft
+          - button "Seasonal collection"
+          - text: User comments on any Post or Reel Off
+        - cell "0 0 contacts"
+        - cell "0"
+        - cell "Just now":
+          - time: Just now
+        - cell "Actions for Seasonal collection":
+          - button "Actions for Seasonal collection"
+      - row "Select Reference automation Draft Reference automation User comments on any Post or Reel · GUIDE Off 0 0 contacts 0 Just now Actions for Reference automation":
+        - cell "Select Reference automation":
+          - checkbox "Select Reference automation"
+        - cell "Draft Reference automation User comments on any Post or Reel · GUIDE Off":
+          - text: Draft
+          - button "Reference automation"
+          - text: User comments on any Post or Reel · GUIDE Off
+        - cell "0 0 contacts"
+        - cell "0"
+        - cell "Just now":
+          - time: Just now
+        - cell "Actions for Reference automation":
+          - button "Actions for Reference automation"
+  - text: 2 automations

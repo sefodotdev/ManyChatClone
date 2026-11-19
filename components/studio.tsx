@@ -99,6 +99,10 @@ export default function Studio({
     [error, setError] = useState("");
   const workspaceDisclosure = useRef<HTMLDivElement>(null),
     workspaceTrigger = useRef<HTMLButtonElement>(null),
+    navigationDrawer = useRef<HTMLElement>(null),
+    navigationClose = useRef<HTMLButtonElement>(null),
+    navigationTrigger = useRef<HTMLElement | null>(null),
+    restoreNavigationFocus = useRef(false),
     dirty = useRef(false),
     newlySavedFlow = useRef<string | null>(null),
     currentHistory = useRef<DraftHistory | null>(null),
@@ -233,6 +237,66 @@ export default function Studio({
     currentHistory.current = history;
   }, []);
   const notify = useCallback((message: string) => setToast(message), []);
+  const closeNavigation = useCallback(() => {
+    restoreNavigationFocus.current = true;
+    setMobile(false);
+  }, []);
+  function toggleNavigation() {
+    if (mobile) return closeNavigation();
+    navigationTrigger.current = document.activeElement as HTMLElement | null;
+    setMobile(true);
+  }
+  useEffect(() => {
+    if (!mobile) {
+      if (restoreNavigationFocus.current) {
+        restoreNavigationFocus.current = false;
+        navigationTrigger.current?.focus();
+      }
+      return;
+    }
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    navigationClose.current?.focus();
+    const keyboard = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        document.querySelector(
+          "dialog[open], [role='listbox'], .workspace-dropdown",
+        )
+      )
+        return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeNavigation();
+      } else if (event.key === "Tab") {
+        const controls = Array.from(
+          navigationDrawer.current?.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), a[href], input:not(:disabled), [tabindex="0"]',
+          ) ?? [],
+        ).filter((element) => element.getClientRects().length > 0);
+        const first = controls[0],
+          last = controls.at(-1);
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
+    };
+    const media = window.matchMedia("(max-width: 760px)");
+    const resize = () => {
+      if (!media.matches) setMobile(false);
+    };
+    document.addEventListener("keydown", keyboard);
+    media.addEventListener("change", resize);
+    return () => {
+      document.body.style.overflow = overflow;
+      document.removeEventListener("keydown", keyboard);
+      media.removeEventListener("change", resize);
+    };
+  }, [mobile, closeNavigation]);
   const refresh = useCallback(async () => {
     // Writes already invalidate their dependents; this only resolves the shared
     // account and automation data required by the action's next screen.
@@ -294,11 +358,14 @@ export default function Studio({
       ) {
         event.preventDefault();
         event.stopPropagation();
+        return;
       }
+      if (mobile && link && navigationDrawer.current?.contains(link))
+        closeNavigation();
     };
     document.addEventListener("click", click, true);
     return () => document.removeEventListener("click", click, true);
-  }, []);
+  }, [mobile, closeNavigation]);
   function go(href: string) {
     if (
       dirty.current &&
@@ -365,9 +432,22 @@ export default function Studio({
         Skip to content
       </a>
       <aside
+        id="workspace-navigation"
+        ref={navigationDrawer}
         className={`sidebar ${mobile ? "mobile-open" : ""}`}
         aria-label="Workspace navigation"
+        role={mobile ? "dialog" : undefined}
+        aria-modal={mobile || undefined}
       >
+        <button
+          ref={navigationClose}
+          type="button"
+          className="icon-button mobile-navigation-close"
+          aria-label="Close navigation"
+          onClick={closeNavigation}
+        >
+          <Icon name="close" />
+        </button>
         <AppBrand className="brand-button" />
         <div className="workspace-disclosure" ref={workspaceDisclosure}>
           <button
@@ -521,7 +601,16 @@ export default function Studio({
           )}
         </div>
       </aside>
-      <div className="main-shell">
+      {mobile && (
+        <button
+          type="button"
+          className="navigation-scrim"
+          aria-label="Dismiss navigation"
+          tabIndex={-1}
+          onClick={closeNavigation}
+        />
+      )}
+      <div className="main-shell" inert={mobile || undefined}>
         {authenticated && (
           <ReconnectBanner
             channel={
@@ -542,7 +631,7 @@ export default function Studio({
           <AppHeader
             title={heading}
             className="topbar"
-            onToggleNavigation={() => setMobile(!mobile)}
+            onToggleNavigation={toggleNavigation}
             navigationOpen={mobile}
             navigationReady={navigationReady}
           />
@@ -613,7 +702,7 @@ export default function Studio({
               channels={data.channels}
               onSave={save}
               onBack={() => go("/automation")}
-              onToggleNavigation={() => setMobile(!mobile)}
+              onToggleNavigation={toggleNavigation}
               navigationOpen={mobile}
               onManage={async (id, action) => {
                 const result =

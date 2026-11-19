@@ -1,0 +1,86 @@
+- link "Skip to content":
+  - /url: "#main-content"
+- dialog "Workspace navigation":
+  - button "Close navigation"
+  - link "Comment Studio home":
+    - /url: /
+    - strong: Comment Studio
+  - button "Instagram Reference fixture account Instagram":
+    - img "Instagram"
+    - strong: Reference fixture account
+    - text: Instagram
+  - navigation "Main navigation":
+    - link "Home":
+      - /url: /
+    - link "Contacts":
+      - /url: /contacts
+    - link "Automation":
+      - /url: /automation
+    - link "Delivery activity":
+      - /url: /activity
+    - link "Settings":
+      - /url: /settings/general
+  - button "Collapse navigation"
+  - button "Help"
+  - button "Sign out"
+- button "Dismiss navigation"
+- status "Workspace connection notice":
+  - strong: Instagram connection update
+  - paragraph: Reconnect Reference fixture account to update this account's saved connection.
+  - link "Reconnect Reference fixture account":
+    - /url: /api/meta/connect?platform=instagram
+    - text: Reconnect
+  - button "Dismiss reconnect notification"
+- banner:
+  - button "Toggle navigation" [expanded]
+  - strong: Automation
+- main:
+  - complementary "Automation navigation":
+    - link "My Automations":
+      - /url: /automation
+    - button "Templates"
+    - link "Delivery activity":
+      - /url: /activity
+  - heading "My Automations" [level=1]
+  - button "New automation"
+  - textbox "Search automations":
+    - /placeholder: Search all Automations
+  - combobox "Filter by status": Any status
+  - combobox "Filter by trigger state": Any Trigger states
+  - link "Seasonal campaigns":
+    - /url: /automation?folder=reference-folder
+  - button "Rename Seasonal campaigns"
+  - button "Create folder": New Folder
+  - link "Trash":
+    - /url: /automation?trash=1
+  - combobox "Sort automations": Recently modified
+  - button "Grid": View as grid
+  - table:
+    - rowgroup:
+      - row "Select this page Name ▴ ▾ Actions":
+        - columnheader "Select this page":
+          - checkbox "Select this page"
+        - columnheader "Name ▴ ▾":
+          - button "Name ▴ ▾"
+        - columnheader "Actions"
+    - rowgroup:
+      - row "Select Seasonal collection Draft Seasonal collection User comments on any Post or Reel Off Actions for Seasonal collection":
+        - cell "Select Seasonal collection":
+          - checkbox "Select Seasonal collection"
+        - cell "Draft Seasonal collection User comments on any Post or Reel Off":
+          - text: Draft
+          - button "Seasonal collection"
+          - text: User comments on any Post or Reel Off
+        - cell "Actions for Seasonal collection":
+          - button "Actions for Seasonal collection"
+      - row "Select Reference automation Draft Reference automation User comments on any Post or Reel · GUIDE Off Actions for Reference automation":
+        - cell "Select Reference automation":
+          - checkbox "Select Reference automation"
+        - cell "Draft Reference automation User comments on any Post or Reel · GUIDE Off":
+          - text: Draft
+          - button "Reference automation"
+          - text: User comments on any Post or Reel · GUIDE Off
+        - cell "Actions for Reference automation":
+          - button "Actions for Reference automation"
+  - text: 2 automations
+- alert

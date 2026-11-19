@@ -1,0 +1,112 @@
+
+> manychat-clone@0.1.0 test
+> tsx --test tests/*.test.ts && vitest run
+
+✔ new steps preserve the source branch and dropped position through saving and deletion (67.859816ms)
+✔ conditions and weighted branches use stable saved output identities (6.432811ms)
+✔ AI requests keep credentials server-side and reject unusable provider output (91.836503ms)
+✔ keyword matches whole words, phrases and Unicode, without matching substrings (42.805286ms)
+✔ any-comment rules honor platform, post, and enabled status (1.102469ms)
+✔ empty trigger drafts save but cannot publish or match an event; legacy triggers remain configured (33.372705ms)
+✔ validates keyword requirements, unsafe links and complete DM length (4.704388ms)
+✔ preserves parent IDs while matching top-level comments by default (2.086604ms)
+✔ encrypts tokens with authenticated encryption and rejects tampering (4.687323ms)
+✔ validates webhook signatures against the raw body (1.743378ms)
+✔ exclusions win over inclusions and any-comment matching, including normalized Unicode (6.932605ms)
+✔ message variable validation rejects unsupported fields and expanded overflow (7.171298ms)
+✔ contact CSV export quotes cells and neutralizes spreadsheet formulas (4.455399ms)
+✔ graph schema rejects invalid connections, duplicate targets and unsafe positions (16.491656ms)
+✔ an empty draft node renders an add-content placeholder (27.600845ms)
+✔ canvas content retains full message text and stable ports across supported blocks (35.993305ms)
+✔ undo and redo preserve operational state and publication while restoring document edges and positions (110.75394ms)
+✔ workspace calendar boundaries honor daylight saving and invalid dates (103.040248ms)
+✔ draft comparisons ignore API field ordering (0.755834ms)
+✔ Clerk is the default and missing keys do not enable password access (5.781749ms)
+✔ login return links accept product routes and reject external or API destinations (4.804917ms)
+✔ authentication errors show actionable messages without debug details (1.162917ms)
+✔ API detail codes take precedence over the Core 3 error envelope (0.582201ms)
+✔ channel setup distinguishes a local callback address from missing credentials (33.27508ms)
+✔ empty message drafts save while publication and evaluation require content (74.47368ms)
+✔ button payloads have independent outputs and use immutable session references (8.322991ms)
+✔ publishing rejects dangling outputs, unreachable messages, cycles and invalid initial blocks (3.819974ms)
+✔ Instagram initial private replies retain buttons and quick replies in one comment-addressed DM (3.94536ms)
+✔ comment flows keep private replies distinct from window messages, including legacy nodes (4.274937ms)
+✔ Instagram initial image replies are supported while collection and multi-message content remain blocked (1.708673ms)
+✔ variables render verified names, collected values and explicit fallbacks (3.330423ms)
+✔ collection validates input without treating a comment or button click as consent (2.214779ms)
+✔ new messages preserve the graph and connect a specific button (3.437978ms)
+✔ dynamic content refuses internal endpoints, redirects by contract and executable branches (21.764729ms)
+✔ variable chips preserve serialized values and leave unknown or unfinished text untouched (1.948591ms)
+✔ variable text limits never split a recognized placeholder (1.228021ms)
+✔ duplicating a message gives nested content fresh IDs and preserves outgoing branches without adding an incoming edge (3.640256ms)
+✔ message copies refresh gallery and quick-reply identities and remap every output (2.721597ms)
+✔ reordering buttons preserves identities and outgoing branches (1.479849ms)
+✔ quick replies reject button templates and media as their final block (8.810853ms)
+✔ duplicating content regenerates nested identities and preserves branch targets (2.776238ms)
+✔ node outputs keep independent buttons, subscription and Next Step branches (71.829455ms)
+✔ creating a node at a connector drop preserves existing branches and clamps its position (0.950487ms)
+✔ Facebook user-token configurations retain business access and platform-specific scopes (19.404039ms)
+✔ Unified Instagram Login uses its own configuration and never sends user-token scopes (3.59738ms)
+✔ old connections need the update; only current authorization plus subscriptions clears it (0.899307ms)
+✔ Instagram installs on the linked Page, but requires its own messaging grant (1.215081ms)
+✔ transient identity errors do not demand reauthorization; confirmed grant errors and future requirements do (3.872888ms)
+✔ reconnect starts OAuth for the exact account, including encoded identifiers (0.71627ms)
+✔ Meta discovery reconciles granted Pages omitted from the accounts edge (140.251823ms)
+✔ grant inspection failures preserve available Pages with an explicit warning (6.126975ms)
+✔ token inspection parameters are redacted from provider errors (0.910499ms)
+✔ account pictures never expose access tokens or unsafe image URLs (2.632183ms)
+✔ connection permission evidence respects each Page's granular grant (11.580579ms)
+✔ business discovery restores all 24 Pages and 20 linked Instagram accounts for a fresh grant (22.243639ms)
+✔ partial business discovery retains Pages already loaded and reports incomplete results (11.753932ms)
+✔ Unified Login respects granular Instagram grants and bounds repeated provider cursors (10.225833ms)
+(node:541232) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ offline exporter snapshots consistently, preserves IDs and ciphertext, and refuses overwrite (792.534078ms)
+(node:541238) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ versioned migration preserves existing records, snapshots live content once and is repeatable (13.37835ms)
+✔ migration errors roll back schema and data together (14.13665ms)
+✔ pure action decisions use prior action values without mutating the original contact (12.704406ms)
+✔ current documents convert historical content and published selection preserves operational flags (39.519171ms)
+✔ duration formulas support numeric contact values without executing code and enforce the 365-day maximum (6.759233ms)
+✔ specific dates use contact timezone, then account timezone, and stop when already passed (104.535577ms)
+✔ allowed sending hours handle overnight windows and daylight-saving changes (93.829463ms)
+✔ new branch identities retain reference colors and old step definitions still parse (20.105797ms)
+✔ extracts and matches the provider ordinary message payload (17.273045ms)
+✔ extracts and matches the provider story reply payload (0.703722ms)
+✔ extracts and matches the provider ad message payload (0.620242ms)
+✔ extracts and matches the provider existing referral payload (1.823025ms)
+✔ extracts and matches the provider new referral payload (1.232444ms)
+✔ extracts and matches the provider shop product payload (0.69052ms)
+✔ echoes, read receipts, recipient mismatches and non-opening referrals never establish an interaction (2.236553ms)
+✔ QR and referral events require their saved exact referral code and skip internal conversation buttons (0.986857ms)
+✔ live comments are distinct from post comments and preserve their media identity (0.94731ms)
+✔ trigger validation permits incomplete saved settings but publication requires valid references and future dates (63.274783ms)
+✔ overlap protection distinguishes event types, keyword routes, resources and referral codes (7.349587ms)
+✔ custom Ref overrides routing and collision checks, and clearing it restores the generated URL (2.064234ms)
+✔ public tunnel configuration requires a single HTTPS hostname and a valid local port (6.349032ms)
+✔ assigned tunnel URL is read explicitly so an unavailable requested name cannot silently replace the canonical address (1.251341ms)
+✔ tunnel relay accepts idle sockets without opening the app connection and preserves request safety boundaries (93.196333ms)
+✔ a workspace account supplies the platform and Page for new and recovered drafts (5.070651ms)
+✔ development sends require both live mode and a development-only opt-in (0.889988ms)
+ℹ tests 83
+ℹ suites 0
+ℹ pass 83
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10612.886746
+
+ RUN  v5.1.0 /home/seif/dev/AppsClone/ManyChatClone
+
+
+ Test Files  15 passed (15)
+      Tests  267 passed (267)
+   Start at  01:25:31
+   Duration  53.52s (tests 54%, import 30%, environment 14%, transform 2%)
+
+     Import  111 modules were evaluated 159 times · 15.27s total, 30% of tracked time
+             ~4.61s faster with isolate: false — shared modules are evaluated once per worker instead of once per file
+             learn more: https://vitest.dev/guide/improving-performance#test-isolation
+

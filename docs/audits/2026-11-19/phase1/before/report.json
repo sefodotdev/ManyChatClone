@@ -1,0 +1,233 @@
+{
+  "mode": "baseline",
+  "result": "failed",
+  "build": "QYEGBSBDCo-YhEKuPiS9s",
+  "captures": [
+    {
+      "name": "library-list-1440",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "dimensions": {
+        "x": 216,
+        "y": 66.1875,
+        "width": 1224,
+        "height": 934
+      },
+      "sha256": "7d0654480fa4f4806d9570f10e0d3f85e36b07d37464226ed920ed3e5c4f6cf1"
+    },
+    {
+      "name": "library-list-menu-1440",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "dimensions": {
+        "x": 216,
+        "y": 66.1875,
+        "width": 1224,
+        "height": 934
+      },
+      "sha256": "462d42f394c9a7b34b9fb76606f549f4806cb9d8785226101799cb0cb3142466"
+    },
+    {
+      "name": "library-grid-1440",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "dimensions": {
+        "x": 216,
+        "y": 66.1875,
+        "width": 1224,
+        "height": 934
+      },
+      "sha256": "a50d7564b109b2e244e1f41b8773c3d02e7ae302d54f310ff1fcc4817f6d6a53"
+    },
+    {
+      "name": "library-grid-menu-1440",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "dimensions": {
+        "x": 216,
+        "y": 66.1875,
+        "width": 1224,
+        "height": 934
+      },
+      "sha256": "213f72c429e77b85090ebcede74c6f1f11484f191e2b85a551158ee5b4f2651f"
+    },
+    {
+      "name": "canvas-inspector-1440",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "dimensions": {
+        "x": 216,
+        "y": 68.1875,
+        "width": 1224,
+        "height": 931.8125
+      },
+      "sha256": "47fe63d855e0603026777bdc662f5b4140ab00747f40c140379be6773e940823"
+    },
+    {
+      "name": "canvas-preview-1440",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "dimensions": {
+        "x": 216,
+        "y": 68.1875,
+        "width": 1224,
+        "height": 931.8125
+      },
+      "sha256": "b96f3878d8c5b2fd6e38bee34eb7e1a40823661fb35a9639f1960d8e3e57c19f"
+    },
+    {
+      "name": "library-list-390",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 0.1875,
+        "width": 390,
+        "height": 869
+      },
+      "sha256": "b36aef4d8909468da25baea34d2709b121de222abc8acce38a924afc517abbb5"
+    },
+    {
+      "name": "library-list-menu-390",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 0.1875,
+        "width": 390,
+        "height": 869
+      },
+      "sha256": "a46ae5eaac3f94b475cfa90d62428e855e282d091533281edf90d3620d0376ae"
+    },
+    {
+      "name": "library-grid-390",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 60.1875,
+        "width": 390,
+        "height": 784
+      },
+      "sha256": "d32d1da711077f998a19c64bc07b0a7f8169cfbbe813b0da49fbf3d22c8b79dd"
+    },
+    {
+      "name": "library-grid-menu-390",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 60.1875,
+        "width": 390,
+        "height": 784
+      },
+      "sha256": "9b2d5dd2682824011a89c316445e24026c6debbadb17e6a431c35d0e9826bd75"
+    },
+    {
+      "name": "canvas-inspector-390",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844
+      },
+      "sha256": "832cda3ea4426986e1ead55b1278e95b021d3aa6256e52fc7012bc847404843f"
+    },
+    {
+      "name": "canvas-preview-390",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 148.1875,
+        "width": 390,
+        "height": 695.8125
+      },
+      "sha256": "40921038d928bf864ff641ac1ec567009d2abe56aa0ccd0d85e4f49b797821cd"
+    },
+    {
+      "name": "navigation-banner-mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 1077.1875
+      },
+      "sha256": "737aa195a40efdc38f437f9b72fc378db46a71c8ec8ef6e2a240f8963ae9cf51"
+    },
+    {
+      "name": "library-no-banner-mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 869
+      },
+      "sha256": "445bf6bea636d40432333e6f59cdb8066e340fd8b9d8a7bc7559ba3f3d92a2ad"
+    },
+    {
+      "name": "navigation-no-banner-mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dimensions": {
+        "x": 0,
+        "y": -60,
+        "width": 390,
+        "height": 929
+      },
+      "sha256": "9466f7049008d7c768ec7f4f6fe0eb4401f10137ca91bea223da19277cd076a4"
+    }
+  ],
+  "checks": [
+    "Doctor: authenticated scope, anonymous401, delivery disabled in test, zero accepted"
+  ],
+  "comparison": [],
+  "cleanup": {
+    "serverStopped": true,
+    "backendScratchRemoved": true,
+    "envFilesUnchanged": true
+  },
+  "pid": 521488,
+  "delivery": {
+    "developmentTesting": false,
+    "enabled": false,
+    "environment": "test"
+  },
+  "error": "AssertionError [ERR_ASSERTION]: Uncaught page errors\n+ actual - expected\n\n+ [\n+   \"Failed to execute 'contains' on 'Node': parameter 1 is not of type 'Node'.\"\n+ ]\n- []\n\n    at file:///home/seif/dev/AppsClone/ManyChatClone/scripts/foundations-smoke.mjs:113:10"
+}

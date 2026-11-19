@@ -677,6 +677,8 @@
   --control-compact: 32px;
   --control-default: 40px;
   --control-touch: 44px;
+  --overlay-backdrop: #1b1b1b66;
+  --field-label-size: 13px;
 }
 * {
   box-sizing: border-box;
@@ -901,7 +903,7 @@ textarea:focus-visible {
 }
 .field-label {
   display: block;
-  font-size: 13px;
+  font-size: var(--field-label-size);
   font-weight: 600;
   margin: 22px 0 8px;
 }
@@ -1947,7 +1949,7 @@ td > .platform-icon {
   width: min(760px, calc(100vw - 32px));
 }
 .modal::backdrop {
-  background: #1b1b1b66;
+  background: var(--overlay-backdrop);
 }
 .modal-top {
   display: flex;

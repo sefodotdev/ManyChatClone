@@ -2,6 +2,7 @@
 import { useState } from "react";
 import type { Platform } from "@/lib/types";
 import { reconnectHref, type ReconnectNotice } from "@/lib/meta-connection";
+import { reconnectPresentation } from "@/lib/account-status";
 import { Icon } from "./icons";
 
 export type ReconnectChannel = {
@@ -22,7 +23,7 @@ export default function ReconnectBanner({
   const [dismissed, setDismissed] = useState<string | null>(null);
   const notice = channel?.notice;
   if (!channel || !notice || dismissed === notice.key) return null;
-  const lostAccess = notice.reason === "authorization";
+  const presentation = reconnectPresentation(channel.platform, notice.reason);
   return (
     <aside
       className="reconnect-banner"
@@ -33,20 +34,9 @@ export default function ReconnectBanner({
         <Icon name="warning" size={21} />
       </span>
       <div className="reconnect-banner-copy">
-        <strong>
-          {lostAccess
-            ? channel.platform === "facebook"
-              ? "Reconnect this Page"
-              : "Reconnect Instagram"
-            : channel.platform === "facebook"
-              ? "Page connection update"
-              : "Instagram connection update"}
-        </strong>
+        <strong>{presentation.title}</strong>
         <p>
-          Reconnect <b>{channel.name}</b>{" "}
-          {lostAccess
-            ? "to restore access and keep your automations running."
-            : "to refresh permissions and receive the latest automation events."}
+          Reconnect <b>{channel.name}</b> {presentation.purpose}
         </p>
       </div>
       <a

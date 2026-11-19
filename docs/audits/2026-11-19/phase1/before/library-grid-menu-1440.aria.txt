@@ -1,0 +1,41 @@
+- main:
+  - complementary "Automation navigation":
+    - link "My Automations":
+      - /url: /automation?layout=grid
+    - button "Templates"
+    - link "Delivery activity":
+      - /url: /activity
+  - heading "My Automations" [level=1]
+  - button "New automation"
+  - textbox "Search automations":
+    - /placeholder: Search all Automations
+  - combobox "Filter by status": Any status
+  - combobox "Filter by trigger state": Any Trigger states
+  - link "Seasonal campaigns":
+    - /url: /automation?folder=reference-folder&layout=grid
+  - button "Rename Seasonal campaigns"
+  - button "Create folder": New Folder
+  - link "Trash":
+    - /url: /automation?trash=1
+  - combobox "Sort automations": Recently modified
+  - button "List": View as list
+  - article:
+    - button "Open Seasonal collection"
+    - checkbox "Select Seasonal collection"
+    - text: Draft
+    - button "Seasonal collection"
+    - button "Actions for Seasonal collection"
+  - article:
+    - button "Open Reference automation"
+    - checkbox "Select Reference automation"
+    - text: Draft
+    - button "Reference automation"
+    - button "Actions for Reference automation" [expanded]
+    - menu "Automation actions":
+      - menuitem "Rename"
+      - menuitem "Move to folder"
+      - menuitem "Resume published version" [disabled]
+      - menuitem "Duplicate"
+      - separator
+      - menuitem "Move to Trash"
+  - text: 2 automations

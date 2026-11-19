@@ -1,0 +1,182 @@
+[
+  {
+    "name": "library-list-1440",
+    "before": {
+      "width": 1224,
+      "height": 935
+    },
+    "after": {
+      "width": 1224,
+      "height": 935
+    },
+    "changedPixels": 0
+  },
+  {
+    "name": "library-list-menu-1440",
+    "before": {
+      "width": 1224,
+      "height": 935
+    },
+    "after": {
+      "width": 1224,
+      "height": 865
+    },
+    "changedPixels": null
+  },
+  {
+    "name": "library-grid-1440",
+    "before": {
+      "width": 1224,
+      "height": 935
+    },
+    "after": {
+      "width": 1224,
+      "height": 935
+    },
+    "changedPixels": 0
+  },
+  {
+    "name": "library-grid-menu-1440",
+    "before": {
+      "width": 1224,
+      "height": 935
+    },
+    "after": {
+      "width": 1224,
+      "height": 865
+    },
+    "changedPixels": null
+  },
+  {
+    "name": "canvas-inspector-1440",
+    "before": {
+      "width": 1224,
+      "height": 932
+    },
+    "after": {
+      "width": 1224,
+      "height": 932
+    },
+    "changedPixels": 0
+  },
+  {
+    "name": "canvas-preview-1440",
+    "before": {
+      "width": 1224,
+      "height": 932
+    },
+    "after": {
+      "width": 1224,
+      "height": 932
+    },
+    "changedPixels": 0
+  },
+  {
+    "name": "library-list-390",
+    "before": {
+      "width": 390,
+      "height": 870
+    },
+    "after": {
+      "width": 390,
+      "height": 870
+    },
+    "changedPixels": 923
+  },
+  {
+    "name": "library-list-menu-390",
+    "before": {
+      "width": 390,
+      "height": 870
+    },
+    "after": {
+      "width": 390,
+      "height": 649
+    },
+    "changedPixels": null
+  },
+  {
+    "name": "library-grid-390",
+    "before": {
+      "width": 390,
+      "height": 785
+    },
+    "after": {
+      "width": 390,
+      "height": 785
+    },
+    "changedPixels": 17
+  },
+  {
+    "name": "library-grid-menu-390",
+    "before": {
+      "width": 390,
+      "height": 785
+    },
+    "after": {
+      "width": 390,
+      "height": 649
+    },
+    "changedPixels": null
+  },
+  {
+    "name": "canvas-inspector-390",
+    "before": {
+      "width": 390,
+      "height": 844
+    },
+    "after": {
+      "width": 390,
+      "height": 844
+    },
+    "changedPixels": 0
+  },
+  {
+    "name": "canvas-preview-390",
+    "before": {
+      "width": 390,
+      "height": 696
+    },
+    "after": {
+      "width": 390,
+      "height": 710
+    },
+    "changedPixels": null
+  },
+  {
+    "name": "navigation-banner-mobile",
+    "before": {
+      "width": 390,
+      "height": 1078
+    },
+    "after": {
+      "width": 390,
+      "height": 1064
+    },
+    "changedPixels": null
+  },
+  {
+    "name": "library-no-banner-mobile",
+    "before": {
+      "width": 390,
+      "height": 869
+    },
+    "after": {
+      "width": 390,
+      "height": 869
+    },
+    "changedPixels": 906
+  },
+  {
+    "name": "navigation-no-banner-mobile",
+    "before": {
+      "width": 390,
+      "height": 929
+    },
+    "after": {
+      "width": 390,
+      "height": 929
+    },
+    "changedPixels": 160304
+  }
+]

@@ -1,0 +1,18 @@
+{
+  "nextStopped": true,
+  "backendScratchRemoved": true,
+  "delivery": {
+    "developmentTesting": false,
+    "enabled": false,
+    "environment": "test"
+  },
+  "applicationChanges": "none",
+  "originalWorkingTree": [
+    " M AGENTS.md",
+    "?? .agents/"
+  ],
+  "build": "passed",
+  "tests": "not run; read-only critique",
+  "typecheck": "not run as separate command",
+  "apiSmoke": "not run; read-only critique"
+}
