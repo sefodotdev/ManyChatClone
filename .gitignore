@@ -11,3 +11,6 @@ data/
 .vercel/
 .convex/
 .vercel
+.agents/
+.claude/
+
