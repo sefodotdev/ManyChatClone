@@ -1,13 +1,16 @@
-# Workspace instructions
+## Agent skills
 
-- Always reply in English, regardless of the language in prompts, code, or terminal output.
-- Use Context7 for current library, framework, SDK, API, CLI, and cloud-service documentation when the task asks about those technologies. Start with `resolve-library-id` unless an exact `/org/project` ID is supplied, then use `query-docs` for each distinct concept. Prefer official, reputable sources and version-specific IDs when a version is specified. For Next.js, the local docs in node_modules/next/dist/docs/ take precedence over Context7.
-- Context7 is not needed for library-independent business logic, general programming concepts, ordinary code review, or scripts written from scratch.
-- Next.js is the UI/API boundary on Vercel. Convex owns all runtime records, authorization, business transactions, and scheduled delivery. `npm run dev` and `npm start` run Next.js only; do not reintroduce a polling worker or runtime SQLite. SQLite is used only by offline backup/migration tools and their tests. Scope workspace operations and workspace OAuth pending records to authenticated membership. Account-level Meta discovery uses `account_assets` and expiring `account_pending` records owned by the verified Clerk identity, including before the first workspace exists. Never accept a client-supplied owner ID. New connections create one workspace per Facebook Page or Instagram account; reconnects preserve that workspace. Account lists read only the caller's memberships and authorized assets. Internal connection reservations may check a granted Page's existing subscriptions/ownership to prevent duplicate ownership and preserve subscriptions; only internal delivery/maintenance/migration functions otherwise read across workspaces.
-- Do not reuse other teams/deploy keys. Use `node scripts/convex-cli.mjs ... --env-file <dedicated-target>` so CLI-generated configuration cannot alter `.env.local`. Keep production and preview deployments separate. Live delivery requires `DELIVERY_MODE=live` and either `APP_ENVIRONMENT=production` or the explicitly authorized development opt-in (`APP_ENVIRONMENT=development` and `ALLOW_DEVELOPMENT_DELIVERY=true`).
-- Never place Meta tokens or secrets in client code. Keep local previews separate from real delivery counts. Do not automatically retry uncertain message deliveries.
-- Validate relevant changes with `npm test`, `npm run typecheck`, and `npm run build`. After a build, `npm run smoke` tests the protected production API with temporary credentials and storage.
-- For changes to account/workspace access, drafts/publication, canvas editing, contacts/library, or delivery inspection, use `.agents/skills/verify-comment-studio/SKILL.md` to select the relevant verification journey. Generated project skills belong in `.agents/skills/`; real delivery remains disabled for local verification.
+### Issue tracker
+
+GitHub (`sefodotdev/ManyChatClone`) is the canonical issue tracker; prefer the `gh` CLI (with native sub-issues and issue dependencies) and fall back to GitHub integration only when `gh` is unavailable or unsuitable. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Uses the five default triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) alongside the repo's engineering classification labels (`size:*`, `risk:*`, `type:*`, `change:*`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `docs/agents/domain.md`.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
